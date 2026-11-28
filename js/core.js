@@ -387,7 +387,24 @@
     { id: 'rep5', title: 'Five-star stand', desc: 'Reach 4.8 stars.', kind: 'rep', target: 4.8, reward: 200 },
     { id: 'regulars5', title: 'Familiar faces', desc: 'Have 5 regulars at once.', kind: 'regulars', target: 5, reward: 20 },
     { id: 'streak10', title: 'On a roll', desc: 'Get a regular to a 10-visit streak.', kind: 'streak', target: 10, reward: 60 },
-    { id: 'mogul', title: 'Lemonade mogul', desc: 'Earn $10,000 in total sales.', kind: 'lifetime', target: 10000, reward: 0, final: true }
+    { id: 'mogul', title: 'Lemonade mogul', desc: 'Earn $10,000 in total sales.', kind: 'lifetime', target: 10000, reward: 0, final: true },
+    // CHAPTER 2 "Empire": shown and paid only once the player has reached Lemonade mogul in any run (state.franchise.ch2).
+    // Done chapter-2 goals are kept through every franchise; chapter-1 goals start over in each new franchise.
+    // zest = Golden Zest paid on top of the cash reward. legend = the chapter's crowning goal (its own celebration).
+    { id: 'empire25k', chapter: 2, title: 'Corner empire', desc: 'Earn $25,000 in sales over your whole career.', kind: 'career', target: 25000, reward: 500, zest: 2 },
+    { id: 'cups150', chapter: 2, title: 'Pouring machine', desc: 'Sell 150 cups in one day.', kind: 'dayCups', target: 150, reward: 300, zest: 1 },
+    { id: 'profit300', chapter: 2, title: 'Payday', desc: 'Make $300 profit in one day.', kind: 'dayProfit', target: 300, reward: 300, zest: 1 },
+    { id: 'franchise1', chapter: 2, title: 'Going national', desc: 'Open your first franchise.', kind: 'franchises', target: 1, reward: 0, zest: 2 },
+    { id: 'rep50', chapter: 2, title: 'Flawless', desc: 'Reach a perfect 5.0 stars.', kind: 'rep', target: 5, reward: 400, zest: 2 },
+    { id: 'perfect25', chapter: 2, title: 'Squeeze master', desc: 'Land 25 perfect squeezes over your career.', kind: 'perfect', target: 25, reward: 200, zest: 1 },
+    { id: 'regulars12', chapter: 2, title: 'Fan club', desc: 'Have 12 regulars at once.', kind: 'regulars', target: 12, reward: 300, zest: 2 },
+    { id: 'streak25', chapter: 2, title: 'Ride or die', desc: 'Get a regular to a 25-visit streak.', kind: 'streak', target: 25, reward: 300, zest: 2 },
+    { id: 'roadtrip', chapter: 2, title: 'Coast to coast', desc: 'Take the food truck to all 8 cities in one franchise.', kind: 'cities', target: 8, reward: 600, zest: 3 },
+    { id: 'truck2k', chapter: 2, title: 'Truck tycoon', desc: 'Make $2,000 profit with the food truck in one franchise.', kind: 'truckProfit', target: 2000, reward: 500, zest: 2 },
+    { id: 'collector', chapter: 2, title: 'Style icon', desc: 'Own 40 looks for your stand and truck.', kind: 'looks', target: 40, reward: 300, zest: 2 },
+    { id: 'empire100k', chapter: 2, title: 'Lemonade empire', desc: 'Earn $100,000 in sales over your whole career.', kind: 'career', target: 100000, reward: 1000, zest: 4 },
+    { id: 'franchise3', chapter: 2, title: 'Chain reaction', desc: 'Open 3 franchises.', kind: 'franchises', target: 3, reward: 0, zest: 4 },
+    { id: 'legend', chapter: 2, title: 'Lemonade legend', desc: 'Earn $250,000 in sales over your whole career.', kind: 'career', target: 250000, reward: 2500, zest: 8, legend: true }
   ];
 
   DATA.byId = function (list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; };
@@ -483,7 +500,8 @@
         { id: 'charcoal', label: 'Charcoal', cost: 40, color: '#3d4a5c' },
         { id: 'candy', label: 'Candy stripes', cost: 90, color: '#ff6257', pattern: 'stripes' },
         { id: 'wood', label: 'Driftwood', cost: 90, color: '#c98b55', pattern: 'wood' },
-        { id: 'squeezy', label: 'Squeezy yellow', cost: 160, color: '#ffd83d', pattern: 'slices', appeal: 0.02 }
+        { id: 'squeezy', label: 'Squeezy yellow', cost: 160, color: '#ffd83d', pattern: 'slices', appeal: 0.02 },
+        { id: 'gold', label: 'Gold leaf', cost: 900, color: '#f2c230', pattern: 'gold', req: 'rep50', appeal: 0.03 }     // chapter-2 reward look
       ],
       trim: [
         { id: 'classic', label: 'Classic', cost: 0 },
@@ -501,7 +519,8 @@
         { id: 'ocean', label: 'Ocean', cost: 20, colors: ['#4cc3f0', '#ffffff'] },
         { id: 'sunset', label: 'Sunset', cost: 45, colors: ['#ff9f43', '#ff6257'] },
         { id: 'night', label: 'Midnight', cost: 45, colors: ['#2f3a6b', '#7a5cff'] },
-        { id: 'rainbow', label: 'Rainbow', cost: 120, colors: ['#ff6257', '#ffd83d', '#35c977', '#4cc3f0', '#7a5cff'], req: 'rep4', appeal: 0.02 }
+        { id: 'rainbow', label: 'Rainbow', cost: 120, colors: ['#ff6257', '#ffd83d', '#35c977', '#4cc3f0', '#7a5cff'], req: 'rep4', appeal: 0.02 },
+        { id: 'royal', label: 'Royal velvet', cost: 600, colors: ['#5b2a86', '#f2c230'], req: 'franchise1', appeal: 0.03 }
       ],
       sign: [
         { id: 'classic', label: 'Painted', cost: 0 },
@@ -509,7 +528,8 @@
         { id: 'wood', label: 'Carved wood', cost: 40 },
         { id: 'marquee', label: 'Marquee bulbs', cost: 110, appeal: 0.02 },
         { id: 'neon', label: 'Neon script', cost: 160, appeal: 0.02 },
-        { id: 'squeezy', label: 'Squeezy badge', cost: 140, appeal: 0.03 }
+        { id: 'squeezy', label: 'Squeezy badge', cost: 140, appeal: 0.03 },
+        { id: 'gold', label: 'Golden marquee', cost: 800, req: 'empire25k', appeal: 0.04 }
       ],
       layout: [
         { id: 'classic', label: 'Classic', cost: 0 },
@@ -524,7 +544,9 @@
         { id: 'plant', label: 'Lemon tree', cost: 80, appeal: 0.02 },
         { id: 'menu', label: 'Menu board', cost: 45, appeal: 0.02 },
         { id: 'cutout', label: 'Squeezy cut-out', cost: 120, appeal: 0.04 },
-        { id: 'costume', label: 'Squeezy mascot suit', cost: 420, appeal: 0.07, req: 'rep3' }   // a helper in a lemon suit dances and waves
+        { id: 'costume', label: 'Squeezy mascot suit', cost: 420, appeal: 0.07, req: 'rep3' },   // a helper in a lemon suit dances and waves
+        { id: 'fountain', label: 'Lemonade fountain', cost: 700, appeal: 0.04, req: 'perfect25' },
+        { id: 'statue', label: 'Golden Squeezy statue', cost: 3000, appeal: 0.08, req: 'legend' }
       ]
     },
     truck: {
@@ -535,7 +557,8 @@
         { id: 'cherry', label: 'Cherry', cost: 40, color: '#ff6257' },
         { id: 'grape', label: 'Grape', cost: 60, color: '#9d7bff' },
         { id: 'charcoal', label: 'Charcoal', cost: 80, color: '#3d4a5c' },
-        { id: 'cream', label: 'Retro cream', cost: 80, color: '#fff4d6' }
+        { id: 'cream', label: 'Retro cream', cost: 80, color: '#fff4d6' },
+        { id: 'gold', label: 'Solid gold', cost: 1500, color: '#f2c230', req: 'empire100k' }
       ],
       accent: [
         { id: 'white', label: 'White', cost: 0, color: '#ffffff' },
@@ -551,14 +574,16 @@
         { id: 'dots', label: 'Polka dots', cost: 90, appeal: 0.01 },
         { id: 'slices', label: 'Lemon slices', cost: 150, appeal: 0.02 },
         { id: 'checker', label: 'Checkerboard', cost: 150, appeal: 0.02 },
-        { id: 'squeezy', label: 'Squeezy wrap', cost: 320, appeal: 0.04 }
+        { id: 'squeezy', label: 'Squeezy wrap', cost: 320, appeal: 0.04 },
+        { id: 'gold', label: 'Gold flames', cost: 900, appeal: 0.04, req: 'truck2k' }
       ],
       topper: [
         { id: 'none', label: 'None', cost: 0 },
         { id: 'lemon', label: 'Giant lemon', cost: 180, appeal: 0.03 },
         { id: 'cup', label: 'Giant cup', cost: 180, appeal: 0.03 },
         { id: 'squeezy', label: 'Squeezy head', cost: 450, appeal: 0.06 },
-        { id: 'horn', label: 'Loudspeaker', cost: 120, appeal: 0.02 }
+        { id: 'horn', label: 'Loudspeaker', cost: 120, appeal: 0.02 },
+        { id: 'crown', label: 'Golden crown', cost: 1200, appeal: 0.06, req: 'roadtrip' }
       ],
       awning: [
         { id: 'classic', label: 'Classic', cost: 0, colors: ['#ff6257', '#ffffff'] },
@@ -585,6 +610,93 @@
     chance: 0.13, firstDay: 3, gap: 4, eta: 4.5,
     items: { lemons: [40, 110], sugar: [30, 90], ice: [90, 300], cups: [60, 180] },
     keep: 0.7                   // chance each item type is in the bags
+  };
+
+  /* ------------------------------------------------------------------ *
+   * FRANCHISE CONTRACT: franchising (prestige), Chapter 2 "Empire" goals, the perfect-squeeze mini-game.
+   * Data here; rules in sim.js; screens in screens.js / ui.js (+ css); art in actors.js, vehicles.js, fx.js, icons.js,
+   * mascot.js, audio.js. Numbers may be tuned in sim.js tests; ids never change.
+   *
+   * THE LOOP: reach Lemonade mogul ($10,000 in one run) -> Chapter 2 unlocks for good and "Franchise" becomes available.
+   * Franchising hands this town's stand to a franchisee and opens Franchise #N+1 in a fresh town: day 1, $20 + perks,
+   * 2 stars + perks, nothing unlocked, no truck, chapter-1 goals start over. You keep: every look you own and wear,
+   * Golden Zest and perks, chapter-2 goals done, career totals, settings, the tutorial as done. Zest is paid at the
+   * moment you franchise (more the further past $10,000 you push that run) and by chapter-2 goals; it buys permanent perks.
+   *
+   * NEW STATE (optional in old saves; sim.js repair() fills defaults; freshState writes v: 3)
+   *   state.franchise: {
+   *     level: 0,                 // franchises opened so far; the stand you play is "Franchise #level+1" (#1 = the original)
+   *     ch2: false,               // Chapter 2 unlocked (set the first time Lemonade mogul is reached; old saves: true if 'mogul' is done)
+   *     zest: 0, zestTotal: 0,    // unspent Golden Zest / all ever earned
+   *     perks: { brand: 0, ... }, // perk levels, 0..DATA.perks[i].max
+   *     career: { earnings: 0, cups: 0, days: 0, perfect: 0 },   // totals of FINISHED runs (add the live run for career figures)
+   *     history: [ { n, day, earnings, cups, zest } ]             // one row per franchise handed over (n = the run's number), newest last, at most 30
+   *   }
+   *   state.stats.perfect: 0       // perfect squeezes this run (career = franchise.career.perfect + this)
+   *   state.today.squeeze: null | { t0, judged, grade }   // runtime only (today is never saved): the meter for the batch being mixed
+   *
+   * MILESTONE KINDS ADDED (sim.js milestoneValue): 'career' (franchise.career.earnings + lifetimeEarnings), 'franchises'
+   * (franchise.level), 'perfect' (career perfect squeezes), 'cities' (truck.visited minus home, this run), 'truckProfit'
+   * (truck.total.profit, this run), 'looks' (custom.owned.length). A milestone without `chapter` is chapter 1.
+   * Chapter-2 goals never complete or pay while franchise.ch2 is false. Their `zest` adds to franchise.zest/zestTotal.
+   * The chapter-1 'final' goal (mogul) still emits 'win' (now with {franchise: level}); 'legend' emits 'legend'.
+   *
+   * NEW SIM API (SS.Sim)
+   *   franchiseInfo() -> { ready: bool (mogul done THIS run and phase prep|results), level, number (level+1), ch2, zest, zestTotal,
+   *                        zestNow (Zest you would get by franchising now), nextAt (this run's lifetime sales for +1 more Zest),
+   *                        career: {earnings, cups, days, perfect} (live totals), history }
+   *   franchise() -> { ok, reason, zest, number }   prep or results only, needs ready; resets as above, pays zest, emits, saves
+   *   perkInfo() -> [ { id, name, desc, icon, level, max, cost (next level, null at max), canBuy, reason, now, next } ]   now/next: effect text
+   *   buyPerk(id) -> { ok, reason }                 any phase but 'day'; spends Zest
+   *   perkLevel(id) -> int
+   *   careerEarnings() -> number
+   *   squeezeInfo() -> null | { pos 0..1 (the lemon on the meter), perfect: [a, b], good: [a, b], combo, judged, grade }
+   *                    non-null only while a batch is mixing in the day phase (the art draws the meter from it every frame)
+   *   tapStand() (existing): the FIRST tap while a batch mixes is judged on the meter: 'perfect' adds DATA.squeeze.bonus of the
+   *                    batch as free cups (+comboStep per perfect in a row, up to comboMax) and counts stats.perfect;
+   *                    'good' / 'miss' play as an ordinary tap. Later taps that batch only speed the mix, as before.
+   *
+   * NEW BUS EVENTS
+   *   'squeeze:start' {}                                     a batch started mixing: the meter appears
+   *   'squeeze' {grade: 'perfect'|'good'|'miss', bonus (cups added), combo}
+   *   'franchise:ready' {zest}                               mogul reached this run (fires once per run, after 'win')
+   *   'franchise' {number, zest, perks}                      a new franchise opened (after the reset, before the 'phase' to prep)
+   *   'perk:buy' {id, level}
+   *   'chapter' {n: 2}                                       Chapter 2 unlocked (the first time only)
+   *   'legend' {}                                            the 'legend' goal was reached
+   *   'win' {franchise}                                      unchanged otherwise
+   *
+   * ART HOOKS (contract between builders)
+   *   SS.Mascot.draw(ctx, x, y, size, opts): opts.outfit 'ceo' = top hat + bow tie, opts.gold true = golden statue finish.
+   *   SS.Actors: the stand shows a gold franchise plaque "#N" when franchise.level >= 1 (more gold trim at 3+), and draws the
+   *     squeeze meter above the pitcher from SS.Sim.squeezeInfo(). fx.js reacts to 'squeeze' (perfect: juice burst + "PERFECT!"
+   *     + combo text; good: small splash) and to 'franchise' / 'legend' (fireworks over the street).
+   *   Icons (icons.js, SS.icon names): zest, franchise, chapter2, crown, perkBrand, perkPremium, perkSeed, perkFame, perkCrew,
+   *     perkTips, perkScout, perkWholesale, squeeze.
+   *   SS.Screens.open('franchise') = Franchise HQ (hand-over action, Zest, perks, history). The ceremony after franchising is
+   *     a full-screen DOM overlay owned by screens.js, which may draw SS.Mascot (outfit 'ceo') on its own canvas.
+   * ------------------------------------------------------------------ */
+  DATA.franchise = {
+    zestK: 4, zestPer: 10000,    // Zest for franchising = floor(zestK * sqrt(lifetimeEarnings / zestPer)): $10k -> 4, $25k -> 6, $64k -> 10
+    historyMax: 30
+  };
+  // Permanent perks bought with Golden Zest. per = effect per level; cost[i] = Zest for level i+1.
+  DATA.perks = [
+    { id: 'brand', name: 'Famous brand', icon: 'perkBrand', desc: 'More people walk past your stand.', per: 0.08, max: 5, cost: [2, 3, 5, 7, 10] },
+    { id: 'premium', name: 'Premium name', icon: 'perkPremium', desc: 'Customers happily pay a little more.', per: 0.05, max: 5, cost: [2, 3, 5, 7, 10] },
+    { id: 'seed', name: 'Seed money', icon: 'perkSeed', desc: 'Every new franchise starts with extra cash.', per: 40, max: 5, cost: [1, 2, 3, 4, 6] },
+    { id: 'fame', name: 'Head start', icon: 'perkFame', desc: 'Every new franchise starts with more stars.', per: 0.3, max: 3, cost: [2, 4, 6] },
+    { id: 'crew', name: 'Trained crew', icon: 'perkCrew', desc: 'Mix and pour faster.', per: 0.08, max: 5, cost: [2, 3, 5, 7, 10] },
+    { id: 'tips', name: 'Lucky jar', icon: 'perkTips', desc: 'Happy customers tip more often.', per: 0.2, max: 3, cost: [1, 3, 5] },
+    { id: 'scout', name: 'Location scout', icon: 'perkScout', desc: 'Start with Meadow Park, then Driftwood Beach, already open.', max: 2, cost: [3, 6], unlocks: ['park', 'beach'] },
+    { id: 'wholesale', name: 'Wholesale deals', icon: 'perkWholesale', desc: 'Supplies cost less at the market.', per: 0.05, max: 4, cost: [2, 3, 5, 7] }
+  ];
+  // The perfect-squeeze mini-game: a lemon slides back and forth on a meter over the stand while a batch mixes.
+  DATA.squeeze = {
+    period: 1.2,                 // seconds for the lemon to cross and come back
+    perfect: [0.43, 0.57], good: [0.3, 0.7],
+    bonus: 0.25,                 // free cups on a perfect squeeze, as a share of the batch (at least 1)
+    comboStep: 0.05, comboMax: 5 // +5% more per perfect in a row, counting up to 5
   };
 
   /* ------------------------------------------------------------------ *
