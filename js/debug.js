@@ -26,7 +26,13 @@
  *   groceries        Mom's car arrives ~3 s into the running day (before 'start': 3 s after it starts)
  *   look:stand.decor=costume   equip a look, owning it first (decor adds one; look:truck.name=ZESTY sets a name)
  *   ownall           own every customisation option
+ *   mogul            this run reaches Lemonade mogul (paid at once in the morning / results; mid-day it pays at closing)
+ *   franchise        franchise now (closes the day first, reaches mogul if needed); repeat it for Franchise #3, #4 ...
+ *   zest:30          set unspent Golden Zest       perk:brand=3   set a perk level (brand premium seed fame crew tips scout wholesale)
+ *   ch2              open Chapter 2 (the Empire goals)
+ *   perfect          land a perfect squeeze on the batch being mixed (starts one if none is); put it after 'start'
  * e.g. index.html#debug=new,truck,city:neon,stock,start,groceries   or   #debug=new,ownall,look:stand.paint=squeezy
+ *      #debug=new,franchise,franchise,zest:40,open:franchise   or   #debug=new,ch2,stock,start,perfect
  */
 (function () {
   'use strict';
@@ -68,6 +74,21 @@
     if (td) td.groceries = { at: td.clock + 3, eta: SS.DATA.groceries.eta, done: false, items: { lemons: 70, sugar: 50, ice: 180, cups: 110 } };
   }
   function custom(st) { return st.custom || (st.custom = SS.DATA.customDefaults()); }
+  // same shape as sim.js freshFranchise(), for hand-built states ('scene')
+  function fr(st) { return st.franchise || (st.franchise = { level: 0, ch2: false, zest: 0, zestTotal: 0, perks: {}, career: { earnings: 0, cups: 0, days: 0, perfect: 0 }, history: [] }); }
+  function mogul(st, Sim) {
+    var m = SS.DATA.milestones.filter(function (x) { return x.final; })[0];
+    st.lifetimeEarnings = Math.max(st.lifetimeEarnings || 0, m.target);
+    if (Sim.checkGoals) Sim.checkGoals();
+  }
+  function perfectSqueeze(st, Sim) {
+    var td = st.today;
+    if (st.phase !== 'day' || !td || SS.debugNoSim) { console.warn('[SS.Debug] perfect: open the stand first (start)'); return; }
+    if (td.pitcher.brew == null) { td.pitcher.cups = 0; Sim.update(1 / 60); }       // empty the pitcher so the next batch starts mixing
+    if (!td.squeeze || td.squeeze.judged) { console.warn('[SS.Debug] perfect: no batch to squeeze'); return; }
+    td.squeeze.t0 = td.clock - SS.DATA.squeeze.period * 0.25 * ((st.settings && st.settings.speed) || 1);   // the lemon in the middle of the meter
+    Sim.tapStand();
+  }
   function own(st, target, slot, id) {
     var list = SS.DATA.custom[target] && SS.DATA.custom[target][slot], d = Array.isArray(list) ? SS.DATA.byId(list, id) : null, key = target + '.' + slot + '.' + id;
     if (d && d.cost > 0 && custom(st).owned.indexOf(key) < 0) st.custom.owned.push(key);
@@ -159,6 +180,24 @@
           });
         });
         break;
+      case 'mogul': mogul(st, Sim); break;
+      case 'franchise':
+        if (SS.state.phase === 'day') Sim.closeEarly();
+        if (Sim.franchiseInfo && !Sim.franchiseInfo().ready) mogul(SS.state, Sim);
+        kv = Sim.franchise ? Sim.franchise() : { ok: false, reason: 'no Sim.franchise' };
+        if (!kv.ok) console.warn('[SS.Debug] franchise:', kv.reason);
+        break;
+      case 'zest': kv = fr(st); kv.zest = Math.max(0, Math.floor(Number(a)) || 0); kv.zestTotal = Math.max(kv.zestTotal || 0, kv.zest); break;
+      case 'perk':
+        kv = a.split('=');
+        i = SS.DATA.byId(SS.DATA.perks, kv[0]);
+        if (!i) { console.warn('[SS.Debug] unknown perk', a); break; }
+        fr(st).perks[kv[0]] = Math.max(0, Math.min(i.max, Math.floor(Number(kv[1])) || 0));
+        break;
+      case 'ch2':
+        if (!fr(st).ch2) { st.franchise.ch2 = true; setTimeout(function () { SS.emit('chapter', { n: 2 }); }, 60); }
+        break;
+      case 'perfect': perfectSqueeze(st, Sim); break;
       case 'rep': st.reputation = Number(a); break;
       case 'day': st.day = Number(a); break;
       case 'loc':
