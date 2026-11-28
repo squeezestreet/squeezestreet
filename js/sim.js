@@ -207,7 +207,7 @@
   function cleanFranchise(raw, done) {
     var F = freshFranchise(), r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, c = r.career && typeof r.career === 'object' ? r.career : {};
     F.level = cnt(r.level, 1e6);
-    F.ch2 = r.ch2 === true || done.indexOf(FINAL.id) >= 0;
+    F.ch2 = r.ch2 === true || F.level > 0 || done.some(function (id) { var m = D.byId(D.milestones, id); return m.final || m.chapter === 2; });
     F.zestTotal = cnt(r.zestTotal, 1e9);
     F.zest = Math.min(cnt(r.zest, 1e9), F.zestTotal);
     D.perks.forEach(function (p) { F.perks[p.id] = cnt(r.perks && r.perks[p.id], p.max); });
@@ -2211,9 +2211,10 @@
   function franchiseInfo() {
     var st = SS.state;
     if (!st) return { ready: false, level: 0, number: 1, ch2: false, zest: 0, zestTotal: 0, zestNow: 0, nextAt: FINAL.target, career: { earnings: 0, cups: 0, days: 0, perfect: 0 }, history: [] };
-    var F = fr(st), ready = franchiseReady(st), z = ready ? zestFor(st) : 0, Z = D.franchise;
-    return { ready: ready, level: F.level, number: F.level + 1, ch2: F.ch2, zest: F.zest, zestTotal: F.zestTotal, zestNow: z,
-      nextAt: ready ? Math.ceil(Z.zestPer * sq((z + 1) / Z.zestK) * 100) / 100 : FINAL.target,
+    // zestNow / nextAt follow this run's sales from mogul on, also mid-day; `ready` says whether you can act on them now
+    var F = fr(st), won = st.milestonesDone.indexOf(FINAL.id) >= 0, z = won ? zestFor(st) : 0, Z = D.franchise;
+    return { ready: franchiseReady(st), level: F.level, number: F.level + 1, ch2: F.ch2, zest: F.zest, zestTotal: F.zestTotal, zestNow: z,
+      nextAt: won ? Math.ceil(Z.zestPer * sq((z + 1) / Z.zestK) * 100) / 100 : FINAL.target,
       career: careerOf(st), history: F.history.map(function (h) { return Object.assign({}, h); }) };
   }
   /** Hand this town's stand to a franchisee and open Franchise #N+1: day 1 in a fresh town, with every look, Zest, perk and
@@ -2226,7 +2227,8 @@
     if (!franchiseReady(st)) return { ok: false, reason: 'Reach "' + FINAL.title + '" first: ' + money(FINAL.target) + ' in sales in this town. You have ' + money(st.lifetimeEarnings) + '.', zest: 0, number: F.level + 1 };
     var z = zestFor(st), C = F.career, from = st.phase;
     C.earnings = r2(C.earnings + st.lifetimeEarnings); C.cups += st.lifetimeCups; C.days += st.stats.days; C.perfect += st.stats.perfect || 0;
-    F.history.push({ n: F.level + 1, day: st.day, earnings: r2(st.lifetimeEarnings), cups: st.lifetimeCups, zest: z });
+    // day = the last day played: a morning hand-over has not played that day yet
+    F.history.push({ n: F.level + 1, day: Math.max(1, st.phase === 'prep' ? st.day - 1 : st.day), earnings: r2(st.lifetimeEarnings), cups: st.lifetimeCups, zest: z });
     if (F.history.length > D.franchise.historyMax) F.history.splice(0, F.history.length - D.franchise.historyMax);
     F.level++; F.zest += z; F.zestTotal += z;
     var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);

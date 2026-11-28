@@ -252,7 +252,8 @@ function checkState(tag) {
   ok(!st.milestonesDone.includes(D.milestones.find((m) => m.final).id) || F.ch2, tag + ': mogul done but chapter 2 locked');
   const fi = Sim.franchiseInfo();
   ok(fi.ready === ((st.phase === 'prep' || st.phase === 'results') && st.milestonesDone.includes('mogul')) && fi.number === F.level + 1 &&
-    fi.career.earnings === r2(F.career.earnings + st.lifetimeEarnings) && fi.career.perfect === F.career.perfect + st.stats.perfect && (fi.ready || fi.zestNow === 0), tag + ': franchiseInfo ' + JSON.stringify(fi));
+    fi.career.earnings === r2(F.career.earnings + st.lifetimeEarnings) && fi.career.perfect === F.career.perfect + st.stats.perfect &&
+    fi.zestNow === (st.milestonesDone.includes('mogul') ? Math.floor(D.franchise.zestK * Math.sqrt(st.lifetimeEarnings / D.franchise.zestPer) + 1e-9) : 0), tag + ': franchiseInfo ' + JSON.stringify(fi));
   const sqi = Sim.squeezeInfo();
   ok(sqi === null ? !(st.phase === 'day' && st.today.squeeze && st.today.pitcher.brew !== null)
     : st.phase === 'day' && st.today.pitcher.brew !== null && isNum(sqi.pos) && sqi.pos >= 0 && sqi.pos <= 1 && isCount(sqi.combo) && typeof sqi.judged === 'boolean' &&
@@ -1640,7 +1641,15 @@ function playRun(bot, maxDays, tag) {
     st.lifetimeEarnings = fi.nextAt - 0.01;
     ok(up === z + 1 && Sim.franchiseInfo().zestNow === z, 'nextAt ' + fi.nextAt + ' is the step to ' + (z + 1));
   });
-  st.milestonesDone.pop();
+  st.lifetimeEarnings = 30000; wellRun(st, null, 1.2);
+  ok(Sim.startDay().ok, 'a day after mogul');
+  const mid = Sim.franchiseInfo();
+  ok(!mid.ready && mid.zestNow === zestOf(30000) && mid.nextAt === 30625, 'mid-day: not ready, but the Zest and the next step still follow the sales: ' + JSON.stringify(mid));
+  Sim.closeEarly(); Sim.nextDay();
+  const day = SS.state.day;
+  ok(Sim.franchise(808).ok && SS.state.franchise.history[0].day === day - 1, 'a morning hand-over lists the last day played: ' + JSON.stringify(SS.state.franchise.history));
+  Sim.newGame(808);
+  SS.state.milestonesDone.push('first');
   const fi = Sim.franchiseInfo();
   ok(!fi.ready && fi.zestNow === 0 && fi.nextAt === MOGUL.target, 'before mogul: nothing yet, and the next Zest is at $10,000');
 }
@@ -1876,6 +1885,12 @@ function playRun(bot, maxDays, tag) {
   ok(J.level === 0 && J.ch2 === false && J.zestTotal === 10 && J.zest === 10 && J.perks.brand === 5 && J.perks.premium === 2 && J.perks.scout === 0 && !('bogus' in J.perks) &&
     deq(J.career, { earnings: 0, cups: 0, days: 12, perfect: 3 }) && J.history.length === D.franchise.historyMax && J.history[J.history.length - 1].n === 41, 'junk franchise cleaned: ' + JSON.stringify(Object.assign({}, J, { history: J.history.length })));
   roundTrip('junk franchise');
+  // a save that says chapter 2 is shut although its goals or franchises say otherwise opens it
+  [{ milestonesDone: ['first', 'legend'], franchise: { ch2: false } }, { milestonesDone: ['first'], franchise: { level: 2, ch2: false } }].forEach((o, i) => {
+    disk.set(SS.SAVE_KEY, JSON.stringify(Object.assign({}, v2, { v: 3, won: false }, o)));
+    ok(Sim.continueGame() && SS.state.franchise.ch2 === true, 'chapter 2 opened from the save #' + i);
+    checkState('ch2 from save #' + i);
+  });
 }
 
 /* several franchises in a row: with its perks, the same town is quicker to Lemonade mogul */
