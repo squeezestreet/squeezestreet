@@ -370,7 +370,15 @@
   // kind + target let both sim and UI compute progress (SS.Sim.milestoneProgress).
   DATA.milestones = [
     { id: 'first', title: 'First sale', desc: 'Sell your first cup.', kind: 'cups', target: 1, reward: 2 },
+    // STARTER goals (see the FIRST FIVE MINUTES contract): small, quick, one about every minute for a new player
+    { id: 'bell1', starter: true, title: 'Ding ding', desc: 'Ring the bell to call people over.', kind: 'bells', target: 1, reward: 1 },
+    { id: 'tip1', starter: true, title: 'Keep the change', desc: 'Collect a tip.', kind: 'tipsTaken', target: 1, reward: 2 },
+    { id: 'perfect1', starter: true, title: 'Perfect squeeze', desc: 'Tap the stand when the lemon hits the gold zone.', kind: 'perfectRun', target: 1, reward: 3 },
     { id: 'cups25', title: 'Lunch rush', desc: 'Sell 20 cups in one day.', kind: 'dayCups', target: 20, reward: 8 },
+    { id: 'upgrade1', starter: true, title: 'Spruce it up', desc: 'Buy your first upgrade in the Shop.', kind: 'upgrades', target: 1, reward: 5 },
+    { id: 'regular1', starter: true, title: 'A familiar face', desc: 'Win your first regular customer.', kind: 'regulars', target: 1, reward: 5 },
+    { id: 'rush1', starter: true, title: 'Rush hour hero', desc: 'Serve 5 customers in one Rush hour.', kind: 'rushServed', target: 5, reward: 6 },
+    { id: 'cups50', starter: true, title: 'Fifty cups', desc: 'Sell 50 cups in all.', kind: 'cups', target: 50, reward: 5 },
     { id: 'profit20', title: 'In the black', desc: 'Make $12 profit in one day.', kind: 'dayProfit', target: 12, reward: 10 },
     { id: 'rep3', title: 'Neighborhood favorite', desc: 'Reach 3 stars.', kind: 'rep', target: 3, reward: 15 },
     { id: 'tinker', title: 'Tinkerer', desc: 'Buy 3 upgrades.', kind: 'upgrades', target: 3, reward: 15 },
@@ -697,6 +705,84 @@
     perfect: [0.43, 0.57], good: [0.3, 0.7],
     bonus: 0.25,                 // free cups on a perfect squeeze, as a share of the batch (at least 1)
     comboStep: 0.05, comboMax: 5 // +5% more per perfect in a row, counting up to 5
+  };
+
+  /* ------------------------------------------------------------------ *
+   * FIRST FIVE MINUTES CONTRACT: starter goals, a sure first upgrade, scripted first days, Rush hour, welcome back + daily streak.
+   * Goal: a new player gets something rewarding about every minute, and a returning player gets a reason to come back.
+   * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js (+ css); art and sound in fx.js,
+   * actors.js, icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
+   *
+   * 1. STARTER GOALS: the chapter-1 milestones marked `starter: true` (list order = the order the next-goal chip shows them).
+   *    Every starter goal pays LIVE, the moment it happens (sim.js liveMilestones), never only at closing.
+   *    New milestone kinds (sim.js milestoneValue), all counting THIS run (they start over in a new franchise, like chapter 1):
+   *      'bells'      state.stats.bells       bells rung (ringBell)
+   *      'tipsTaken'  state.stats.tipsTaken   tips collected, by tap or by the tip jar (collect)
+   *      'perfectRun' state.stats.perfect     perfect squeezes this run (the chapter-2 'perfect' kind stays career-wide)
+   *      'rushServed' state.stats.bestRush    most customers served in one Rush hour
+   *    Old saves load with these stats at 0 and simply earn the starter goals as they play (no back-pay needed).
+   *
+   * 2. A SURE FIRST UPGRADE (DATA.starter): on the morning of day `grantDay` in any run where no upgrade is owned yet, if
+   *    cash minus the prefilled cart's cost is below the cheapest upgrade's price, Squeezy tops the cash up to exactly that:
+   *    bus 'gift' {amount, why: 'upgrade'} (after the 'phase' to prep; the morning is saved with it). The day-2 morning
+   *    coach tips point at the Shop first; the Shop marks the cheapest upgrade "Start here" until the first one is bought.
+   *
+   * 3. SCRIPTED FIRST DAYS (DATA.script), first run only (franchise.level 0): day `fairDay` always brings the 'fair' news
+   *    (Dex already always comes on day 2); on day `groceriesDay` Mom Got Groceries always arrives, at `groceriesAt` of the
+   *    day. From then on news and Mom are random again, as before. Both use the existing events and art.
+   *
+   * 4. RUSH HOUR (DATA.rush): once a day from day `firstDay` (seeded per day, so a reload never moves it), when the day
+   *    clock reaches a share of the day in `window`: a crowd floods the street for `len` sim seconds (spawn rate x `flood`,
+   *    interest x `interest`). Stand taps during the rush build a COMBO: each tapStand() that is accepted within `comboGap`
+   *    REAL seconds of the last one adds 1 (the gap is measured in real time, so 3x speed is not harder), a longer gap starts
+   *    over at 1. mult = 1 + comboStep * min(combo, comboMax). Every sale during the rush pays a RUSH BONUS on top:
+   *    round2(price * qty * bonus * mult), added to cash, to today's profit and to lastResult. No new squeeze meter starts
+   *    while the rush is on (a meter already running stays; the first tap judges it as usual, then taps count for the combo).
+   *    Bus events:
+   *      'rush:soon' {eta}                     `warn` sim seconds before it starts (the street gets a heads-up)
+   *      'rush:start' {len}
+   *      'rush:tap' {combo, mult}              each tap that counted
+   *      'rush:bonus' {amount, combo, mult, x} each sale's bonus (x = the stand's world x, for the coin)
+   *      'rush:end' {served, bonus, best}      best = the highest combo; also on closing if the day ends mid-rush
+   *    Sim API: rushInfo() -> null (no rush today, or not in the day phase) |
+   *      { state: 'later'|'soon'|'on'|'done', at (sim seconds into the day), left (sim seconds, while on), len, combo, mult,
+   *        served, bonus, best }
+   *    DayResult (state.lastResult).rush: null | { served, bonus, best }   (bonus is already inside profit)
+   *
+   * 5. WELCOME BACK + DAILY STREAK (DATA.welcome, DATA.daily). Real time comes from SS.now() (tests replace it).
+   *    state.seen: ms timestamp of the last save (persist writes it)
+   *    state.daily: { last: 'YYYY-MM-DD' (local date, SS.dayKey) of the last reward claimed or of the first session, streak: 0..7 }
+   *    WELCOME: continueGame() with state.seen at least `minHours` ago pays a gift at once:
+   *      max(min, avgDayProfit * share * min(hours, fullHours) / fullHours), avgDayProfit = mean profit of the last 3 days
+   *      (0 with no days played). Rounded to cents.
+   *    DAILY: newGame() sets daily = {last: today, streak: 0}: no reward in a player's first session. A later session on a new
+   *      calendar day makes a reward pending: day = streak + 1 if `last` was yesterday (after day 7 it starts again at 1),
+   *      else 1. reward(day) = max(cash[day-1], round(avgDayProfit * profitShare[day-1])). claimDaily() pays it and sets
+   *      daily = {last: today, streak: day}. Franchising keeps state.daily and state.seen.
+   *    Bus: 'greet' {welcome: amount or 0, hours, daily: null | {day, reward, rewards: [7 amounts]}}   right after continueGame's
+   *         'phase' event, only when there is a welcome gift or a pending daily reward
+   *         'daily:claim' {day, amount}
+   *    Sim API: dailyInfo() -> { pending, day, reward, rewards: [7], streak }   claimDaily() -> { ok, reason, day, amount }
+   *    The screens show ONE "Welcome back" card for both (Squeezy: "I kept the stand going: here's $X!", then the 7-day
+   *    row with today's reward and a Collect button). Closing the card collects too, so a reward is never lost.
+   * ------------------------------------------------------------------ */
+  DATA.starter = { grantDay: 2 };
+  DATA.script = { fairDay: 2, groceriesDay: 3, groceriesAt: 0.4 };
+  DATA.rush = {
+    firstDay: 2,
+    window: [0.3, 0.6],          // it starts somewhere in this share of the day
+    warn: 3, len: 10,            // sim seconds of heads-up, and of rush
+    flood: 4, interest: 1.25,    // spawn rate and interest multipliers while it runs
+    comboGap: 0.7,               // real seconds allowed between taps to keep the combo
+    bonus: 0.2,                  // share of each sale paid again as the rush bonus, times mult
+    comboStep: 0.1, comboMax: 20 // mult = 1 + comboStep * min(combo, comboMax): x3 at a 20-tap combo
+  };
+  DATA.welcome = { minHours: 1, fullHours: 12, share: 0.6, min: 5 };
+  DATA.daily = { cash: [10, 15, 20, 30, 40, 50, 100], profitShare: [0.3, 0.4, 0.5, 0.6, 0.8, 1, 2] };
+  SS.now = function () { return Date.now(); };
+  SS.dayKey = function (ms) {
+    var d = new Date(ms), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   };
 
   /* ------------------------------------------------------------------ *
