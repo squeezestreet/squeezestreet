@@ -719,10 +719,11 @@
     var st = s.stats || {}, close = null, f = frInfo(), can = canFranchise();
     var lvl = Math.max(0, Math.floor(Number(p && p.franchise != null ? p.franchise : f ? f.level : 0) || 0)), n = lvl + 1;
     var z = Math.max(0, Math.floor(Number(f && f.zestNow) || 0)), again = lvl > 0;
-    var acts = can ? [
+    // the buttons stay pinned to the bottom of the card while the stats scroll (on short screens the card is taller than the view)
+    var acts = h('div', { class: 'win-acts' }, can ? [
       btn('btn btn--gold btn--lg btn--block win-go', [ico('franchise'), 'Franchise now (+' + z + ' Zest)'], function () { celeDrop(); if (close) close(); SS.Screens.franchise(); }, { 'data-autofocus': '' }),
       btn('btn btn--block win-keep', 'Keep playing', function () { if (close) close(); })
-    ] : [btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' })];
+    ] : [btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' })]);
     var hero = again
       ? h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), h('span', { class: 'win-seal', html: SS.Screens && SS.Screens.seal ? SS.Screens.seal(n) : '' }))
       : h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy'));
@@ -758,8 +759,8 @@
       h('span', { class: 'label ch2-k' }, 'Chapter 2 unlocked'),
       h('h3', { class: 'win-title display ch2-title' }, 'Empire'),
       h('p', { class: 'win-text' }, chapterCount() + ' golden goals that count your whole career and stay done through every franchise. They pay Golden Zest and unlock solid gold looks.'),
-      btn('btn btn--gold btn--lg btn--block', [ico('crown'), 'See Chapter 2'], function () { if (close) close(); openGoals(2); }, { 'data-autofocus': '' }),
-      btn('btn btn--block', 'Later', function () { if (close) close(); }));
+      h('div', { class: 'win-acts' }, btn('btn btn--gold btn--lg btn--block', [ico('crown'), 'See Chapter 2'], function () { if (close) close(); openGoals(2); }, { 'data-autofocus': '' }),
+        btn('btn btn--block', 'Later', function () { if (close) close(); })));
     close = openLayer({ id: 'chapter', title: 'New chapter!', icon: 'chapter2', body: body, onClose: celeClosed });
     SS.sfx('fanfare');
     burst(90);
@@ -776,7 +777,7 @@
       var M = SS.Mascot, g = cv.getContext('2d');
       if (!M || !M.draw) return;
       g.clearRect(0, 0, 260, 260);
-      M.draw(g, 130, 124, 236, { gold: true });
+      M.draw(g, 130, 150, 236, { gold: true });             // his base on the canvas floor, so he stands on the plinth
     }
     var chips = h('div', { class: 'legend-chips' },
       m.reward > 0 ? h('span', { class: 'chip chip--lemon num' }, ico('coin'), '+' + SS.fmtMoney(m.reward).replace(/\.00$/, '')) : null,
@@ -789,8 +790,8 @@
       h('h3', { class: 'win-title display ch2-title' }, 'Lemonade legend'),
       h('p', { class: 'win-text' }, '$250,000 in sales over your whole career. The town just unveiled a golden statue of Squeezy in your honour.'),
       chips,
-      look ? btn('btn btn--gold btn--lg btn--block', [ico('brush'), 'Put up the statue'], function () { if (close) close(); openScreen('custom'); }, { 'data-autofocus': '' }) : null,
-      btn('btn btn--block' + (look ? '' : ' btn--go btn--lg'), 'Take a bow', function () { if (close) close(); }, look ? null : { 'data-autofocus': '' }));
+      h('div', { class: 'win-acts' }, look ? btn('btn btn--gold btn--lg btn--block', [ico('brush'), 'Put up the statue'], function () { if (close) close(); openScreen('custom'); }, { 'data-autofocus': '' }) : null,
+        btn('btn btn--block' + (look ? '' : ' btn--go btn--lg'), 'Take a bow', function () { if (close) close(); }, look ? null : { 'data-autofocus': '' })));
     close = openLayer({ id: 'legend', title: 'Legend!', icon: 'crown', body: body, onClose: celeClosed });
     paint();
     setTimeout(paint, 300);                                 // the mascot sprite can land a moment later

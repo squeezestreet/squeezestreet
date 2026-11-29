@@ -723,6 +723,8 @@
 .win-ch2-go { flex: 0 0 auto; }
 @keyframes win-ch2-in { 0% { opacity: 0; transform: translateY(16px) scale(.85) rotate(-2deg); } 100% { opacity: 1; transform: none; } }
 .win-body .win-keep { margin-bottom: 7px; }
+/* the actions stick to the foot of the scrolling card, over a fade, so the big button is always in view */
+.win-acts { position: sticky; bottom: calc(-1 * var(--s4)); z-index: 2; width: 100%; margin-bottom: calc(-1 * var(--s4)); padding: var(--s3) 0 calc(var(--s4) - 7px); background: linear-gradient(rgba(255, 255, 255, 0), var(--paper) var(--s3)); }
 .win-body .win-go { margin-bottom: 4px; padding-left: 12px; padding-right: 12px; white-space: normal; }
 /* phones: the franchise button stays in view (two fewer tiles, one line on the button) */
 @media (max-width: 420px) {
@@ -735,7 +737,7 @@
 .ch2-k { margin-bottom: -6px; color: var(--gold-deep); }
 .ch2-title { font-size: var(--fs-3xl); color: var(--gold); background: var(--gold-metal); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--ink)); animation: gold-flow 3.6s ease-in-out infinite alternate; }
 .legend-hero { width: 170px; height: 170px; }
-.legend-cv { position: relative; z-index: 1; width: 130px; height: 130px; margin-top: -18px; animation: ss-float 3.4s ease-in-out infinite; }
+.legend-cv { position: relative; z-index: 1; width: 130px; height: 130px; }   /* a statue: he stands still on his plinth */
 .legend-plinth { position: absolute; z-index: 0; left: 50%; bottom: 6px; width: 96px; height: 26px; margin-left: -48px; background: linear-gradient(180deg, #fff3b0, var(--gold) 45%, var(--gold-deep)); border: var(--line) solid var(--ink); border-radius: 8px 8px 12px 12px; box-shadow: 0 4px 0 var(--ink); }
 .legend-twinkle { position: absolute; z-index: 2; left: var(--x); top: var(--y); width: 18px; height: 18px; background: #fff; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); filter: drop-shadow(0 0 3px var(--gold)); animation: legend-tw 2s ease-in-out var(--d) infinite; }
 @keyframes legend-tw { 0%, 100% { opacity: .1; transform: scale(.3) rotate(0); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }

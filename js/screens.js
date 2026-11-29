@@ -2140,7 +2140,7 @@
       rim(id + 't', 'M22 50a28 28 0 0 1 56 0', top) + rim(id + 'u', 'M15.5 50a34.5 34.5 0 0 0 69 0', bottom) +
       '<circle cx="50" cy="50" r="22" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="2.6"/>' +
       '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="#1b1f3b">' + label + '</text>' +
-      '<path d="M24 31Q33 19 47 16.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".85"/>' +
+      '<path d="M10.5 35.6Q17.2 17.2 35.6 10.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>' +   // on the outer ring, clear of the rim words
       '<path d="M37 36Q42 31 49 30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>';
   }
   /** "Franchise now" from anywhere (HQ, the win card): ask first, then franchise; the ceremony follows the 'franchise' event */
