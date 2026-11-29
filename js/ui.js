@@ -919,7 +919,8 @@
   function showReady() {
     var p = readyP, z = p ? Math.max(0, Math.floor(Number(p.zest) || 0)) : 0;
     readyP = null;
-    if (!p || phase === 'title') return;
+    var f = frInfo();
+    if (!p || phase === 'title' || (f && !f.ready)) return;        // "tap Franchise" only while it can be done (not once the day has started)
     banner({ icon: 'franchise', label: 'Franchise HQ is open', title: 'Ready to franchise', desc: 'Tap Franchise to hand this stand over' + (z ? ' for +' + z + ' Golden Zest.' : '.'), kind: 'gold', goal: true, sq: 'wow', ms: 5200 });
   }
   function onPerk(p) {

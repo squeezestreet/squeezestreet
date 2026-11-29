@@ -1192,7 +1192,7 @@
 .res-fr-ico .ico { width: 30px; height: 30px; vertical-align: 0; }
 .res-fr-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); font-weight: 700; line-height: 1.25; color: #eee2ff; }
 .res-fr-text .display { font-size: var(--fs-lg); color: var(--gold); }
-@container res (max-width: 420px) { .res-fr-text .display { font-size: var(--fs-md); } .res-fr-ico { width: 40px; height: 40px; } .res-fr-ico .ico { width: 26px; height: 26px; } }
+@container res (max-width: 420px) { .res-fr { padding-left: 12px; } .res-fr-text .display { font-size: var(--fs-md); } .res-fr-ico { display: none; } }   /* phones: the words get the room */
 .res-fr-go { flex: 0 0 auto; }
 .res-badge--gold { background: var(--gold-metal); }
 .res-badge-z { font-weight: 900; color: var(--gold-ink); }
