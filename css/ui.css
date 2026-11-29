@@ -675,3 +675,78 @@
 /* reduced motion zeroes durations but not delays: show the delayed bits at once */
 #game.reduced .banner-chip, #game.reduced .banner-badge, #game.reduced .res-sq, #game.reduced .sq { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .banner-chip, .banner-badge, .res-sq, .sq { animation: none !important; } }
+
+/* ====================================================================== *
+ * Franchising and Chapter 2 in the shell: the "#N" badge, Franchise HQ in the HUD, gold banners,
+ * the win card's franchise variant, the Chapter 2 and legend cards, and the title's gold touches
+ * ====================================================================== */
+.hud-day { position: relative; }
+.hud-fr { position: absolute; top: -11px; right: -20px; z-index: 1; min-width: 26px; padding: 2px 6px 1px; font-size: 0.6875rem; font-weight: 900; line-height: 1.2; text-align: center; color: var(--ink); background: var(--gold-metal); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink); transform: rotate(8deg); }
+.hud-frbtn { --btn-bg: var(--gold-metal); }
+.daybar-goal.is-gold { background: var(--gold-metal); }
+
+/* gold banners: a Chapter 2 goal, Franchise HQ opening */
+.banner--gold { background: var(--gold-metal); }
+.banner--gold .banner-ico { background: var(--royal); color: var(--gold); }
+.banner--gold .label { color: var(--gold-ink); }
+.banner--gold .banner-desc { color: var(--gold-ink); }
+.banner--gold .banner-pill { background: var(--paper); }
+.banner--gold.banner--goal::after { background: rgba(255, 255, 255, .8); }
+
+/* gold heads for the franchise cards */
+.modal-layer:is([data-modal="franchise"], [data-modal="chapter"], [data-modal="legend"]) .modal-head { background: var(--gold-metal); }
+.modal-how-fr { display: block; margin-top: 6px; }
+
+/* the win card: a gold hero and seal on later runs, the Chapter 2 strip, the franchise note */
+.win-hero--gold .win-rays { background: repeating-conic-gradient(var(--gold) 0 15deg, var(--gold-pale) 15deg 30deg); }
+.win-seal { position: relative; display: block; width: 112px; height: 112px; animation: ss-float 3s ease-in-out infinite; filter: drop-shadow(0 5px 0 var(--ink)); }
+.win-seal .seal { display: block; width: 100%; height: 100%; }
+.win-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 420px) { .win-grid--3 .win-val { font-size: var(--fs-md); } }
+@media (max-height: 520px) {
+  .win-hero { width: 96px; height: 96px; }
+  .win-trophy, .win-seal { width: 66px; height: 66px; }
+  .win-title { font-size: var(--fs-xl); }
+  .win-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+  .win-stat { padding: 4px 6px; }
+  .win-val { font-size: var(--fs-md); }
+  .ch2-title { font-size: var(--fs-2xl); }
+  .legend-hero { width: 120px; height: 120px; }
+  .legend-cv { width: 92px; height: 92px; }
+  .legend-plinth { width: 70px; height: 20px; margin-left: -35px; }
+}
+.win-ch2 { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: 10px 12px; text-align: left; color: #fff; background: linear-gradient(135deg, var(--royal) 0%, var(--royal-deep) 100%); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); animation: win-ch2-in .6s var(--spring) .7s backwards; }
+.win-ch2-ico { width: 48px; height: 48px; flex: 0 0 auto; filter: drop-shadow(0 0 8px rgba(255, 216, 61, .7)); }
+.win-ch2-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: 1.25; }
+.win-ch2-text .label { color: var(--gold); }
+.win-ch2-text .display { font-size: var(--fs-xl); color: var(--gold); -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill; }
+.win-ch2-go { flex: 0 0 auto; }
+@keyframes win-ch2-in { 0% { opacity: 0; transform: translateY(16px) scale(.85) rotate(-2deg); } 100% { opacity: 1; transform: none; } }
+.win-body .win-keep { margin-bottom: 7px; }
+.win-body .win-go { margin-bottom: 4px; padding-left: 12px; padding-right: 12px; white-space: normal; }
+/* phones: the franchise button stays in view (two fewer tiles, one line on the button) */
+@media (max-width: 420px) {
+  .win-grid--fr .win-stat:nth-child(n+5) { display: none; }
+  .win-body .win-go .ico { display: none; }
+  .win-ch2-ico { display: none; }
+}
+
+/* Chapter 2 and the legend */
+.ch2-k { margin-bottom: -6px; color: var(--gold-deep); }
+.ch2-title { font-size: var(--fs-3xl); color: var(--gold); background: var(--gold-metal); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--ink)); }
+.legend-hero { width: 170px; height: 170px; }
+.legend-cv { position: relative; z-index: 1; width: 130px; height: 130px; margin-top: -18px; animation: ss-float 3.4s ease-in-out infinite; }
+.legend-plinth { position: absolute; z-index: 0; left: 50%; bottom: 6px; width: 96px; height: 26px; margin-left: -48px; background: linear-gradient(180deg, #fff3b0, var(--gold) 45%, var(--gold-deep)); border: var(--line) solid var(--ink); border-radius: 8px 8px 12px 12px; box-shadow: 0 4px 0 var(--ink); }
+.legend-twinkle { position: absolute; z-index: 2; left: var(--x); top: var(--y); width: 18px; height: 18px; background: #fff; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); filter: drop-shadow(0 0 3px var(--gold)); animation: legend-tw 2s ease-in-out var(--d) infinite; }
+@keyframes legend-tw { 0%, 100% { opacity: .1; transform: scale(.3) rotate(0); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
+.legend-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+
+/* the title: which franchise the save is on */
+.title-badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 0; padding: 4px 14px 4px 8px; font-size: var(--fs-sm); font-weight: 900; color: var(--ink); background: var(--gold-metal); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); animation: ss-pop-in .45s var(--spring) 1.1s backwards; }
+.title-badge .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
+.title-fr { display: inline-flex; align-items: center; gap: 4px; margin: 1px 0 -1px; padding: 1px 9px 1px 5px; font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 900; letter-spacing: .02em; background: var(--gold-metal); border: 2px solid var(--ink); border-radius: 999px; }
+.title-fr .ico { width: 1.3em; height: 1.3em; vertical-align: 0; }
+#title.lg-done .title-badge { animation: none; }
+#game.reduced .title-badge, #game.reduced .win-ch2, #game.reduced .legend-twinkle { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .title-badge, .win-ch2, .legend-twinkle { animation: none !important; } }
+@media (max-height: 520px) { .title-badge { margin-top: -4px; padding: 2px 12px 2px 6px; font-size: var(--fs-xs); } }

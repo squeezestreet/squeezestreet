@@ -4,8 +4,10 @@
  * Prep is built once per morning and then patched in place, so steppers keep focus and
  * hold-to-repeat keeps working while the numbers around them change.
  *
- * SS.Screens = { init(), open(name) }      name: 'shop' | 'map' | 'goals' | 'dealer' (Dex the Dealer) | 'legal' (Privacy & Terms)
- * The goals modal also has a Regulars tab; the results card links to it.
+ * SS.Screens = { init(), open(name, opt), franchise(), seal(n, top, bottom) }
+ *   name: 'shop' | 'map' | 'goals' (opt.chapter 1 | 2) | 'dealer' (Dex the Dealer) | 'campaign' | 'custom' | 'franchise' (Franchise HQ) | 'legal'
+ *   franchise(): ask, then SS.Sim.franchise(); the opening ceremony runs on the 'franchise' event (an overlay in #ui)
+ * The goals modal also has a Regulars tab and the two goal chapters; the results card links to it.
  */
 (function () {
   'use strict';
@@ -559,6 +561,12 @@
         h('span', { class: 'chip chip--sky' }, I(wx.icon), wx.name + ' ' + SS.fmtTemp(r.weather.temp)),
         r.event && r.event.title ? h('span', { class: 'chip' }, I(r.event.icon || 'newspaper'), r.event.title) : null));
     step(head, 260);                 // a short beat for the title before the numbers roll
+    // once this stand made Lemonade mogul: a gold way into Franchise HQ under the title (patchResults shows it)
+    res.frT = h('span', { class: 'res-fr-t' });
+    res.fr = h('section', { class: 'res-fr', hidden: true }, h('span', { class: 'res-fr-ico' }, I('franchise')),
+      h('div', { class: 'res-fr-text' }, h('b', { class: 'display' }, 'Ready to franchise'), res.frT),
+      h('button', { class: 'btn btn--gold res-fr-go', type: 'button', onclick: function () { SS.sfx('click'); open('franchise'); } }, 'Franchise'));
+    step(res.fr, 0);
 
     /* hero + tally */
     var profit = r.profit, tone = profit > 0.004 ? 'good' : profit < -0.004 ? 'bad' : '';
@@ -698,7 +706,8 @@
     /* overnight + milestones */
     res.spoil = h('span');
     var badges = r.milestones.map(function (id) { return D.byId(D.milestones, id); }).filter(Boolean).map(function (m) {
-      return h('span', { class: 'res-badge' }, I('medal'), h('b', null, m.title), m.reward > 0 ? h('span', { class: 'num res-badge-r' }, '+' + moneyShort(m.reward)) : null);
+      return h('span', { class: 'res-badge' + (chapterOf(m) === 2 ? ' res-badge--gold' : '') }, I(m.legend ? 'crown' : 'medal'), h('b', null, m.title),
+        m.reward > 0 ? h('span', { class: 'num res-badge-r' }, '+' + moneyShort(m.reward)) : null, m.zest > 0 ? h('span', { class: 'num res-badge-z' }, '+' + int(m.zest) + ' Zest') : null);
     });
     var after = h('section', { class: 'res-sec res-after' },
       badges.length ? h('div', { class: 'res-badges' }, h('span', { class: 'label' }, plural(badges.length, 'Goal') + ' reached today'), h('div', { class: 'res-badges-row' }, badges)) : null,
@@ -709,7 +718,7 @@
     step(more, 0);
 
     res.root = h('div', { class: 'res', onclick: function (e) { if (!e.target.closest('button, a')) finishReveal(); } },
-      head, h('div', { class: 'res-grid' }, heroBox, reviews, after, more));
+      head, res.fr, h('div', { class: 'res-grid' }, heroBox, reviews, after, more));
     body.append(res.root);
     ['wheel', 'touchmove'].forEach(function (n) { res.root.addEventListener(n, function () { if (res) res.follow = false; }, { passive: true }); });
 
@@ -727,6 +736,9 @@
     var st = SS.state;
     if (!res || !st || st.phase !== 'results') return;
     SS.countTo(res.cash, num(st.cash), { ms: 400 });
+    var f = frInfo(), show = !!(f && f.ready);
+    res.fr.hidden = !show;
+    if (show) txt(res.frT, 'Hand it over for +' + int(f.zestNow) + ' Golden Zest.');
     var sp = (st.lastResult && st.lastResult.spoiled) || res.r.spoiled;      // a cooler bought tonight changes this
     txt(res.spoil, spoilText({ lemons: num(sp.lemons), ice: num(sp.ice) }, st));
   }
@@ -982,66 +994,131 @@
   function shopOpen(st) { return st.phase === 'prep' || st.phase === 'results'; }
 
   /* ------------------------------------------------------------------ *
-   * GOALS
+   * GOALS: Chapter 1 (one run; starts over with each franchise) and Chapter 2 "Empire" (the whole career,
+   * shown once Lemonade mogul is reached). Rewards show the cash, the Golden Zest and any look a goal unlocks.
    * ------------------------------------------------------------------ */
+  var goalsCh = 0;        // the chapter the player picked; 0 shows the one with the next goal
+  function chapterOf(m) { return m && m.chapter === 2 ? 2 : 1; }
+  function goalsOf(ch) { return D.milestones.filter(function (m) { return chapterOf(m) === ch; }); }
   function goalValue(m, pr) {
     if (pr.done) return 'Done';
+    var v = Math.max(0, num(pr.value)), t = num(pr.target);
     switch (m.kind) {
-      case 'dayProfit': case 'lifetime': return moneyShort(Math.max(0, pr.value)) + ' of ' + moneyShort(pr.target);
-      case 'rep': return stars1(pr.value) + ' of ' + stars1(pr.target) + ' stars';
+      case 'dayProfit': case 'lifetime': case 'career': case 'truckProfit': return moneyShort(v) + ' of ' + moneyShort(t);
+      case 'rep': return stars1(v) + ' of ' + stars1(t) + ' stars';
       case 'location': return 'Not unlocked yet';
-      default: return int(pr.value) + ' of ' + int(pr.target);
+      case 'franchises': return int(v) + ' of ' + int(t) + ' ' + plural(t, 'franchise');
+      case 'cities': return int(v) + ' of ' + int(t) + ' cities';
+      case 'looks': return int(v) + ' of ' + int(t) + ' looks';
+      default: return int(v) + ' of ' + int(t);
     }
   }
+  /** the looks a goal unlocks: [{ target, slot, o }] */
+  function looksFor(id) {
+    var out = [];
+    ['stand', 'truck'].forEach(function (t) {
+      (D.customSlots[t] || []).forEach(function (slot) {
+        var list = D.custom[t] && D.custom[t][slot];
+        if (Array.isArray(list)) list.forEach(function (o) { if (o.req === id) out.push({ target: t, slot: slot, o: o }); });
+      });
+    });
+    return out;
+  }
+  function lookName(l) {
+    if (SWATCH[l.slot]) return l.o.label + ' ' + (l.target === 'truck' ? 'truck ' : '') + SLOT[l.slot][0].toLowerCase();
+    return l.o.label + (l.target === 'truck' ? ' for the truck' : '');
+  }
+  function zestChip(n, c) { return h('span', { class: 'chip chip--gold num ' + (c || '') }, I('zest'), '+' + int(n) + ' Zest'); }
+  function goalRow(m, i) {
+    var mark = h('span', { class: 'goal-mark' }), val = h('span', { class: 'num goal-val' });
+    var meter = h('div', { class: 'meter goal-meter', style: '--v:0' }, h('i'));
+    var up = h('span', { class: 'chip chip--sky goal-next' }, 'Up next');
+    var reward = m.reward > 0 ? h('span', { class: 'chip chip--lemon goal-reward num' }, I('coin'), '+' + moneyShort(m.reward))
+      : m.final && !canFranchise() ? h('span', { class: 'chip chip--lemon goal-reward' }, I('trophy'), 'You win') : null;
+    var extra = [];
+    if (m.final && canFranchise()) extra.push(h('span', { class: 'chip chip--gold' }, I('franchise'), 'Unlocks franchising'), h('span', { class: 'chip goal-look' }, I('chapter2'), 'Opens Chapter 2'));
+    if (m.legend) extra.push(h('span', { class: 'chip chip--gold' }, I('crown'), 'Legend'));
+    if (m.zest > 0) extra.push(zestChip(m.zest));
+    looksFor(m.id).forEach(function (l) { extra.push(h('span', { class: 'chip goal-look' }, I(SLOT[l.slot] ? SLOT[l.slot][1] : 'brush'), lookName(l))); });
+    var li = h('li', { class: 'goal-item' + (m.legend ? ' goal-item--legend' : ''), style: '--i:' + i }, mark,
+      h('div', { class: 'goal-main' },
+        h('div', { class: 'goal-top' }, h('strong', { class: 'goal-title' }, m.title), up, reward),
+        h('p', { class: 'goal-desc' }, m.desc),
+        h('div', { class: 'goal-prog' }, meter, val),
+        extra.length ? h('div', { class: 'goal-extra' }, extra) : null));
+    return { el: li, refresh: function (S, isNext) {
+      var pr = (S && S.milestoneProgress && safe('milestoneProgress', function () { return S.milestoneProgress(m.id); })) || { value: 0, target: 1, pct: 0, done: false };
+      var key = pr.done ? 'check' : m.final ? 'trophy' : m.legend ? 'crown' : 'medal';
+      if (li._k !== key) { li._k = key; mark.innerHTML = SS.icon(key); }
+      cls(li, 'is-done', pr.done); cls(li, 'is-next', isNext);
+      up.hidden = !isNext;
+      meter.style.setProperty('--v', (SS.clamp(num(pr.pct), 0, 100) / 100).toFixed(3));
+      cls(meter, 'is-zero', !(pr.pct > 0));
+      txt(val, goalValue(m, pr));
+      return !!pr.done;
+    } };
+  }
+  /** one chapter's list with its count; refresh() -> how many are done */
+  function goalChapter(ch) {
+    var goals = goalsOf(ch), rows = goals.map(goalRow);
+    var doneN = h('b', { class: 'num' }), allMeter = h('div', { class: 'meter goal-all-meter', style: '--v:0;--meter-fill:' + (ch === 2 ? 'var(--gold)' : 'var(--lemon)') }, h('i'));
+    var el = h('div', { class: 'goal-chapter' },
+      h('div', { class: 'goal-all' }, h('span', { class: 'goal-all-text' }, I(ch === 2 ? 'crown' : 'trophy'), doneN, ch === 2 ? ' Empire goals reached' : ' goals reached'), allMeter),
+      h('ol', { class: 'goal-list' + (ch === 2 ? ' goal-list--gold' : '') }, rows.map(function (r) { return r.el; })));
+    return { el: el, goals: goals, refresh: function () {
+      var S = sim(), done = (SS.state && SS.state.milestonesDone) || [], next = null, n = 0;
+      goals.forEach(function (m) { if (!next && done.indexOf(m.id) < 0) next = m.id; });
+      rows.forEach(function (r, i) { if (r.refresh(S, goals[i].id === next)) n++; });
+      txt(doneN, n + ' of ' + goals.length);
+      allMeter.style.setProperty('--v', (n / Math.max(1, goals.length)).toFixed(3));
+      cls(allMeter, 'is-zero', n < 1);
+      return n;
+    } };
+  }
+  /** Chapter 2 before Lemonade mogul: what is waiting, and how close the player is */
+  function ch2Teaser() {
+    var meter = h('div', { class: 'meter goal-lock-meter', style: '--v:0;--meter-fill:var(--gold)' }, h('i')), val = h('span', { class: 'num goal-lock-val' });
+    var looks = goalsOf(2).reduce(function (a, m) { return a.concat(looksFor(m.id)); }, []).slice(-3).reverse();
+    var el = h('div', { class: 'goal-lock' },
+      h('div', { class: 'goal-lock-badge', 'aria-hidden': 'true' }, I('chapter2'), h('span', { class: 'goal-lock-pad' }, I('lock'))),
+      h('span', { class: 'label goal-lock-k' }, 'Chapter 2'),
+      h('h3', { class: 'display goal-lock-title' }, 'Empire'),
+      h('p', { class: 'goal-lock-text' }, 'Reach Lemonade mogul to open ' + goalsOf(2).length + ' golden goals that stay done through every franchise, pay Golden Zest and unlock solid gold looks.'),
+      h('div', { class: 'goal-lock-prog' }, meter, val),
+      h('div', { class: 'goal-lock-chips' }, zestChip(goalsOf(2).reduce(function (a, m) { return a + num(m.zest); }, 0)),
+        looks.map(function (l) { return h('span', { class: 'chip goal-look' }, I('lock'), lookName(l)); })));
+    return { el: el, refresh: function () {
+      var S = sim(), pr = (S && S.milestoneProgress && safe('milestoneProgress', function () { return S.milestoneProgress('mogul'); })) || { value: 0, target: 10000, pct: 0 };
+      meter.style.setProperty('--v', (SS.clamp(num(pr.pct), 0, 100) / 100).toFixed(3));
+      cls(meter, 'is-zero', !(pr.pct > 0));
+      txt(val, moneyShort(Math.max(0, num(pr.value))) + ' of ' + moneyShort(num(pr.target) || 10000));
+    } };
+  }
   function buildGoals() {
-    var S = sim(), rows = [], stat = {};
+    var stat = {}, tabs = {}, counts = {}, chBtns = {}, chN = {};
     function tile(key, icon, label) {
       stat[key] = h('b', { class: 'display num goal-stat-n' });
       return h('div', { class: 'goal-stat' }, I(icon, 'goal-stat-ico'), h('div', { class: 'goal-stat-text' }, stat[key], h('span', { class: 'label' }, label)));
     }
-    var doneN = h('b', { class: 'num' }), allMeter = h('div', { class: 'meter goal-all-meter', style: '--v:0;--meter-fill:var(--lemon)' }, h('i'));
-    var list = h('ol', { class: 'goal-list' });
-    D.milestones.forEach(function (m, i) {
-      var mark = h('span', { class: 'goal-mark' }), val = h('span', { class: 'num goal-val' });
-      var meter = h('div', { class: 'meter goal-meter', style: '--v:0' }, h('i'));
-      var up = h('span', { class: 'chip chip--sky goal-next' }, 'Up next');
-      var reward = m.final ? h('span', { class: 'chip chip--lemon goal-reward' }, I('trophy'), 'You win')
-        : m.reward > 0 ? h('span', { class: 'chip chip--lemon goal-reward num' }, I('coin'), '+' + moneyShort(m.reward)) : null;
-      var li = h('li', { class: 'goal-item', style: '--i:' + i }, mark,
-        h('div', { class: 'goal-main' },
-          h('div', { class: 'goal-top' }, h('strong', { class: 'goal-title' }, m.title), up, reward),
-          h('p', { class: 'goal-desc' }, m.desc),
-          h('div', { class: 'goal-prog' }, meter, val)));
-      list.append(li);
-      rows.push(function (isNext) {
-        var pr = (S && S.milestoneProgress && S.milestoneProgress(m.id)) || { value: 0, target: 1, pct: 0, done: false };
-        var key = pr.done ? 'check' : m.final ? 'trophy' : 'medal';
-        if (li._k !== key) { li._k = key; mark.innerHTML = SS.icon(key); }
-        cls(li, 'is-done', pr.done); cls(li, 'is-next', isNext);
-        up.hidden = !isNext;
-        meter.style.setProperty('--v', (SS.clamp(num(pr.pct), 0, 100) / 100).toFixed(3));
-        cls(meter, 'is-zero', !(pr.pct > 0));
-        txt(val, goalValue(m, pr));
-        return pr.done;
-      });
-    });
-    function refresh() {
-      var st = SS.state;
-      if (!st) return;
-      var s = st.stats || {}, done = st.milestonesDone || [], next = null;
-      D.milestones.forEach(function (m) { if (!next && done.indexOf(m.id) < 0) next = m.id; });
-      txt(stat.days, int(s.days)); txt(stat.best, moneyShort(num(s.bestProfit))); txt(stat.cups, int(s.bestCups)); txt(stat.life, moneyShort(num(st.lifetimeEarnings)));
-      var n = 0;
-      rows.forEach(function (fn, i) { if (fn(D.milestones[i].id === next)) n++; });
-      txt(doneN, n + ' of ' + D.milestones.length);
-      allMeter.style.setProperty('--v', (n / Math.max(1, D.milestones.length)).toFixed(3));
-      cls(allMeter, 'is-zero', n < 1);
+    var c1 = goalChapter(1), c2 = goalChapter(2), lock = ch2Teaser();
+    var p1 = h('div', { class: 'goal-chpane' },
+      h('div', { class: 'goal-stats' }, tile('days', 'calendar', 'Days played'), tile('best', 'cash', 'Best day profit'), tile('cups', 'cup', 'Most cups in a day'), tile('life', 'chart', 'Sales this run')), c1.el);
+    var tiles2 = h('div', { class: 'goal-stats goal-stats--gold' }, tile('career', 'chart', 'Career sales'), tile('fr', 'franchise', 'Franchises opened'), tile('zest', 'zest', 'Golden Zest'), tile('perfect', 'squeeze', 'Perfect squeezes'));
+    var p2 = h('div', { class: 'goal-chpane goal-chpane--gold' }, lock.el, tiles2, c2.el);
+    function chBtn(ch, label, sub) {
+      chN[ch] = h('span', { class: 'num goal-ch-n' });
+      return (chBtns[ch] = h('button', { class: 'goal-ch goal-ch--' + ch, type: 'button', 'aria-pressed': 'false',
+        onclick: function () { if (!chBtns[ch].classList.contains('is-on')) { SS.sfx('click'); goalsCh = ch; setCh(ch); } } },
+      h('span', { class: 'goal-ch-ico' }, I(ch === 2 ? 'chapter2' : 'stand')),
+      h('span', { class: 'goal-ch-text' }, h('span', { class: 'goal-ch-top' }, h('span', { class: 'label' }, label), chN[ch]), h('b', { class: 'display' }, sub))));
+    }
+    function setCh(ch) {
+      [1, 2].forEach(function (k) { cls(chBtns[k], 'is-on', k === ch); chBtns[k].setAttribute('aria-pressed', String(k === ch)); });
+      p1.hidden = ch !== 1; p2.hidden = ch !== 2;
     }
     var pane = h('div', { class: 'goal-pane', role: 'tabpanel', 'aria-label': 'Goals' },
-      h('div', { class: 'goal-stats' }, tile('days', 'calendar', 'Days played'), tile('best', 'cash', 'Best day profit'), tile('cups', 'cup', 'Most cups in a day'), tile('life', 'chart', 'Lifetime sales')),
-      h('div', { class: 'goal-all' }, h('span', { class: 'goal-all-text' }, I('trophy'), doneN, ' goals reached'), allMeter),
-      list);
-    var regs = buildRegsPane(), tabs = {}, counts = {};
+      h('div', { class: 'goal-chs', role: 'group', 'aria-label': 'Chapter' }, chBtn(1, 'Chapter 1', 'Main Street'), chBtn(2, 'Chapter 2', 'Empire')), p1, p2);
+    var regs = buildRegsPane();
     function setTab(t) {
       goalsTab = t;
       ['goals', 'regulars'].forEach(function (k) { var on = k === t; cls(tabs[k], 'is-on', on); tabs[k].setAttribute('aria-selected', on ? 'true' : 'false'); });
@@ -1055,12 +1132,25 @@
     function refreshAll() {
       var st = SS.state;
       if (!st) return;
-      refresh(); regs.refresh();
-      txt(counts.goals, (st.milestonesDone || []).length + '/' + D.milestones.length);
+      var s = st.stats || {}, f = frInfo() || {}, fs = frState(), open2 = ch2On(), car = f.career || {};
+      txt(stat.days, int(s.days)); txt(stat.best, moneyShort(num(s.bestProfit))); txt(stat.cups, int(s.bestCups)); txt(stat.life, moneyShort(num(st.lifetimeEarnings)));
+      var career = num(call('careerEarnings')) || num(car.earnings) || num(fs.career && fs.career.earnings) + num(st.lifetimeEarnings);
+      txt(stat.career, moneyShort(career)); txt(stat.fr, int(frLevel())); txt(stat.zest, int(f.zest != null ? f.zest : fs.zest));
+      txt(stat.perfect, int(num(car.perfect) || num(fs.career && fs.career.perfect) + num(s.perfect)));
+      var n1 = c1.refresh(), n2 = open2 ? c2.refresh() : 0;
+      if (!open2) lock.refresh();
+      lock.el.hidden = open2; tiles2.hidden = c2.el.hidden = !open2;
+      cls(chBtns[2], 'is-locked', !open2);
+      txt(chN[1], n1 + '/' + c1.goals.length);
+      if (open2) txt(chN[2], n2 + '/' + c2.goals.length); else chN[2].innerHTML = SS.icon('lock');
+      txt(counts.goals, open2 ? (n1 + n2) + '/' + (c1.goals.length + c2.goals.length) : n1 + '/' + c1.goals.length);
       txt(counts.regulars, int(Array.isArray(st.regulars) ? st.regulars.length : 0));
+      auto = open2 && n1 >= c1.goals.length ? 2 : 1;
     }
-    setTab(goalsTab);
+    var auto = 1;
     refreshAll();
+    setTab(goalsTab);
+    setCh(goalsCh || auto);
     return { el: el, refresh: refreshAll };
   }
 
@@ -1746,10 +1836,10 @@
   };
   var SWATCH = { paint: 1, trim: 1, accent: 1, awning: 1, wrap: 1 };
   var OPT_ICON = {
-    sign: { classic: 'sign', chalk: 'recipe', wood: 'sign', marquee: 'sparkle', neon: 'sun' },
+    sign: { classic: 'sign', chalk: 'recipe', wood: 'sign', marquee: 'sparkle', neon: 'sun', gold: 'crown' },
     layout: { classic: 'stand', flipped: 'stand', showcase: 'lemon' },
-    decor: { flowers: 'locPark', bunting: 'decor', lights: 'sparkle', balloons: 'gift', plant: 'lemon', menu: 'recipe' },
-    topper: { none: 'close', lemon: 'lemon', cup: 'drink', horn: 'speaker' },
+    decor: { flowers: 'locPark', bunting: 'decor', lights: 'sparkle', balloons: 'gift', plant: 'lemon', menu: 'recipe', fountain: 'drink' },
+    topper: { none: 'close', lemon: 'lemon', cup: 'drink', horn: 'speaker', crown: 'crown' },
     lights: { none: 'close', bulbs: 'sparkle', neon: 'sun' }
   };
   var CHEER = ['Looking zesty!', 'Now that is a-peel-ing.', 'Fresh look, fresh lemons!', 'Ooh, fancy!', 'Main-squeeze material.', 'Customers will stop and stare.'];
@@ -1767,6 +1857,7 @@
     if (o.req === 'truck') return st.truck ? '' : 'Buy the food truck first.';
     if ((st.milestonesDone || []).indexOf(o.req) >= 0) return '';
     var m = D.byId(D.milestones, o.req);
+    if (m && chapterOf(m) === 2) return 'Unlocks with "' + m.title + '" (Chapter 2): ' + (ch2On() ? m.desc : 'reach Lemonade mogul to open Chapter 2.');
     return m ? 'Unlocks with the goal "' + m.title + '": ' + m.desc : 'Not unlocked yet.';
   }
   /** sim.js sells looks only while the stand is closed (equipping works any time) */
@@ -1782,9 +1873,11 @@
   }
   function plusPct(a) { return '+' + Math.round(num(a) * 100) + '%'; }
   function truckPaint(look) { var o = D.byId(D.custom.truck.paint, look.paint); return (o && o.color) || '#ffd83d'; }
+  /** a reward look from a Chapter 2 goal: it gets a gold frame */
+  function cusGold(o) { var m = o.req && D.byId(D.milestones, o.req); return !!m && chapterOf(m) === 2; }
   /** the little picture on an option: a colour swatch (with its pattern), an icon, or Squeezy */
   function optArt(slot, o, look) {
-    var art = h('span', { class: 'cus-art' }), sq = o.id === 'squeezy' || o.id === 'cutout' || o.id === 'costume';
+    var art = h('span', { class: 'cus-art' + (o.id === 'statue' ? ' cus-art--statue' : '') }), sq = o.id === 'squeezy' || o.id === 'cutout' || o.id === 'costume' || o.id === 'statue';
     if (SWATCH[slot]) {
       art.className = 'cus-art cus-sw' + (o.pattern ? ' cus-pat--' + o.pattern : '') + (slot === 'wrap' ? ' cus-pat--' + o.id : '') + (!o.color && !o.colors && slot !== 'wrap' ? ' cus-sw--classic' : '');
       if (o.colors) {
@@ -1912,7 +2005,7 @@
         var grid = h('div', { class: 'cus-grid' + (SWATCH[slot] ? ' cus-grid--sw' : ''), role: 'group', 'aria-label': SLOT[slot][0] });
         cat[slot].forEach(function (o) {
           var art = optArt(slot, o, lookOf(st, target)), price = h('span', { class: 'cus-price num' });
-          var b = h('button', { class: 'cus-opt ' + (SWATCH[slot] ? 'cus-opt--sw' : 'cus-opt--card'), type: 'button', title: o.label, onclick: function () { pick(slot, o); } },
+          var b = h('button', { class: 'cus-opt ' + (SWATCH[slot] ? 'cus-opt--sw' : 'cus-opt--card') + (cusGold(o) ? ' cus-opt--gold' : ''), type: 'button', title: o.label, onclick: function () { pick(slot, o); } },
             art, SWATCH[slot] ? null : h('span', { class: 'cus-opt-name' }, o.label), price, o.appeal ? h('span', { class: 'cus-opt-ap num', 'aria-hidden': 'true' }, plusPct(o.appeal)) : null);
           v.opts.push({ slot: slot, o: o, el: b, art: art, price: price, k: '' });
           grid.append(b);
@@ -2022,6 +2115,475 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * FRANCHISE: Franchise HQ (the hand-over, Golden Zest, perks, history, career totals) and the opening
+   * ceremony after franchise(). Talks to the franchise API in the core.js contract; every call is guarded.
+   * ------------------------------------------------------------------ */
+  var sealN = 0;
+  function frInfo() { var f = call('franchiseInfo'); return f && typeof f === 'object' ? f : null; }
+  function frState() { var s = SS.state && SS.state.franchise; return s && typeof s === 'object' ? s : {}; }
+  function frLevel() { var f = frInfo(); return Math.max(0, Math.floor(num(f ? f.level : frState().level))); }
+  function ch2On() { var f = frInfo(); return !!(f ? f.ch2 : frState().ch2); }
+  function canFranchise() { var S = sim(); return !!S && typeof S.franchise === 'function' && typeof S.franchiseInfo === 'function'; }
+  function zestBal(f) { return num(f && f.zest != null ? f.zest : frState().zest); }
+  /** the gold seal: a scalloped medal, "#n" in the middle, words round the rim. Gradient ids are unique per copy. */
+  function sealSvg(n, top, bottom) {
+    var id = 'ss-seal' + (++sealN), pts = [], i, a, r, label = '#' + int(n);
+    for (i = 0; i < 128; i++) { a = i / 128 * Math.PI * 2; r = 46.5 + 2.4 * Math.cos(a * 18); pts.push((50 + r * Math.cos(a)).toFixed(2) + ',' + (50 + r * Math.sin(a)).toFixed(2)); }
+    var fs = label.length > 3 ? 19 : label.length > 2 ? 24 : 29;
+    var rim = function (pid, d, s) { return s ? '<path id="' + pid + '" d="' + d + '" fill="none"/><text font-family="Bagel Fat One, sans-serif" font-size="8" letter-spacing=".8" fill="#5a3b00"><textPath href="#' + pid + '" startOffset="50%" text-anchor="middle">' + s + '</textPath></text>' : ''; };
+    return '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><defs>' +
+      '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7cf"/><stop offset=".28" stop-color="#ffd94a"/><stop offset=".52" stop-color="#e9a400"/><stop offset=".7" stop-color="#ffe58a"/><stop offset="1" stop-color="#b97a00"/></linearGradient>' +
+      '<linearGradient id="' + id + 'b" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe89a"/><stop offset=".45" stop-color="#f2b81c"/><stop offset="1" stop-color="#c98a00"/></linearGradient></defs>' +
+      '<polygon points="' + pts.join(' ') + '" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="3" stroke-linejoin="round"/>' +
+      '<circle cx="50" cy="50" r="37.5" fill="url(#' + id + 'b)" stroke="#8a5a00" stroke-width="1.4"/>' +
+      '<circle cx="50" cy="50" r="35" fill="none" stroke="#fff3b0" stroke-width=".9" stroke-dasharray="1.6 2.2" opacity=".9"/>' +
+      rim(id + 't', 'M22 50a28 28 0 0 1 56 0', top) + rim(id + 'u', 'M15.5 50a34.5 34.5 0 0 0 69 0', bottom) +
+      '<circle cx="50" cy="50" r="22" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="2.6"/>' +
+      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="#1b1f3b">' + label + '</text>' +
+      '<path d="M24 31Q33 19 47 16.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".85"/>' +
+      '<path d="M37 36Q42 31 49 30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>';
+  }
+  /** "Franchise now" from anywhere (HQ, the win card): ask first, then franchise; the ceremony follows the 'franchise' event */
+  function franchiseNow() {
+    var S = sim(), f = frInfo(), U = SS.UI;
+    if (!canFranchise() || !f) return false;
+    if (!f.ready) { if (U && U.toast) U.toast(SS.state && SS.state.phase === 'day' ? 'Close up for the day first, then franchise.' : 'Reach Lemonade mogul in this town first.', 'info', 'franchise'); return false; }
+    var seed = num(call('perkLevel', 'seed')) * num((D.byId(D.perks || [], 'seed') || {}).per);
+    var ask = U && U.confirm ? U.confirm({
+      title: 'Franchise this stand?', icon: 'franchise', gold: true,
+      text: 'A franchisee takes over here, and Franchise #' + (num(f.number) + 1) + ' opens on day 1 in a fresh town with ' + moneyShort(D.startCash + seed) +
+        '. You keep every look, your Golden Zest and perks, Chapter 2 goals and career totals. Cash, stars, spots, upgrades, the truck and Chapter 1 goals start over.',
+      yes: 'Franchise for +' + int(f.zestNow) + ' Zest', no: 'Not yet'
+    }) : Promise.resolve(true);
+    ask.then(function (ok) {
+      if (!ok) return;
+      var r = safe('franchise', function () { return S.franchise(); });
+      if (!r || !r.ok) { SS.sfx('error'); if (U && U.toast) U.toast((r && r.reason) || 'That did not work. Try again in a moment.', 'bad', 'warning'); }
+    });
+    return true;
+  }
+
+  function perkCard(def, onBuy) {
+    var pips = h('div', { class: 'shop-pips fr-pips', role: 'img' }), pipEls = [], i;
+    for (i = 0; i < def.max; i++) pipEls.push(pips.appendChild(h('i')));
+    var nowT = h('span'), nextT = h('span'), cost = h('span', { class: 'num' });
+    var now = h('p', { class: 'shop-line' }, h('span', { class: 'label' }, 'Now'), nowT);
+    var next = h('p', { class: 'shop-line shop-line--next' }, h('span', { class: 'label' }, 'Next'), nextT);
+    var why = h('p', { class: 'shop-why', role: 'alert', hidden: true });
+    var btn = h('button', { class: 'btn btn--gold shop-buy fr-buy', type: 'button', onclick: buy }, I('zest'), cost);
+    var maxed = h('span', { class: 'chip chip--gold shop-maxed' }, I('check'), 'Maxed');
+    var art = h('div', { class: 'shop-art fr-perk-art', html: SS.icon(def.icon) });
+    var card = h('article', { class: 'panel shop-card fr-perk' }, art,
+      h('div', { class: 'shop-main' }, h('div', { class: 'shop-top' }, h('h4', { class: 'display shop-name' }, def.name), pips), h('p', { class: 'shop-desc' }, def.desc), now, next),
+      h('div', { class: 'shop-act' }, btn, maxed, why), stampEl());
+    var seen = -1, info = null;
+    function buy() {
+      var r = call('buyPerk', def.id);
+      if (r && r.ok) {
+        why.hidden = true;
+        SS.sfx('powerup');
+        onBuy(card, art);
+      } else refuse(card, why, (r && r.reason) || (info && info.reason) || 'Perks are still being set up.');
+    }
+    function refresh(p) {
+      info = p || { level: 0, max: def.max, cost: def.cost ? def.cost[0] : null, canBuy: false, reason: 'Perks are still being set up.', now: '', next: '' };
+      var lvl = SS.clamp(Math.floor(num(info.level)), 0, def.max), open = info.cost != null && lvl < def.max;
+      pipEls.forEach(function (e, k) { var on = k < lvl; if (on && seen >= 0 && k >= seen) restart(e, 'shop-pip-pop'); cls(e, 'is-on', on); });
+      pips.setAttribute('aria-label', 'Level ' + lvl + ' of ' + def.max);
+      if (seen >= 0 && lvl > seen) stamp(card, 'Level ' + lvl + '!');
+      now.hidden = lvl < 1 || !info.now; txt(nowT, info.now || '');
+      next.hidden = !open || !info.next; txt(nextT, info.next || '');
+      btn.hidden = !open; maxed.hidden = open;
+      if (open) {
+        txt(cost, int(info.cost) + ' Zest');
+        btn.setAttribute('aria-disabled', info.canBuy ? 'false' : 'true');
+        btn.setAttribute('aria-label', 'Buy ' + def.name + ' level ' + (lvl + 1) + ' for ' + int(info.cost) + ' Golden Zest');
+        if (info.canBuy) why.hidden = true;
+      } else why.hidden = true;
+      cls(card, 'is-owned', lvl > 0); cls(card, 'is-max', !open);
+      seen = lvl;
+    }
+    return { el: card, id: def.id, refresh: refresh };
+  }
+
+  function buildFranchise() {
+    /* hero: which franchise this is, and the Zest to spend */
+    var seal = h('div', { class: 'fr-hero-seal' }), title = h('h3', { class: 'display fr-hero-title' }), sub = h('p', { class: 'fr-hero-sub' });
+    var zestN = h('b', { class: 'display num fr-zest-n' }), zestAll = h('span', { class: 'fr-zest-all num' });
+    var hero = h('section', { class: 'fr-hero' }, h('i', { class: 'fr-hero-rays', 'aria-hidden': 'true' }), seal,
+      h('div', { class: 'fr-hero-text' }, h('span', { class: 'label' }, 'You are running'), title, sub),
+      h('div', { class: 'fr-zest', role: 'group', 'aria-label': 'Golden Zest' }, I('zest', 'fr-zest-ico'),
+        h('div', { class: 'fr-zest-text' }, zestN, h('span', { class: 'label' }, 'Golden Zest'), zestAll)));
+
+    /* the hand-over */
+    var handT = h('h3', { class: 'display fr-hand-title' }), handP = h('p', { class: 'fr-hand-text' });
+    var goT = h('span'), go = h('button', { class: 'btn btn--gold btn--lg btn--block fr-go', type: 'button', onclick: function () { SS.sfx('click'); franchiseNow(); } }, I('franchise'), goT);
+    var progM = h('div', { class: 'meter fr-prog-meter', style: '--v:0;--meter-fill:var(--gold)' }, h('i')), progL = h('span', { class: 'fr-prog-l' }), progV = h('span', { class: 'num fr-prog-v' });
+    var prog = h('div', { class: 'fr-prog' }, h('div', { class: 'fr-prog-top' }, progL, progV), progM);
+    function li(icon, text) { return h('li', null, I(icon), h('span', null, text)); }
+    var seedCash = h('span');
+    var lists = h('div', { class: 'fr-lists' },
+      h('div', { class: 'fr-list fr-list--keep' }, h('span', { class: 'label' }, 'You keep'),
+        h('ul', null, li('brush', 'Every look you own'), li('zest', 'Golden Zest and perks'), li('chapter2', 'Chapter 2 goals'), li('chart', 'Career totals'))),
+      h('div', { class: 'fr-list fr-list--reset' }, h('span', { class: 'label' }, 'Starts over'),
+        h('ul', null, h('li', null, I('cash'), seedCash), li('star', 'Stars and spots'), li('juicer', 'Upgrades, flavors and the truck'), li('trophy', 'Chapter 1 goals'))));
+    var hand = h('section', { class: 'panel fr-hand' }, h('div', { class: 'fr-hand-head' }, h('span', { class: 'fr-hand-ico' }, I('franchise')), h('div', null, handT, handP)), go, prog, lists);
+
+    /* perks */
+    function bought(card, art) {
+      refresh();
+      restart(hero, 'fr-hero-ping');
+      var FX = SS.FX, cv = document.getElementById('fx');
+      if (!FX || !FX.burst || !cv || SS.reduced()) return;
+      var r = art.getBoundingClientRect(), c = cv.getBoundingClientRect();
+      safe('perk sparkle', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 12, power: 1.6 }); FX.burst('spark', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 8 }); });
+    }
+    var perks = (D.perks || []).map(function (p, i) { var c = perkCard(p, bought); c.el.style.setProperty('--i', i); return c; });
+    var perkHead = h('div', { class: 'fr-sec-head' }, h('h3', { class: 'display fr-sec-title' }, I('zest'), 'Perks'), h('span', { class: 'fr-sec-note' }, 'Bought with Golden Zest. Yours for good, in every franchise.'));
+    var grid = h('div', { class: 'shop-grid fr-perks' }, perks.map(function (c) { return c.el; }));
+
+    /* history and career totals */
+    var hist = h('ol', { class: 'fr-hist' }), histKey = null;
+    var car = {};
+    function tile(key, icon, label) {
+      car[key] = h('b', { class: 'display num goal-stat-n' });
+      return h('div', { class: 'goal-stat' }, I(icon, 'goal-stat-ico'), h('div', { class: 'goal-stat-text' }, car[key], h('span', { class: 'label' }, label)));
+    }
+    var cols = h('div', { class: 'fr-cols' },
+      h('section', { class: 'fr-col' }, h('h3', { class: 'display fr-sec-title' }, I('calendar'), 'History'), hist),
+      h('section', { class: 'fr-col' }, h('h3', { class: 'display fr-sec-title' }, I('chart'), 'Career'),
+        h('div', { class: 'goal-stats fr-career' }, tile('sales', 'cash', 'Career sales'), tile('cups', 'cup', 'Cups poured'), tile('days', 'calendar', 'Days open'),
+          tile('perfect', 'squeeze', 'Perfect squeezes'), tile('fr', 'franchise', 'Franchises opened'), tile('zest', 'zest', 'Zest earned'))));
+    var missing = canFranchise() ? null : h('p', { class: 'well fr-soon' }, I('info'), h('span', null, 'Franchising is still being set up. Check back soon.'));
+    var el = h('div', { class: 'fr' }, missing, hero, hand, perkHead, grid, cols);
+
+    function histRow(n, now, rec) {
+      return h('li', { class: 'fr-hist-item' + (now ? ' is-now' : '') },
+        h('span', { class: 'fr-hist-seal', html: sealSvg(n) }),
+        h('div', { class: 'fr-hist-main' },
+          h('div', { class: 'fr-hist-top' }, h('b', null, 'Franchise #' + int(n)), now ? h('span', { class: 'chip chip--sky fr-hist-now' }, 'Now') : rec.zest > 0 ? zestChip(rec.zest, 'fr-hist-z') : null),
+          h('span', { class: 'fr-hist-meta num' }, now ? 'Day ' + int(rec.day) + ' · ' + moneyShort(rec.earnings) + ' so far'
+            : 'Handed over on day ' + int(rec.day) + ' · ' + moneyShort(rec.earnings) + ' · ' + int(rec.cups) + ' ' + plural(num(rec.cups), 'cup'))));
+    }
+    function refresh() {
+      var st = SS.state, f = frInfo() || {}, fs = frState();
+      if (!st) return;
+      var lvl = frLevel(), n = lvl + 1, bal = zestBal(f), tot = num(f.zestTotal != null ? f.zestTotal : fs.zestTotal);
+      if (seal._n !== n) { seal._n = n; seal.innerHTML = sealSvg(n, 'FRANCHISE', 'SQUEEZE ST'); }
+      txt(title, 'Franchise #' + int(n));
+      txt(sub, lvl > 0 ? int(lvl) + ' ' + plural(lvl, 'stand') + ' handed over so far' : 'The original stand, where it all began');
+      if (zestN._v !== bal) { if (zestN._v != null && bal !== zestN._v) restart(zestN, 'fr-zest-bump'); zestN._v = bal; }
+      SS.countTo(zestN, bal, { ms: 450, fmt: int });
+      txt(zestAll, int(tot) + ' earned in all');
+
+      /* hand-over: ready, closing up first, or still on the way to Lemonade mogul */
+      var mogul = (st.milestonesDone || []).indexOf('mogul') >= 0, ready = !!f.ready;
+      var L = num(st.lifetimeEarnings), K = (D.franchise && D.franchise.zestK) || 4, P = (D.franchise && D.franchise.zestPer) || 10000;
+      cls(hand, 'is-ready', ready);
+      go.hidden = !ready;
+      if (ready) {
+        txt(handT, 'Ready to franchise');
+        txt(handP, 'This stand made Lemonade mogul. Hand it to a franchisee and open Franchise #' + int(n + 1) + ' in a fresh town.');
+        txt(goT, 'Franchise for +' + int(f.zestNow) + ' Zest');
+        var z = num(f.zestNow), lo = Math.pow(z / K, 2) * P, hi = num(f.nextAt) || Math.pow((z + 1) / K, 2) * P;
+        txt(progL, 'Keep selling: ' + moneyShort(hi) + ' this run pays +' + int(z + 1));
+        txt(progV, moneyShort(L));
+        progM.style.setProperty('--v', SS.clamp((L - lo) / Math.max(1, hi - lo), 0, 1).toFixed(3));
+      } else {
+        var pr = call('milestoneProgress', 'mogul') || { value: L, target: 10000, pct: 0 };
+        txt(handT, mogul && st.phase === 'day' ? 'Close up first' : !canFranchise() ? 'Coming soon' : 'On the way to mogul');
+        txt(handP, mogul && st.phase === 'day' ? 'You can franchise once today\'s stand is closed.'
+          : 'Reach Lemonade mogul (' + moneyShort(num(pr.target) || 10000) + ' in sales in this town) to hand the stand to a franchisee for Golden Zest.');
+        txt(progL, 'Sales this run');
+        txt(progV, moneyShort(Math.max(0, num(pr.value))) + ' of ' + moneyShort(num(pr.target) || 10000));
+        progM.style.setProperty('--v', (SS.clamp(num(pr.pct), 0, 100) / 100).toFixed(3));
+      }
+      var seed = num(call('perkLevel', 'seed')) * num((D.byId(D.perks || [], 'seed') || {}).per);
+      txt(seedCash, 'Cash, back to ' + moneyShort(D.startCash + seed));
+
+      /* perks */
+      var list = call('perkInfo'), byId = {};
+      if (Array.isArray(list)) list.forEach(function (p) { if (p && p.id) byId[p.id] = p; });
+      perks.forEach(function (c) { c.refresh(byId[c.id]); });
+
+      /* history (newest first, the stand you run now on top) and career */
+      var rows = Array.isArray(f.history) ? f.history : Array.isArray(fs.history) ? fs.history : [];
+      var k = n + ':' + st.day + ':' + Math.round(L) + ':' + rows.length;
+      if (k !== histKey) {
+        histKey = k;
+        hist.replaceChildren.apply(hist, [histRow(n, true, { day: st.day, earnings: L })].concat(rows.slice().reverse().map(function (r) {
+          return histRow(num(r.n), false, { day: num(r.day), earnings: num(r.earnings), cups: num(r.cups), zest: num(r.zest) });
+        })));
+      }
+      var c = f.career || {}, fc = fs.career || {}, s = st.stats || {};
+      txt(car.sales, moneyShort(num(call('careerEarnings')) || num(c.earnings) || num(fc.earnings) + L));
+      txt(car.cups, int(num(c.cups) || num(fc.cups) + num(st.lifetimeCups)));
+      txt(car.days, int(num(c.days) || num(fc.days) + num(s.days)));
+      txt(car.perfect, int(num(c.perfect) || num(fc.perfect) + num(s.perfect)));
+      txt(car.fr, int(lvl)); txt(car.zest, int(tot));
+    }
+    refresh();
+    return { el: el, refresh: refresh };
+  }
+
+  /* ---- the opening ceremony: a full-screen overlay after franchise() (about 5 s; tap to skip) ----
+   * The curtains part on a red carpet, Squeezy (in his CEO outfit) snips the ribbon with giant scissors, the franchise
+   * certificate rises and a heavy gold seal stamps it, the Golden Zest counts up, and "Open Franchise #N" leads into the
+   * day-1 morning. CSS runs the DOM beats (.fc.is-play; the final pose is the plain style, so skipping or reduced motion
+   * just drops the class); a small canvas draws Squeezy, the ribbon and the scissors on the same clock. */
+  var cer = null;
+  var CUT = 1.36;                                          // s: the snip
+  var TAILS = '<svg viewBox="0 0 100 70" aria-hidden="true"><g stroke="#1b1f3b" stroke-width="3" stroke-linejoin="round">' +
+    '<path d="M34 0 19 64l11-9 9 13 13-64z" fill="#ff4458"/><path d="M66 0l15 64-11-9-9 13-13-64z" fill="#e0304a"/></g>' +
+    '<path d="M36 6 26 50M64 6l10 44" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".45"/></svg>';
+  function ceremony(p) {
+    var host = document.getElementById('ui');
+    if (!host) return;
+    if (cer) cer.close(true);
+    var st = SS.state, f = frInfo() || {}, n = num(p && p.number) || frLevel() + 1, zest = Math.max(0, num(p && p.zest)), bal = zestBal(f);
+    var play = !SS.reduced(), timers = [], raf = 0, t0 = 0, tNow = play ? 0 : 99, done = !play, fired = {};
+    var cv = h('canvas', { class: 'fc-cv', 'aria-hidden': 'true' });
+    var zestN = h('b', { class: 'display num fc-zest-n' }, play ? '+0' : '+' + int(zest));
+    var go = h('button', { class: 'btn btn--gold btn--lg fc-go', type: 'button', onclick: function () { SS.sfx('click'); close(); } }, 'Open Franchise #' + int(n), I('arrowRight'));
+    var spend = bal > 0 && (D.perks || []).length ? h('button', { class: 'btn btn--sm fc-spend', type: 'button', onclick: function () { SS.sfx('click'); close(); open('franchise'); } },
+      I('zest'), 'Spend ' + int(bal) + ' Zest first') : null;
+    var skip = h('button', { class: 'fc-skip', type: 'button', onclick: function (e) { e.stopPropagation(); finish(); } }, 'Tap to skip');
+    var cash = st ? moneyShort(num(st.cash)) : moneyShort(D.startCash), stars = st ? stars1(st.reputation) : stars1(D.startReputation);
+    var cert = h('div', { class: 'fc-cert' },
+      h('span', { class: 'fc-seal' }, h('span', { class: 'fc-tails', html: TAILS }), h('span', { class: 'fc-seal-in', html: sealSvg(n, 'FRANCHISE', 'SQUEEZE ST') }),
+        h('i', { class: 'fc-glint' }), h('i', { class: 'fc-ring' })),
+      h('span', { class: 'label fc-kicker' }, 'Grand opening'),
+      h('h2', { class: 'display fc-title' }, 'Franchise #' + int(n)),
+      h('p', { class: 'fc-zest' }, I('zest', 'fc-zest-ico'), zestN, h('span', { class: 'fc-zest-l' }, 'Golden Zest', h('small', { class: 'num' }, int(bal) + ' to spend'))),
+      h('p', { class: 'fc-sub' }, 'A fresh town, ' + cash + ' in the till and ' + stars + ' stars. Everything you wear comes along.'));
+    var root = h('div', { class: 'fc' + (play ? ' is-play' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Franchise #' + int(n) + ' is open', tabindex: '-1',
+      onclick: function (e) { if (!done && !e.target.closest('button')) finish(); } },
+      h('i', { class: 'fc-rays', 'aria-hidden': 'true' }), h('i', { class: 'fc-glow', 'aria-hidden': 'true' }),
+      [[12, 18, 0], [84, 14, 0.6], [22, 46, 1.2], [78, 42, 0.3], [8, 78, 0.9], [90, 70, 1.5]].map(function (q) {
+        return h('i', { class: 'fc-tw', 'aria-hidden': 'true', style: 'left:' + q[0] + '%;top:' + q[1] + '%;animation-delay:' + q[2] + 's' });
+      }),
+      h('div', { class: 'fc-main' }, h('div', { class: 'fc-stage' }, cv), h('div', { class: 'fc-side' }, cert, h('div', { class: 'fc-actions' }, go, spend))),
+      h('i', { class: 'fc-curtain fc-curtain--l', 'aria-hidden': 'true' }), h('i', { class: 'fc-curtain fc-curtain--r', 'aria-hidden': 'true' }),
+      h('i', { class: 'fc-valance', 'aria-hidden': 'true' }), skip);
+    host.append(root);
+    SS.emit('ui:open', { name: 'ceremony' });
+    try { root.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ }
+
+    function at(sec, fn) { timers.push(setTimeout(function () { safe('ceremony', fn); }, sec * 1000)); }
+    /** a point on the canvas (virtual 400 x 300) in #fx coordinates, for confetti */
+    function fxAt(x, y) {
+      var r = cv.getBoundingClientRect(), fx = document.getElementById('fx'), c = fx ? fx.getBoundingClientRect() : { left: 0, top: 0 };
+      var s = Math.min(r.width / 400, r.height / 300), ox = (r.width - 400 * s) / 2, oy = (r.height - 300 * s) / 2;
+      return { x: r.left + ox + x * s - c.left, y: r.top + oy + y * s - c.top };
+    }
+    function confetti(x, y, count) { var FX = SS.FX, q = fxAt(x, y); if (FX && FX.confetti && !SS.reduced()) safe('confetti', function () { FX.confetti({ x: q.x, y: q.y, count: count }); }); }
+    function seal() {                                       // the seal's centre, for its confetti
+      var r = cert.querySelector('.fc-seal-in').getBoundingClientRect(), fx = document.getElementById('fx'), c = fx ? fx.getBoundingClientRect() : { left: 0, top: 0 };
+      var FX = SS.FX;
+      if (FX && FX.burst && !SS.reduced()) safe('seal burst', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 14, power: 2 }); FX.confetti({ x: r.left + r.width / 2 - c.left, y: r.top - c.top, count: 50 }); });
+    }
+    function count() { if (!fired.count) { fired.count = 1; SS.countTo(zestN, zest, { from: 0, ms: play && !done ? 1100 : 0, fmt: function (v) { return '+' + int(v); } }); } }
+    if (play) {
+      at(0.12, function () { SS.sfx('whoosh'); });
+      at(1.08, function () { SS.sfx('squish'); });
+      at(CUT, function () { fired.cut = 1; SS.sfx('pop'); SS.sfx('ting'); confetti(258, 223, 70); });
+      at(2.3, function () { SS.sfx('brake'); fired.seal = 1; seal(); });
+      at(2.45, function () { SS.sfx('tada'); });
+      at(2.75, function () { count(); SS.sfx('chaching'); });
+      at(4.7, function () { finish(true); });
+    } else count();
+
+    /* the canvas: Squeezy, the ribbon between two gold posts, the giant scissors */
+    function sizeCanvas() {
+      var w = cv.clientWidth, ht = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (!w || !ht) return null;
+      var cw = Math.round(w * dpr), ch = Math.round(ht * dpr);
+      if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+      return { w: w, h: ht, dpr: dpr };
+    }
+    function frame(now) {
+      raf = 0;
+      if (!root.isConnected) return;
+      if (!t0) t0 = now;
+      tNow = done ? Math.max(tNow, 99) : (now - t0) / 1000;
+      var z = sizeCanvas();
+      if (z) {
+        var g = cv.getContext('2d'), s = Math.min(z.w / 400, z.h / 300);
+        g.setTransform(z.dpr, 0, 0, z.dpr, 0, 0); g.clearRect(0, 0, z.w, z.h);
+        g.translate((z.w - 400 * s) / 2, (z.h - 300 * s) / 2); g.scale(s, s);
+        safe('ceremony frame', function () { drawStage(g, tNow, done ? (now - t0) / 1000 : tNow, n); });
+      }
+      if (!SS.reduced()) raf = requestAnimationFrame(frame);
+    }
+    raf = requestAnimationFrame(frame);
+    var ro = window.ResizeObserver ? new ResizeObserver(function () { if (!raf) raf = requestAnimationFrame(frame); }) : null;
+    if (ro) ro.observe(cv);
+
+    /** jump to the end: everything in its final place (auto = the timeline simply ran out) */
+    function finish(auto) {
+      if (done && !auto) return;
+      var was = done;
+      done = true;
+      timers.forEach(clearTimeout); timers = [];
+      root.classList.remove('is-play');
+      if (!was && !auto) { if (!fired.cut) confetti(258, 222, 60); SS.sfx('tada'); }
+      if (!fired.count) count(); else SS.countTo(zestN, zest, { ms: 0, fmt: function (v) { return '+' + int(v); } });
+      if (!raf) raf = requestAnimationFrame(frame);
+      try { go.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ }
+    }
+    function close(quick) {
+      if (!cer || cer.root !== root) return;
+      cer = null;
+      timers.forEach(clearTimeout);
+      if (raf) cancelAnimationFrame(raf);
+      if (ro) ro.disconnect();
+      document.removeEventListener('keydown', onKey, true);
+      if (quick || SS.reduced()) root.remove();
+      else { root.classList.add('is-out'); setTimeout(function () { root.remove(); }, 320); }
+      SS.emit('ui:close', { name: 'ceremony' });
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (done) close(); else finish(); }
+      else if (e.key === 'Tab') {                          // keep focus inside
+        var b = [go, spend].filter(Boolean), i = b.indexOf(document.activeElement);
+        e.preventDefault(); if (done) b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
+      }
+    }
+    document.addEventListener('keydown', onKey, true);
+    cer = { root: root, close: close };
+  }
+  function easeOutBounce(x) {
+    var n = 7.5625, d = 2.75;
+    if (x < 1 / d) return n * x * x;
+    if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
+    if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375;
+    return n * (x -= 2.625 / d) * x + 0.984375;
+  }
+  function seg(t, a, b) { return SS.clamp((t - a) / (b - a), 0, 1); }
+  var INK = '#1b1f3b';
+  function goldFill(g, x0, y0, x1, y1) {
+    var gr = g.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, '#fff7cf'); gr.addColorStop(0.3, '#ffd94a'); gr.addColorStop(0.55, '#e9a400'); gr.addColorStop(0.75, '#ffe58a'); gr.addColorStop(1, '#b97a00');
+    return gr;
+  }
+  /** t: the ceremony clock (99 = the final pose); idle: a clock that keeps running for the little loops after it; n: the franchise number */
+  function drawStage(g, t, idle, n) {
+    var A = { x: 58, y: 206 }, B = { x: 342, y: 206 }, C = { x: 200, y: 246 }, uc = 0.7;   // ribbon: post tops, sag control, cut point (bezier t)
+    var floor = 262;
+    /* light pool and red carpet */
+    var pool = g.createRadialGradient(200, 258, 10, 200, 258, 190);
+    pool.addColorStop(0, 'rgba(255,226,122,.55)'); pool.addColorStop(1, 'rgba(255,226,122,0)');
+    g.fillStyle = pool; g.beginPath(); g.ellipse(200, 258, 190, 42, 0, 0, Math.PI * 2); g.fill();
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(160, 236); g.lineTo(240, 236); g.lineTo(300, 300); g.lineTo(100, 300); g.closePath();
+    g.fillStyle = '#d8283a'; g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
+    g.strokeStyle = '#ffd94a'; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(167, 240); g.lineTo(111, 300); g.moveTo(233, 240); g.lineTo(289, 300); g.stroke();
+    /* posts */
+    [A, B].forEach(function (p) {
+      g.fillStyle = 'rgba(27,31,59,.28)'; g.beginPath(); g.ellipse(p.x, floor + 3, 22, 6, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = goldFill(g, p.x - 16, 0, p.x + 16, 0); g.strokeStyle = INK; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(p.x, floor - 2, 18, 6, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.rect(p.x - 6, p.y + 6, 12, floor - p.y - 8); g.fill(); g.stroke();
+      g.beginPath(); g.arc(p.x, p.y, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x - 3, p.y - 3, 5, Math.PI * 1.05, Math.PI * 1.6); g.stroke();
+    });
+    /* Squeezy: anticipation squat, a stretchy hop on the snip, a squashy landing, then a happy bob */
+    /* the podium Squeezy stands on, "#N" on its front (the ribbon hides it until the snip) */
+    var pg = g.createLinearGradient(0, 214, 0, 254);
+    pg.addColorStop(0, '#e7395a'); pg.addColorStop(1, '#a3102a');
+    g.lineWidth = 3; g.strokeStyle = INK;
+    g.fillStyle = pg; g.beginPath(); g.roundRect ? g.roundRect(130, 213, 116, 41, 6) : g.rect(130, 213, 116, 41); g.fill(); g.stroke();
+    g.fillStyle = '#ff6b7f'; g.beginPath(); g.roundRect ? g.roundRect(126, 205, 124, 11, 5) : g.rect(126, 205, 124, 11); g.fill(); g.stroke();
+    g.fillStyle = goldFill(g, 130, 0, 246, 0); g.fillRect(132, 218, 112, 4); g.fillRect(132, 247, 112, 3);
+    g.font = '400 24px "Bagel Fat One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 5; g.strokeText('#' + int(n || 1), 188, 235); g.fillStyle = goldFill(g, 170, 222, 206, 248); g.fillText('#' + int(n || 1), 188, 235);
+    var S = 150, sx = 1, sy = 1, hop = 0, rot = 0, cx = 188, feet = 208;
+    if (t < 1.06) { sy = 1 + 0.025 * Math.sin(t * 5); sx = 2 - sy; }
+    else if (t < CUT) { var a = SS.ease.inOutCubic(seg(t, 1.06, CUT)); sy = 1 - 0.13 * a; sx = 1 + 0.09 * a; rot = -0.06 * a; }
+    else if (t < 1.7) { var b = seg(t, CUT, 1.7); hop = 26 * Math.sin(b * Math.PI); sy = 0.87 + 0.3 * Math.sin(Math.min(1, b * 2.2) * Math.PI * 0.5) - 0.12 * b; sx = 2 - sy; rot = 0.08 * Math.sin(b * Math.PI); }
+    else if (t < 2.15) { var c = seg(t, 1.7, 2.15); sy = 1 - 0.14 * Math.sin(c * Math.PI) * (1 - c); sx = 2 - sy; }
+    else { var k = idle - 2.15; sy = 1 + 0.02 * Math.sin(k * 4.2); sx = 2 - sy; rot = 0.05 * Math.sin(k * 2.1); }
+    g.fillStyle = 'rgba(27,31,59,.3)'; g.beginPath(); g.ellipse(cx, feet + 2, 54 * (1 - hop / 90), 9 * (1 - hop / 90), 0, 0, Math.PI * 2); g.fill();
+    var M = SS.Mascot;
+    if (M && M.draw) { g.save(); g.translate(cx, feet - hop); g.scale(sx, sy); M.draw(g, 0, -0.39 * S, S, { outfit: 'ceo', rot: rot }); g.restore(); }
+    /* the ribbon: whole until the snip, then each half drops from its post and settles on the carpet */
+    function q(p0, p1, p2, u) { var v = 1 - u; return { x: v * v * p0.x + 2 * v * u * p1.x + u * u * p2.x, y: v * v * p0.y + 2 * v * u * p1.y + u * u * p2.y }; }
+    function lerpP(p, r, k) { return { x: SS.lerp(p.x, r.x, k), y: SS.lerp(p.y, r.y, k) }; }
+    function ribbon(p0, p1, p2) {
+      [[17, INK], [12, '#b5162f'], [8, '#ff4458']].forEach(function (w) { g.lineWidth = w[0]; g.strokeStyle = w[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(p0.x, p0.y); g.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y); g.stroke(); });
+      g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.moveTo(p0.x, p0.y - 3); g.quadraticCurveTo(p1.x, p1.y - 3, p2.x, p2.y - 3); g.stroke();
+    }
+    function bow(p, spin) {
+      g.save(); g.translate(p.x, p.y); g.rotate(spin);
+      g.lineWidth = 3; g.strokeStyle = INK;
+      [[-1, -0.35], [1, 0.35]].forEach(function (s) {
+        g.fillStyle = '#ff4458'; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(s[0] * 10, -26, s[0] * 34, -18, s[0] * 30, 0); g.bezierCurveTo(s[0] * 34, 16, s[0] * 10, 22, 0, 0); g.fill(); g.stroke();
+        g.fillStyle = '#b5162f'; g.beginPath(); g.moveTo(s[0] * 3, 4); g.lineTo(s[0] * 14, 34); g.lineTo(s[0] * 8, 30); g.lineTo(s[0] * 5, 36); g.lineTo(0, 6); g.closePath(); g.fill(); g.stroke();
+      });
+      g.fillStyle = '#ff4458'; g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.beginPath(); g.arc(-2, -2, 3.5, Math.PI, Math.PI * 1.6); g.stroke();
+      g.restore();
+    }
+    var cut = q(A, C, B, uc);
+    if (t < CUT) {
+      ribbon(A, C, B);
+      bow(q(A, C, B, 0.5), 0);
+    } else {
+      var fl = easeOutBounce(seg(t, CUT, CUT + 0.9));
+      var lc = lerpP(lerpP(A, C, uc), { x: A.x + 8, y: floor - 2 }, fl), le = lerpP(cut, { x: A.x + 120, y: floor + 6 }, fl);
+      var rc = lerpP(lerpP(C, B, uc), { x: B.x - 3, y: B.y + 40 }, fl), re = lerpP(cut, { x: B.x - 34, y: floor + 4 }, fl);
+      ribbon(A, lc, le); ribbon(B, rc, re);
+      bow(q(A, lc, le, 0.5 / uc), -0.5 * fl);
+    }
+    /* the giant scissors: open, wider (anticipation), snap shut on the ribbon, then held up high */
+    var open = 0.3, ang = 1.78, px = 266, py = 179;
+    if (t < 1.06) open = 0.3 + 0.04 * Math.sin(t * 6);
+    else if (t < CUT - 0.1) open = 0.3 + 0.28 * SS.ease.outCubic(seg(t, 1.06, CUT - 0.1));
+    else if (t < CUT + 0.04) open = 0.58 * (1 - seg(t, CUT - 0.1, CUT + 0.04));
+    else if (t < 1.9) open = 0.05 * seg(t, CUT + 0.04, 1.9);
+    else {
+      var up = SS.ease.outBack(seg(t, 1.9, 2.35));
+      ang = SS.lerp(1.78, -1.15, up); px = SS.lerp(266, 284, up); py = SS.lerp(179, 108, up); open = 0.05 + 0.22 * up;
+      if (t >= 2.35) { var w = idle - 2.35; ang += 0.08 * Math.sin(w * 3.1); open += 0.06 * Math.sin(w * 5.3); }
+    }
+    scissors(g, px, py - hop * 0.6, ang, Math.max(0, open));
+    /* the snip: a white star flash where the blades meet */
+    var fs = seg(t, CUT, CUT + 0.38);
+    if (fs > 0 && fs < 1) {
+      var r = 34 * Math.sin(fs * Math.PI);
+      g.save(); g.translate(cut.x, cut.y); g.rotate(fs * 0.8);
+      g.fillStyle = '#fffbe0'; g.strokeStyle = INK; g.lineWidth = 2.5;
+      g.beginPath();
+      for (var i = 0; i < 8; i++) { var rr = i % 2 ? r * 0.28 : r, aa = i / 8 * Math.PI * 2; g.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr); }
+      g.closePath(); g.fill(); g.stroke(); g.restore();
+    }
+  }
+  /** scissors at their pivot, pointing along ang; open = half the angle between the blades */
+  function scissors(g, x, y, ang, open) {
+    g.save(); g.translate(x, y); g.rotate(ang);
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    [1, -1].forEach(function (side) {
+      g.save(); g.scale(1, side); g.rotate(-open);
+      /* handle loop (an ink ring with a red ring inside) and the shank */
+      g.strokeStyle = INK; g.lineWidth = 15; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-30, 3); g.stroke();
+      g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = '#ff4458'; g.lineWidth = 8.5; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-30, 3); g.stroke();
+      g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, Math.PI * 1.1, Math.PI * 1.55); g.stroke();
+      /* the blade: polished gold with a bright edge */
+      g.fillStyle = goldFill(g, 0, -8, 0, 8); g.strokeStyle = INK; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(-8, -7); g.quadraticCurveTo(40, -8, 92, -1); g.lineTo(88, 3); g.quadraticCurveTo(40, 6, -8, 6); g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(6, -3.5); g.quadraticCurveTo(42, -4.5, 76, -1.5); g.stroke();
+      g.restore();
+    });
+    g.fillStyle = goldFill(g, -6, -6, 6, 6); g.strokeStyle = INK; g.lineWidth = 2.5;
+    g.beginPath(); g.arc(0, 0, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = INK; g.beginPath(); g.arc(0, 0, 2, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  /* ------------------------------------------------------------------ *
    * Opening and closing
    * ------------------------------------------------------------------ */
   var MODALS = {
@@ -2031,6 +2593,7 @@
     dealer: { title: 'Dex\'s Deals', icon: 'dealer', build: buildDealer },
     campaign: { title: 'Food truck', icon: 'truck', build: buildCampaign },
     custom: { title: 'Customise', icon: 'brush', build: buildCustom },
+    franchise: { title: 'Franchise HQ', icon: 'franchise', build: buildFranchise },
     legal: { title: 'Privacy & Terms', icon: 'info', build: buildLegal, any: true }   // any: works on the title screen too, with no game loaded
   };
   /** used only when ui.js is not there: a plain panel in #modal-root */
@@ -2064,9 +2627,11 @@
     modal = null;
     if (m && m.close) safe('close modal', m.close);
   }
-  function open(name) {
+  /** opt (goals only): { chapter: 1 | 2 } */
+  function open(name, opt) {
     var def = MODALS[name];
     if (!def || (!def.any && (!SS.state || !SS.state.stats))) return false;
+    if (name === 'goals' && opt && (opt.chapter === 1 || opt.chapter === 2)) { goalsTab = 'goals'; goalsCh = opt.chapter; }
     closeModal();
     var view = def.build(), m = { name: name, refresh: view.refresh, close: null };
     function onClose() { if (modal === m) modal = null; }
@@ -2091,13 +2656,18 @@
       foot = sheet.querySelector('.sheet-foot') || sheet.appendChild(h('div', { class: 'sheet-foot' }));
       SS.on('phase', onPhase);
       ['cart', 'recipe', 'price', 'cash', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
-        'dealer:buy', 'boost:on', 'regular:new', 'regular:lost']
+        'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend']
         .forEach(function (e) { SS.on(e, onChange); });
       SS.on('dealer:setup', function (p) { if (p && p.step === 'ready') onChange(); });
+      SS.on('franchise', function (p) { safe('franchise ceremony', function () { ceremony(p); }); });
       var legal = document.getElementById('legal-link');
       if (legal) legal.addEventListener('click', function () { open('legal'); });
       onPhase();
     },
-    open: function (name) { return safe('open ' + name, function () { return open(name); }); }
+    open: function (name, opt) { return safe('open ' + name, function () { return open(name, opt); }); },
+    /** confirm, then franchise (the ceremony follows); false when franchising is not possible now */
+    franchise: function () { return !!safe('franchise', franchiseNow); },
+    /** the gold seal as SVG markup, for ui.js: sealSvg(n, rimTop, rimBottom) */
+    seal: function (n, a, b) { return sealSvg(n, a, b); }
   };
 })();

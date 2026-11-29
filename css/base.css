@@ -31,6 +31,14 @@
   --night: #131a3a;          /* page ground behind the canvas */
   --good: var(--leaf-deep);
   --bad: var(--coral-deep);
+  /* gold: franchising, Golden Zest and Chapter 2 "Empire" */
+  --gold: #f2c230;
+  --gold-deep: #b07a00;
+  --gold-pale: #fff3c4;
+  --gold-ink: #5a3b00;       /* text on pale gold */
+  --royal: #4b2378;
+  --royal-deep: #24104a;
+  --gold-metal: linear-gradient(160deg, #fff6c9 0%, #ffd94a 24%, #f2ae00 50%, #ffe27a 64%, #d99a00 84%, #ffeaa0 100%);
 
   /* type */
   --font-display: 'Bagel Fat One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
@@ -166,6 +174,11 @@ button { cursor: pointer; }
 .btn--go { --btn-bg: var(--leaf); color: #06311a; }
 .btn--danger { --btn-bg: var(--coral); color: #fff; }
 .btn--sky { --btn-bg: var(--sky); }
+/* real gold: a metal gradient with a glint that sweeps across now and then */
+.btn--gold { --btn-bg: var(--gold-metal); position: relative; overflow: hidden; isolation: isolate; text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
+.btn--gold::after { content: ''; position: absolute; z-index: -1; top: -30%; bottom: -30%; left: -60px; width: 34px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .9), rgba(255, 255, 255, 0)); transform: translateX(0) skewX(-20deg); animation: gold-sheen 3.6s ease-in-out .8s infinite; pointer-events: none; }
+.btn--gold[aria-disabled="true"]::after, .btn--gold[disabled]::after { display: none; }
+@keyframes gold-sheen { 0%, 62% { transform: translateX(0) skewX(-20deg); } 100% { transform: translateX(900px) skewX(-20deg); } }
 .btn--ghost { --btn-bg: transparent; box-shadow: none; border-color: transparent; }
 .btn--ghost:hover { --btn-bg: var(--paper-2); box-shadow: none; transform: none; }
 .btn--sm { min-height: 36px; padding: 5px 12px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
@@ -184,6 +197,7 @@ button { cursor: pointer; }
 .chip--good { background: #c9f5dc; }
 .chip--bad { background: #ffd3cf; }
 .chip--sky { background: #cdeeff; }
+.chip--gold { background: var(--gold-metal); }
 
 /* ---------- stepper (built by SS.stepper) ---------- */
 .stepper { display: inline-flex; align-items: center; gap: 6px; }
