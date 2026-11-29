@@ -725,6 +725,8 @@
 .win-body .win-keep { margin-bottom: 7px; }
 /* the actions stick to the foot of the scrolling card, over a fade, so the big button is always in view */
 .win-acts { position: sticky; bottom: calc(-1 * var(--s4)); z-index: 2; width: 100%; margin-bottom: calc(-1 * var(--s4)); padding: var(--s3) 0 calc(var(--s4) - 7px); background: linear-gradient(rgba(255, 255, 255, 0), var(--paper) var(--s3)); }
+/* short, wide screens (landscape phones): the two buttons side by side, so the card keeps room for its title */
+@media (max-height: 520px) and (min-width: 560px) { .win-acts { display: flex; gap: var(--s2); } .win-acts > .btn { flex: 1 1 0; min-width: 0; } }
 .win-body .win-go { margin-bottom: 4px; padding-left: 12px; padding-right: 12px; white-space: normal; }
 /* phones: the franchise button stays in view (two fewer tiles, one line on the button) */
 @media (max-width: 420px) {
