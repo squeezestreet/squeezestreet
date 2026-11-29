@@ -146,9 +146,19 @@
     return null;
   }
 
+  /* Franchise perks (bought with Golden Zest, kept through every franchise). At level 0 every factor is exactly 1. */
+  var FINAL = D.milestones.filter(function (m) { return m.final; })[0];     // Lemonade mogul: the end of a run
+  function perkDef(id) { return D.byId(D.perks, id); }
+  function fr(st) { return st.franchise || (st.franchise = freshFranchise()); }   // hand-built states (debug tools) may lack it
+  function perkLevel(id) {
+    var st = SS.state, d = perkDef(id), F = st && st.franchise;
+    return !d || !F || !F.perks ? 0 : clamp(F.perks[id] | 0, 0, d.max);
+  }
+  function perkVal(id) { var d = perkDef(id); return d && d.per ? d.per * perkLevel(id) : 0; }
+
   function cupsPerPitcher() { return upVal('pitcher') || 8; }
-  function brewTime() { return (upVal('juicer') || 6) * (boostOn('turbo') ? 0.5 : 1); }
-  function serveTime() { return TUNE.serve / (1 + TUNE.helper * upLevel('helper')); }
+  function brewTime() { return (upVal('juicer') || 6) * (boostOn('turbo') ? 0.5 : 1) / (1 + perkVal('crew')); }
+  function serveTime() { return TUNE.serve / (1 + TUNE.helper * upLevel('helper')) / (1 + perkVal('crew')); }
   function rent() { var st = SS.state; return st ? locDef(st.location).rent : 0; }
 
   /* ------------------------------------------------------------------ *
@@ -172,7 +182,7 @@
     var ups = {};
     D.upgrades.forEach(function (u) { ups[u.id] = 0; });
     return {
-      v: 2, seed: seed | 0, phase: 'title', day: 1,       // 2: saved mornings come with the filled cart
+      v: 3, seed: seed | 0, phase: 'title', day: 1,       // 2: saved mornings come with the filled cart; 3: franchise
       cash: D.startCash, lifetimeEarnings: 0, lifetimeCups: 0, reputation: D.startReputation,
       location: D.locations[0].id, unlockedLocations: [D.locations[0].id],
       upgrades: ups, flavor: D.flavors[0].id, flavors: [D.flavors[0].id],
@@ -181,12 +191,31 @@
       price: D.price.start,
       market: baseMarket(), forecast: { type: 'sunny', temp: 26, confidence: 0.9 }, weather: { type: 'sunny', temp: 26 },
       event: null, milestonesDone: [],
-      stats: { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0 },
+      stats: { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0 },
       history: [], today: null, lastResult: null,
       settings: cleanSettings(settings), tutorial: { done: false }, won: false,
       regulars: [], nextRegular: 1, boosts: [], boostCost: 0, dealer: null,
-      truck: null, custom: D.customDefaults(), groceriesLast: 0
+      truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise()
     };
+  }
+  function freshFranchise() {
+    var perks = {};
+    D.perks.forEach(function (p) { perks[p.id] = 0; });
+    return { level: 0, ch2: false, zest: 0, zestTotal: 0, perks: perks, career: { earnings: 0, cups: 0, days: 0, perfect: 0 }, history: [] };
+  }
+  /** Saved franchise progress: whole counts, known perks within their levels; Chapter 2 is open once the final goal was ever reached. */
+  function cleanFranchise(raw, done) {
+    var F = freshFranchise(), r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, c = r.career && typeof r.career === 'object' ? r.career : {};
+    F.level = cnt(r.level, 1e6);
+    F.ch2 = r.ch2 === true || F.level > 0 || done.some(function (id) { var m = D.byId(D.milestones, id); return m.final || m.chapter === 2; });
+    F.zestTotal = cnt(r.zestTotal, 1e9);
+    F.zest = Math.min(cnt(r.zest, 1e9), F.zestTotal);
+    D.perks.forEach(function (p) { F.perks[p.id] = cnt(r.perks && r.perks[p.id], p.max); });
+    F.career = { earnings: r2(Math.max(0, fin(c.earnings, 0))), cups: cnt(c.cups, 1e12), days: cnt(c.days, 1e9), perfect: cnt(c.perfect, 1e9) };
+    (Array.isArray(r.history) ? r.history : []).slice(-D.franchise.historyMax).forEach(function (h) {
+      if (h && typeof h === 'object') F.history.push({ n: Math.max(1, cnt(h.n, 1e6)), day: Math.max(1, cnt(h.day, 1e9)), earnings: r2(Math.max(0, fin(h.earnings, 0))), cups: cnt(h.cups, 1e12), zest: cnt(h.zest, 1e9) });
+    });
+    return F;
   }
 
   function store() { try { return root.localStorage || null; } catch (e) { return null; } }
@@ -426,6 +455,8 @@
       st.stats.bestStreak = Math.max(st.stats.bestStreak, g.best);
     });
     st.stats.bestStreak = Math.floor(st.stats.bestStreak);
+    st.stats.perfect = Math.floor(st.stats.perfect);
+    st.franchise = cleanFranchise(raw.franchise, st.milestonesDone);
     addIds(st.boosts, raw.boosts, D.boosts);
     st.boostCost = st.boosts.length ? r2(Math.max(0, fin(raw.boostCost, 0))) : 0;
     st.dealer = cleanDealer(raw.dealer);
@@ -507,7 +538,8 @@
       if (event.id === 'sugarShort') market.sugar *= 1.9;
       if (event.id === 'iceTruck') market.ice *= 2;
     }
-    ITEMS.forEach(function (it) { market[it] = Math.max(0.05, r05(market[it])); });
+    var deal = 1 - perkVal('wholesale');
+    ITEMS.forEach(function (it) { market[it] = Math.max(0.05, r05(market[it] * deal)); });
     return { market: market, forecast: forecast, actual: actual, event: event };
   }
 
@@ -762,7 +794,7 @@
       bell: { cd: 0, max: TUNE.bellCd, active: 0 },
       soldOut: null, weatherNow: { type: st.weather.type, temp: st.weather.temp },
       missed: { pricey: 0, wait: 0, soldout: 0, quit: 0 },
-      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st)
+      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null
     };
     var rng = dayRng(st.seed, st.day, 777), ev = eventMods(st.event ? st.event.id : null);
     var mix = [], total = 0, k;
@@ -777,7 +809,7 @@
       passed: 0, served: 0, soldOutAt: null, approaching: 0, patMul: 1,
       surprise: m.event && !m.event.known ? { ev: m.event, at: 0.38 + 0.25 * rng(), done: false, until: 0 } : null,
       vipAt: ev.critic ? 0.3 + 0.3 * rng() : -1, vipSeen: false, vipServed: false,
-      sched: [], regRows: [], newRegs: 0, shieldUsed: false, truck: null, bagsWarned: null
+      sched: [], regRows: [], newRegs: 0, shieldUsed: false, truck: null, bagsWarned: null, combo: 0
     };
     // which regulars come by today, and when: fixed by (seed, day, regular)
     var wxId = st.weather.type, come = boostOn('hype') ? 1 : wxId === 'storm' ? TUNE.visitStorm : wxId === 'rainy' ? TUNE.visitWet : TUNE.visit;
@@ -792,7 +824,7 @@
     rt.truck = truckStart(st);
     // the first batch was mixed while setting up, so the stand opens with a full pitcher (canStartDay made sure there is a cup's worth);
     // its flavor cost comes after the truck's rent, which prep promised without it
-    startBrew();
+    startBrew(true);
     if (st.today.pitcher.brew != null) { st.today.pitcher.cups = rt.batch; st.today.pitcher.brew = null; emit('brew:done', { cups: rt.batch }); }
     st.boosts.forEach(function (id) { emit('boost:on', { id: id }); });
     // a few people are already out and about, so the street is not empty at opening time
@@ -821,7 +853,7 @@
     var wxId = td.weatherNow.type, wx = D.weather[wxId] || D.weather.sunny, lw = LOC_WX[rt.loc.id];
     // the look draws people over from the next street: outside the interest roll, whose 95% cap a good stand reaches by mid-game
     return TUNE.rate * rt.loc.traffic * wx.traffic * (lw && lw[wxId] || 1) * rt.ev.traffic * curve(td.t, rt.loc.id) * (0.85 + 0.06 * st.reputation) *
-      (boostOn('flyers') ? TUNE.flyers : 1) * (1 + customAppeal('stand'));
+      (boostOn('flyers') ? TUNE.flyers : 1) * (1 + customAppeal('stand')) * (1 + perkVal('brand'));
   }
   function pickKind() {
     var at = rt.rng() * rt.mixTotal, i;
@@ -888,7 +920,7 @@
     if (td.soldOut) { balk(c, 'soldout'); return; }
     var wxWtp = wx.thirst >= 1 ? 1 + 0.4 * (wx.thirst - 1) : 1 - 0.3 * (1 - wx.thirst);
     c._wtp = TUNE.wtp * rt.loc.wtp * k.wtp * wxWtp * (1 + fl.wtp) * (0.85 + 0.075 * st.reputation) * rt.ev.wtp * (0.62 + 0.45 * (rng() + rng())) *
-      (boostOn('golden') ? TUNE.golden : 1) * (1 + TUNE.appealWtp * customAppeal('stand'));
+      (boostOn('golden') ? TUNE.golden : 1) * (1 + TUNE.appealWtp * customAppeal('stand')) * (1 + perkVal('premium'));
     if (st.price > c._wtp) { balk(c, 'pricey'); return; }
     if (!roomFor(c)) { c._hover = true; return; }          // long line: they eye it as they walk up
     c.state = 'approach'; c.stateT = 0; c.mood = 0.2;
@@ -922,7 +954,8 @@
     }
   }
 
-  function startBrew() {
+  /** opening = the first pitcher, mixed while setting up: it is ready at once, so it gets no squeeze meter */
+  function startBrew(opening) {
     var st = SS.state, td = rt.today, can = cupsFrom(st, st.stock);
     if (can.cups < 1) { setSoldOut(can.limiting); return; }
     var batch = Math.min(cupsPerPitcher(), can.cups), fl = flavorDef(st.flavor);
@@ -935,7 +968,33 @@
     }
     rt.batch = batch;
     td.pitcher.brew = 0;
+    td.squeeze = opening ? null : { t0: td.clock, judged: false, grade: null, bonus: 0 };
     emit('brew:start', { duration: brewTime() });
+    if (!opening) emit('squeeze:start', {});
+  }
+
+  /* The perfect squeeze: a lemon slides on a meter while a batch mixes; the first tap of the batch is judged. */
+  function squeezePos(st, td, s) {
+    // shortcut: paced by sim seconds / game speed, so the meter moves at the same real speed at 1x, 2x and 3x; a speed change mid-batch makes it jump once
+    var u = Math.max(0, td.clock - s.t0) / ((st.settings && st.settings.speed) || 1) / D.squeeze.period % 1;
+    return u < 0.5 ? u * 2 : 2 - u * 2;
+  }
+  function squeezeInfo() {
+    var st = SS.state, td = st && st.today, s = td && td.squeeze, Q = D.squeeze;
+    if (!st || st.phase !== 'day' || !s || td.pitcher.brew == null || !rt || rt.today !== td) return null;
+    return { pos: squeezePos(st, td, s), perfect: Q.perfect, good: Q.good, combo: rt.combo, judged: s.judged, grade: s.grade };
+  }
+  function judgeSqueeze(st, td, s) {
+    var Q = D.squeeze, pos = squeezePos(st, td, s), bonus = 0, inside = function (r) { return pos >= r[0] - 1e-9 && pos <= r[1] + 1e-9; };
+    var grade = inside(Q.perfect) ? 'perfect' : inside(Q.good) ? 'good' : 'miss';
+    s.judged = true; s.grade = grade;
+    if (grade === 'perfect') {
+      bonus = s.bonus = Math.ceil(rt.batch * (Q.bonus + Math.min(rt.combo, Q.comboMax) * Q.comboStep) - 1e-9);   // poured in when the batch is done
+      rt.combo++;
+      st.stats.perfect = (st.stats.perfect || 0) + 1;
+    } else rt.combo = 0;
+    emit('squeeze', { grade: grade, bonus: bonus, combo: rt.combo });
+    if (grade === 'perfect') liveMilestones(['perfect']);
   }
 
   function idealIce(temp) { return clamp((temp - 8) / 8, 1, 4.5); }
@@ -1011,9 +1070,7 @@
       emit('cash', { amount: st.cash, delta: bonus, reason: 'loyalty' });
     }
     // 'First sale' and 'Lunch rush' pay and celebrate the moment they happen, and are still listed on tonight's results
-    var done = payMilestones(['cups', 'dayCups', 'lifetime']);
-    done.forEach(function (m) { pendingMilestones.push(m.id); });
-    announceMilestones(done);
+    liveMilestones(['cups', 'dayCups', 'lifetime', 'career']);
   }
 
   function flushRep() {
@@ -1054,7 +1111,7 @@
       else toast('The food critic thought it was fine. Just fine.', 'info', 'newspaper');
     }
     var jar = upLevel('tipjar');
-    if (rv.mood > 0.25 && rng() < Math.max(k.tip, TUNE.tipFloor) * (0.6 + rv.mood) * rt.ev.tips * (jar ? 1.25 : 1)) {
+    if (rv.mood > 0.25 && rng() < Math.max(k.tip, TUNE.tipFloor) * (0.6 + rv.mood) * rt.ev.tips * (jar ? 1.25 : 1) * (1 + perkVal('tips'))) {
       var amount = Math.max(0.05, r05(rv.paid * (0.1 + 0.2 * rng()) * (jar >= 2 ? 1.6 : 1) * (vip ? 2 : 1) * (boostOn('lucky') ? TUNE.lucky : 1)));
       var tip = { id: rt.tipId++, x: c.x, lane: c.lane, amount: amount, ttl: TUNE.tipTtl };
       if (jar || closing) collect(tip, true);
@@ -1233,7 +1290,12 @@
     var P = td.pitcher;
     if (P.brew != null) {
       P.brew += dt / brewTime();
-      if (P.brew >= 1) { P.brew = null; P.cups = rt.batch; emit('brew:done', { cups: rt.batch }); }
+      if (P.brew >= 1) {
+        var sq = td.squeeze, extra = sq && sq.grade === 'perfect' ? sq.bonus : 0;     // a perfect squeeze tops the pitcher up past its size
+        if (!sq || !sq.judged) rt.combo = 0;                                         // a batch left alone breaks the run of perfects
+        P.brew = null; td.squeeze = null; P.cups = rt.batch + extra;
+        emit('brew:done', { cups: P.cups });
+      }
     } else if (P.cups < 1 && !td.soldOut && !rt.closing) startBrew();
 
     /* everyone on the sidewalk ---------------------------------------- */
@@ -1367,38 +1429,57 @@
       case 'lifetime': return st.lifetimeEarnings;
       case 'regulars': return st.regulars ? st.regulars.length : 0;
       case 'streak': return st.stats.bestStreak || 0;
+      // Chapter 2 "Empire"
+      case 'career': return careerOf(st).earnings;
+      case 'franchises': return fr(st).level;
+      case 'perfect': return careerOf(st).perfect;
+      case 'cities': return st.truck ? st.truck.visited.filter(function (id) { return id !== 'home'; }).length : 0;
+      case 'truckProfit': return st.truck ? st.truck.total.profit : 0;
+      case 'looks': return st.custom && Array.isArray(st.custom.owned) ? st.custom.owned.length : 0;
     }
     return 0;
   }
   function milestoneTarget(m) { return m.kind === 'location' ? 1 : m.target; }
   /** Pay every newly completed milestone (optionally only some kinds). -> the milestone rows */
   function payMilestones(kinds) {
-    var st = SS.state, done = [];
+    var st = SS.state, F = fr(st), done = [];
     D.milestones.forEach(function (m) {
       if (st.milestonesDone.indexOf(m.id) >= 0 || (kinds && kinds.indexOf(m.kind) < 0)) return;
+      if (m.chapter === 2 && !F.ch2) return;                 // the Empire chapter opens with the first Lemonade mogul
       if (m.final && kinds && st.phase === 'day') return;   // the big win waits for the results screen: finalize() pays it
       if (milestoneValue(m, st) + 1e-9 < milestoneTarget(m)) return;
       st.milestonesDone.push(m.id);
       if (m.reward > 0) st.cash = r2(st.cash + m.reward);
-      if (m.final) st.won = true;
+      if (m.zest > 0) { F.zest += m.zest; F.zestTotal += m.zest; }
+      if (m.final) {
+        st.won = true;
+        if (!F.ch2) F.ch2 = chapterNews = true;              // goals later in this list can complete in the same pass
+      }
       done.push(m);
     });
     return done;
   }
+  var chapterNews = false;                                   // Chapter 2 just opened: announced with the win
   function announceMilestones(done) {
-    var st = SS.state;
+    var st = SS.state, F = fr(st);
     done.forEach(function (m) {
-      emit('milestone', { id: m.id, title: m.title, reward: m.reward });
+      emit('milestone', { id: m.id, title: m.title, reward: m.reward, zest: m.zest || 0 });
       if (m.reward > 0) emit('cash', { amount: st.cash, delta: m.reward, reason: 'milestone' });
-      if (m.final) emit('win', {});
+      if (m.final) {
+        emit('win', { franchise: F.level });
+        emit('franchise:ready', { zest: zestFor(st) });
+        if (chapterNews) { chapterNews = false; emit('chapter', { n: 2 }); }
+      }
+      if (m.legend) emit('legend', {});
     });
   }
-  /** Goals that complete in the shop pay out on the spot. */
-  function shopMilestones() {
-    var done = payMilestones(['upgrades', 'flavors', 'location']);
+  /** Goals that complete away from the results screen pay and celebrate on the spot, and are still listed on the next results. */
+  function liveMilestones(kinds) {
+    var done = payMilestones(kinds);
     done.forEach(function (m) { pendingMilestones.push(m.id); });
     announceMilestones(done);
   }
+  function shopMilestones() { liveMilestones(['upgrades', 'flavors', 'location', 'looks']); }
 
   function topFeedback(td, considered) {
     var n = rt.satN, kn = rt.kinds, served = rt.served, m = td.missed;
@@ -1578,6 +1659,7 @@
     if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td || (td.pitcher.brew == null && !td.serving)) return false;
     if (rt.tapT >= 0 && td.clock - rt.tapT < TUNE.tapGap) return false;
     rt.tapT = td.clock;
+    if (td.pitcher.brew != null && td.squeeze && !td.squeeze.judged) judgeSqueeze(st, td, td.squeeze);
     if (td.pitcher.brew != null) td.pitcher.brew = Math.min(1, td.pitcher.brew + TUNE.tapBoost);
     else td.serving.p = Math.min(1, td.serving.p + TUNE.tapPour);      // nothing to mix: help pour instead, so a tap always does something
     emit('brew:tap', {});
@@ -1891,7 +1973,7 @@
     var wx = D.weather[wxo.type] || D.weather.sunny, fl = flavorDef(st.flavor);
     var price = st.truck ? st.truck.price : D.truck.priceStart, rep = st.reputation, flw = fl.wtp * TUNE.truckFlavor;
     var wxWtp = wx.thirst >= 1 ? 1 + 0.4 * (wx.thirst - 1) : 1 - 0.3 * (1 - wx.thirst);
-    var normal = TUNE.truckWtp * c.tolerance * (1 + flw) * (0.85 + 0.075 * rep) * wxWtp;
+    var normal = TUNE.truckWtp * c.tolerance * (1 + flw) * (0.85 + 0.075 * rep) * wxWtp * (1 + perkVal('premium'));
     var quality = lerp(0.3, 1, taste(0, wxo.temp).score);
     var fade = Math.max(TUNE.truckFatFloor, 1 - D.truck.fatigue * daysAt);
     var base = c.traffic * TUNE.interest * TUNE.truckCrowd * c.demand * wx.traffic * (0.35 + 0.65 * wx.thirst) * accept(price / normal) * quality *
@@ -2055,6 +2137,7 @@
     st.custom.owned.push(ckey(target, slot, id));
     emit('custom:buy', { target: target, slot: slot, id: id });
     emit('cash', { amount: st.cash, delta: -d.cost, reason: 'custom' });
+    shopMilestones();
     afterPrepSpend(st);
     persist(true);
     return { ok: true, reason: '' };
@@ -2111,6 +2194,115 @@
     st.groceriesLast = st.day;
     if (td.soldOut && cupsFrom(st, st.stock).cups >= 1) { td.soldOut = null; rt.soldOutAt = null; }   // back in business
     emit('groceries', { items: cleanBags(bags.items) });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Franchising: hand the stand over after Lemonade mogul, start again in a fresh town with Golden Zest
+   * ------------------------------------------------------------------ */
+  /** Career totals: finished runs plus the one being played. */
+  function careerOf(st) {
+    var C = fr(st).career;
+    return { earnings: r2(C.earnings + st.lifetimeEarnings), cups: C.cups + st.lifetimeCups, days: C.days + st.stats.days, perfect: C.perfect + (st.stats.perfect || 0) };
+  }
+  function careerEarnings() { return SS.state ? careerOf(SS.state).earnings : 0; }
+  /** Zest for franchising now: more the further past $10,000 this run went. */
+  function zestFor(st) { var Z = D.franchise; return Math.floor(Z.zestK * Math.sqrt(Math.max(0, st.lifetimeEarnings) / Z.zestPer) + 1e-9); }
+  function franchiseReady(st) { return shopOpen(st) && st.milestonesDone.indexOf(FINAL.id) >= 0; }
+  function franchiseInfo() {
+    var st = SS.state;
+    if (!st) return { ready: false, level: 0, number: 1, ch2: false, zest: 0, zestTotal: 0, zestNow: 0, nextAt: FINAL.target, career: { earnings: 0, cups: 0, days: 0, perfect: 0 }, history: [] };
+    // zestNow / nextAt follow this run's sales from mogul on, also mid-day; `ready` says whether you can act on them now
+    var F = fr(st), won = st.milestonesDone.indexOf(FINAL.id) >= 0, z = won ? zestFor(st) : 0, Z = D.franchise;
+    return { ready: franchiseReady(st), level: F.level, number: F.level + 1, ch2: F.ch2, zest: F.zest, zestTotal: F.zestTotal, zestNow: z,
+      nextAt: won ? Math.ceil(Z.zestPer * sq((z + 1) / Z.zestK) * 100) / 100 : FINAL.target,
+      career: careerOf(st), history: F.history.map(function (h) { return Object.assign({}, h); }) };
+  }
+  /** Hand this town's stand to a franchisee and open Franchise #N+1: day 1 in a fresh town, with every look, Zest, perk and
+   *  Chapter 2 goal kept. seed: optional, for tests (a new random town otherwise). */
+  function franchise(seed) {
+    var st = SS.state;
+    if (!st) return { ok: false, reason: 'Start a game first.', zest: 0, number: 0 };
+    var F = fr(st);
+    if (!shopOpen(st)) return { ok: false, reason: 'You can franchise before you open or after you close, not while the stand is open.', zest: 0, number: F.level + 1 };
+    if (!franchiseReady(st)) return { ok: false, reason: 'Reach "' + FINAL.title + '" first: ' + money(FINAL.target) + ' in sales in this town. You have ' + money(st.lifetimeEarnings) + '.', zest: 0, number: F.level + 1 };
+    var z = zestFor(st), C = F.career, from = st.phase;
+    C.earnings = r2(C.earnings + st.lifetimeEarnings); C.cups += st.lifetimeCups; C.days += st.stats.days; C.perfect += st.stats.perfect || 0;
+    // day = the last day played: a morning hand-over has not played that day yet
+    F.history.push({ n: F.level + 1, day: Math.max(1, st.phase === 'prep' ? st.day - 1 : st.day), earnings: r2(st.lifetimeEarnings), cups: st.lifetimeCups, zest: z });
+    if (F.history.length > D.franchise.historyMax) F.history.splice(0, F.history.length - D.franchise.historyMax);
+    F.level++; F.zest += z; F.zestTotal += z;
+    var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);
+    ns.franchise = F; ns.custom = st.custom;
+    ns.tutorial = st.tutorial; ns.tutorial.done = true;
+    ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && m.chapter === 2; });
+    ns.phase = from;                                    // so the 'phase' event reports where we came from
+    rt = null; pendingMilestones = [];
+    SS.state = ns;
+    // the perks that shape a new franchise
+    ns.cash = r2(ns.cash + perkVal('seed'));
+    ns.reputation = clamp(ns.reputation + perkVal('fame'), 0, 5);
+    (perkDef('scout').unlocks || []).slice(0, perkLevel('scout')).forEach(function (id) { if (ns.unlockedLocations.indexOf(id) < 0) ns.unlockedLocations.push(id); });
+    var done = payMilestones(['franchises', 'location']);   // 'Going national', and the spots the scout opened
+    done.forEach(function (m) { pendingMilestones.push(m.id); });
+    emit('franchise', { number: F.level + 1, zest: z, perks: Object.assign({}, F.perks) });
+    startPrep();                                         // saves, with those goals already paid
+    announceMilestones(done);
+    return { ok: true, reason: '', zest: z, number: F.level + 1 };
+  }
+
+  function pct(x) { return Math.round(x * 100) + '%'; }
+  /** What a perk does at a level, in plain words. */
+  function perkText(d, l) {
+    if (l <= 0) return 'No bonus yet';
+    var v = (d.per || 0) * l;
+    switch (d.id) {
+      case 'brand': return '+' + pct(v) + ' more walkers';
+      case 'premium': return 'Customers pay up to ' + pct(v) + ' more';
+      case 'seed': return 'Start with ' + money(D.startCash + v) + ' cash';
+      case 'fame': return 'Start with ' + stars(D.startReputation + v) + ' stars';
+      case 'crew': return pct(v) + ' faster mixing and pouring';
+      case 'tips': return '+' + pct(v) + ' more tips';
+      case 'scout': return (d.unlocks || []).slice(0, l).map(function (id) { return locDef(id).name; }).join(' and ') + ' open from day 1';
+      case 'wholesale': return 'Supplies ' + pct(v) + ' cheaper';
+    }
+    return 'Level ' + l;
+  }
+  function perkReason(st, d, l) {
+    if (!st || st.phase === 'title') return 'Start or continue a game first.';
+    if (l >= d.max) return d.name + ' is already at the top level.';
+    if (st.phase === 'day') return 'You can buy perks before you open or after you close.';
+    var F = fr(st), cost = d.cost[l];
+    return F.zest < cost ? 'You need ' + (cost - F.zest) + ' more Golden Zest.' : '';
+  }
+  function perkInfo() {
+    var st = SS.state;
+    return D.perks.map(function (d) {
+      var l = perkLevel(d.id), why = perkReason(st, d, l);
+      return { id: d.id, name: d.name, desc: d.desc, icon: d.icon, level: l, max: d.max, cost: l < d.max ? d.cost[l] : null,
+        canBuy: !why, reason: why, now: perkText(d, l), next: l < d.max ? perkText(d, l + 1) : '' };
+    });
+  }
+  function buyPerk(id) {
+    var st = SS.state, d = perkDef(id);
+    if (!d) return { ok: false, reason: 'That perk does not exist.' };
+    var l = perkLevel(id), why = perkReason(st, d, l), F = st && fr(st);
+    if (why) return { ok: false, reason: why };
+    F.zest -= d.cost[l];
+    F.perks[id] = l + 1;
+    emit('perk:buy', { id: id, level: l + 1 });
+    if (id === 'wholesale' && st.phase === 'prep' && st.market) { st.market = rollMorning(st).market; emit('cart', {}); }   // this morning's prices drop too (same roll, so only cheaper)
+    persist(true);
+    return { ok: true, reason: '' };
+  }
+  /** Pay every goal already reached (debug tools); only in the shop phases, like the shop's goals. */
+  function checkGoals() {
+    var st = SS.state;
+    if (!shopOpen(st)) return [];
+    var done = payMilestones(null);
+    done.forEach(function (m) { pendingMilestones.push(m.id); });
+    announceMilestones(done);
+    persist(true);
+    return done.map(function (m) { return m.id; });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2187,6 +2379,8 @@
     truckUnlocked: truckUnlocked, buyTruck: buyTruck, truckGo: truckGo, truckSetOpen: truckSetOpen, truckSetPrice: truckSetPrice,
     truckEstimate: truckEstimate, cityWeather: cityWeather, cityForecast: cityForecast,
     customOwned: customOwned, customBuy: customBuy, customSet: customSet, customAppeal: customAppeal,
+    franchiseInfo: franchiseInfo, franchise: franchise, perkInfo: perkInfo, buyPerk: buyPerk, perkLevel: perkLevel,
+    careerEarnings: careerEarnings, squeezeInfo: squeezeInfo, checkGoals: checkGoals,
     TUNE: TUNE
   };
 })();

@@ -35,8 +35,12 @@ const ITEMS = D.itemOrder;
 const OUTCOMES = ['new', 'streak', 'broken', 'saved', 'lost', 'closed', 'away'];
 const BREAKS = ['taste', 'pricey', 'slow', 'wait', 'soldout', 'quit'];
 const isCount = (v) => Number.isInteger(v) && v >= 0;
+const GRADES = ['perfect', 'good', 'miss'];
 const r2 = (n) => Math.round(n * 100) / 100;
 const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+const deq = (a, b) => { try { require('assert').deepStrictEqual(a, b); return true; } catch (e) { return false; } };
+const CH1 = D.milestones.filter((m) => !m.chapter), CH2 = D.milestones.filter((m) => m.chapter === 2);
+const SQ = D.squeeze;
 
 /* ---------------------------------------------------------------- *
  * Shape checks
@@ -126,8 +130,16 @@ const SPEC = {
   'event:trigger': (p) => !!D.byId(D.events, p.id) && isStr(p.title) && isStr(p.desc) && isStr(p.icon),
   'cash': (p) => isNum(p.amount) && p.amount >= 0 && isNum(p.delta) && isStr(p.reason),
   'reputation': (p) => isNum(p.value) && p.value >= 0 && p.value <= 5 && isNum(p.delta),
-  'milestone': (p) => !!D.byId(D.milestones, p.id) && isStr(p.title) && isNum(p.reward),
-  'win': (p) => isObj(p),
+  'milestone': (p) => !!D.byId(D.milestones, p.id) && isStr(p.title) && isNum(p.reward) && p.zest === (D.byId(D.milestones, p.id).zest || 0) &&
+    (!D.byId(D.milestones, p.id).chapter || SS.state.franchise.ch2),
+  'win': (p) => isCount(p.franchise) && p.franchise === SS.state.franchise.level,
+  'franchise:ready': (p) => isCount(p.zest) && p.zest >= 4 && Sim.franchiseInfo().ready,
+  'franchise': (p) => Number.isInteger(p.number) && p.number >= 2 && p.number === SS.state.franchise.level + 1 && isCount(p.zest) && deq(p.perks, SS.state.franchise.perks),
+  'perk:buy': (p) => !!D.byId(D.perks, p.id) && Number.isInteger(p.level) && p.level >= 1 && p.level <= D.byId(D.perks, p.id).max && Sim.perkLevel(p.id) === p.level,
+  'chapter': (p) => p.n === 2 && SS.state.franchise.ch2 === true,
+  'legend': (p) => isObj(p) && SS.state.milestonesDone.includes('legend'),
+  'squeeze:start': (p) => isObj(p) && !!SS.state.today && isObj(SS.state.today.squeeze) && SS.state.today.squeeze.judged === false,
+  'squeeze': (p) => GRADES.includes(p.grade) && isCount(p.bonus) && isCount(p.combo) && (p.grade === 'perfect' ? p.bonus >= (SQ.bonus > 0 ? 1 : 0) && p.combo >= 1 : p.bonus === 0 && p.combo === 0),
   'upgrade:buy': (p) => !!D.byId(D.upgrades, p.id) && isNum(p.level) && p.level >= 1,
   'flavor:buy': (p) => !!D.byId(D.flavors, p.id),
   'flavor:set': (p) => !!D.byId(D.flavors, p.id),
@@ -229,6 +241,23 @@ function checkState(tag) {
       return has(v);
     })), tag + ': custom ' + JSON.stringify(C));
   ok(isCount(st.groceriesLast) && st.groceriesLast <= st.day, tag + ': groceriesLast');
+  // franchise, chapter 2 and the squeeze
+  const F = st.franchise;
+  ok(isObj(F) && isCount(F.level) && typeof F.ch2 === 'boolean' && isCount(F.zest) && isCount(F.zestTotal) && F.zest <= F.zestTotal &&
+    isObj(F.perks) && Object.keys(F.perks).length === D.perks.length && D.perks.every((p) => Number.isInteger(F.perks[p.id]) && F.perks[p.id] >= 0 && F.perks[p.id] <= p.max) &&
+    isObj(F.career) && isNum(F.career.earnings) && F.career.earnings >= 0 && ['cups', 'days', 'perfect'].every((k) => isCount(F.career[k])) &&
+    Array.isArray(F.history) && F.history.length <= D.franchise.historyMax && F.history.every((h) => isCount(h.n) && h.n >= 1 && isCount(h.day) && isNum(h.earnings) && isCount(h.cups) && isCount(h.zest)), tag + ': franchise ' + JSON.stringify(F));
+  ok(isCount(st.stats.perfect), tag + ': stats.perfect');
+  ok(F.ch2 || st.milestonesDone.every((id) => !D.byId(D.milestones, id).chapter), tag + ': a chapter-2 goal done while chapter 2 is locked');
+  ok(!st.milestonesDone.includes(D.milestones.find((m) => m.final).id) || F.ch2, tag + ': mogul done but chapter 2 locked');
+  const fi = Sim.franchiseInfo();
+  ok(fi.ready === ((st.phase === 'prep' || st.phase === 'results') && st.milestonesDone.includes('mogul')) && fi.number === F.level + 1 &&
+    fi.career.earnings === r2(F.career.earnings + st.lifetimeEarnings) && fi.career.perfect === F.career.perfect + st.stats.perfect &&
+    fi.zestNow === (st.milestonesDone.includes('mogul') ? Math.floor(D.franchise.zestK * Math.sqrt(st.lifetimeEarnings / D.franchise.zestPer) + 1e-9) : 0), tag + ': franchiseInfo ' + JSON.stringify(fi));
+  const sqi = Sim.squeezeInfo();
+  ok(sqi === null ? !(st.phase === 'day' && st.today.squeeze && st.today.pitcher.brew !== null)
+    : st.phase === 'day' && st.today.pitcher.brew !== null && isNum(sqi.pos) && sqi.pos >= 0 && sqi.pos <= 1 && isCount(sqi.combo) && typeof sqi.judged === 'boolean' &&
+      (sqi.judged ? GRADES.includes(sqi.grade) : sqi.grade === null) && sqi.perfect[0] < sqi.perfect[1] && sqi.good[0] <= sqi.perfect[0] && sqi.good[1] >= sqi.perfect[1], tag + ': squeezeInfo ' + JSON.stringify(sqi));
   ok((st.phase === 'day') === !!st.today, tag + ': today must exist only during the day');
   const td = st.today;
   if (!td) return;
@@ -245,7 +274,9 @@ function checkState(tag) {
     if (c.state === 'order') ok(td.queue[0] === c.id, tag + ': order customer not at the front');
   });
   ok(td.serving === null || (ids.has(td.serving.id) && td.serving.p >= 0 && td.serving.p <= 1 && td.queue[0] === td.serving.id), tag + ': serving is inconsistent');
-  ok(td.pitcher.cups >= 0 && td.pitcher.cups <= td.pitcher.max && (td.pitcher.brew === null || (td.pitcher.brew >= 0 && td.pitcher.brew <= 1.2)), tag + ': pitcher');
+  ok(td.pitcher.cups >= 0 && td.pitcher.cups <= td.pitcher.max + Math.ceil(td.pitcher.max * (SQ.bonus + SQ.comboMax * SQ.comboStep)) &&      // a perfect squeeze overfills it
+    (td.pitcher.brew === null || (td.pitcher.brew >= 0 && td.pitcher.brew <= 1.2)), tag + ': pitcher');
+  ok(td.squeeze === null || (isObj(td.squeeze) && td.pitcher.brew !== null && isNum(td.squeeze.t0) && td.squeeze.t0 <= td.clock && typeof td.squeeze.judged === 'boolean' && isCount(td.squeeze.bonus)), tag + ': today.squeeze');
   ok(td.t >= 0 && td.t <= 1 && td.clock >= 0 && td.clock <= SS.DAY_LENGTH + 1e-6, tag + ': clock');
   ok(td.bell.cd >= 0 && td.bell.active >= 0, tag + ': bell');
   ok(td.tips.every(isTip), tag + ': tips');
@@ -556,7 +587,7 @@ ok(Sim.hasSave() === false, 'wipeSave() should remove the save');
  * ---------------------------------------------------------------- */
 function capture(names) {
   const log = [], fns = names.map((n) => SS.on(n, (p) => log.push([n, p])));
-  return { of: (n) => log.filter((e) => e[0] === n).map((e) => e[1]), stop: () => names.forEach((n, i) => SS.off(n, fns[i])) };
+  return { of: (n) => log.filter((e) => e[0] === n).map((e) => e[1]), stop: () => names.forEach((n, i) => SS.off(n, fns[i])), all: () => log.slice() };
 }
 function mkReg(n, kind, streak) {
   return { id: 'r' + n, name: D.regularNames[kind][n % 8], kind, seed: 1000 + n, streak, best: streak, visits: Math.max(1, streak), strikes: 0, since: 1, lastDay: 1 };
@@ -1068,7 +1099,6 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
 /* ---------------------------------------------------------------- *
  * Expansion: food truck, customisation, Mom's groceries
  * ---------------------------------------------------------------- */
-const deq = (a, b) => { try { require('assert').deepStrictEqual(a, b); return true; } catch (e) { return false; } };
 const sumDelta = (cap) => r2(cap.of('cash').reduce((a, p) => a + p.delta, 0));
 const dist = (a, b) => { const A = D.byId(D.cities, a), B = D.byId(D.cities, b); return Math.sqrt((A.x - B.x) ** 2 + (A.y - B.y) ** 2); };
 const cupCostOf = (st) => D.byId(D.flavors, st.flavor).extraCost / 10 + ITEMS.reduce((a, it) => a + (it === 'cups' ? 1 : it === 'ice' ? st.recipe.ice : st.recipe[it] / 10) * st.market[it] / D.items[it].pack, 0);
@@ -1493,6 +1523,404 @@ const cupCostOf = (st) => D.byId(D.flavors, st.flavor).extraCost / 10 + ITEMS.re
   Sim.closeEarly();
 }
 
+/* ---------------------------------------------------------------- *
+ * Franchise, Chapter 2 "Empire" and the perfect squeeze
+ * ---------------------------------------------------------------- */
+const MOGUL = D.milestones.find((m) => m.final);
+const perkDef = (id) => D.byId(D.perks, id);
+const zestOf = (life) => Math.floor(D.franchise.zestK * Math.sqrt(life / D.franchise.zestPer) + 1e-9);
+const isCh2 = (id) => D.byId(D.milestones, id).chapter === 2;
+/** from a morning: one well-run day that takes this run's sales past $10,000 */
+function reachMogul() {
+  const st = SS.state;
+  wellRun(st, null, 1.2);
+  st.lifetimeEarnings = Math.max(st.lifetimeEarnings, MOGUL.target - 0.01);
+  runDay();
+}
+/** play mornings and days with a bot until this run reaches Lemonade mogul -> that day, or null */
+function playRun(bot, maxDays, tag) {
+  for (let n = 0; n < maxDays; n++) {
+    const st = SS.state;
+    bot.prep(st);
+    if (!ok(Sim.startDay().ok, tag + ': could not start day ' + st.day)) return null;
+    for (let i = 0; SS.state.phase === 'day'; i++) {
+      Sim.update(1 / 30);
+      if (SS.state.phase !== 'day') break;
+      bot.tick(SS.state, 1 / 30);
+      if (i % 60 === 0) checkState(tag + ' day ' + SS.state.day);
+    }
+    if (bot.after) bot.after(SS.state);
+    if (SS.state.won) return SS.state.day;
+    Sim.nextDay();
+  }
+  return null;
+}
+
+/* chapter 2 stays locked until Lemonade mogul, opens once for good, and pays Zest on top of cash */
+{
+  let st = morningOf(606, 30);
+  wellRun(st, null, 1.2);
+  st.stats.bestProfit = 400; st.stats.bestStreak = 30;
+  ok(Sim.buyUpgrade('sign').ok, 'a shop purchase checks the goals');
+  ok(CH2.every((m) => !Sim.milestoneProgress(m.id).done) && !st.milestonesDone.some(isCh2) && Sim.milestoneProgress('profit300').value === 400, 'chapter 2 is locked before mogul, while its progress still shows');
+  ok(!Sim.franchiseInfo().ready && !Sim.franchise().ok, 'no franchise before mogul');
+  st.lifetimeEarnings = MOGUL.target - 0.01;
+  const z0 = st.franchise.zestTotal, cap = capture(['milestone', 'win', 'franchise:ready', 'chapter']);
+  runDay();
+  cap.stop();
+  st = SS.state;
+  const seq = cap.all().map(([n, p]) => (n === 'milestone' ? 'milestone:' + p.id : n)), at = (x) => seq.indexOf(x);
+  ok(at('milestone:mogul') >= 0 && at('win') === at('milestone:mogul') + 1 && at('franchise:ready') === at('win') + 1 && at('chapter') === at('franchise:ready') + 1, 'mogul, win, franchise:ready, chapter, in that order: ' + seq.join(' '));
+  ok(cap.of('chapter').length === 1 && deq(cap.of('chapter')[0], { n: 2 }) && st.franchise.ch2 && cap.of('win')[0].franchise === 0 && cap.of('franchise:ready')[0].zest === zestOf(st.lifetimeEarnings), 'chapter 2 opens with the win');
+  ok(['profit300', 'streak25'].every((id) => st.milestonesDone.includes(id) && at('milestone:' + id) > at('chapter') && st.lastResult.milestones.includes(id)), 'chapter-2 goals already met pay the same night: ' + seq.join(' '));
+  const ch2Done = st.milestonesDone.filter(isCh2);
+  ok(st.franchise.zestTotal - z0 === ch2Done.reduce((a, id) => a + D.byId(D.milestones, id).zest, 0) && st.franchise.zest === st.franchise.zestTotal, 'each chapter-2 goal adds its Zest');
+  ok(ch2Done.every((id) => Sim.milestoneProgress(id).done), 'done chapter-2 goals show as done');
+  ok(Sim.franchiseInfo().ready && Sim.franchiseInfo().zestNow === zestOf(st.lifetimeEarnings), 'franchise is ready on the results screen');
+  roundTrip('chapter 2 open');
+  Sim.nextDay();
+  ok(Sim.franchiseInfo().ready, 'still ready the next morning');
+}
+
+/* chapter-2 goals pay live during the day, like the other live goals; 'legend' gets its own event */
+{
+  let st = morningOf(1313, 12);
+  wellRun(st, null, 1.2);
+  const F = st.franchise;
+  F.ch2 = true; F.career.earnings = 250000 - 5;
+  let r = Sim.customBuy('stand', 'decor', 'statue');
+  ok(!r.ok && /Lemonade legend/.test(r.reason), 'the statue waits for the legend goal: ' + r.reason);
+  const cap = capture(['milestone', 'legend']);
+  let legendPhase = null;
+  const fl = SS.on('legend', () => { legendPhase = SS.state.phase; });
+  runDay();
+  SS.off('legend', fl); cap.stop();
+  st = SS.state;
+  ok(legendPhase === 'day' && cap.of('legend').length === 1, 'legend fires once, at the sale that crosses $250,000 career');
+  ok(['empire25k', 'empire100k', 'legend'].every((id) => st.milestonesDone.includes(id) && cap.of('milestone').filter((m) => m.id === id).length === 1 && st.lastResult.milestones.filter((x) => x === id).length === 1),
+    'career goals pay once, live, and are listed on the results: ' + JSON.stringify(st.lastResult.milestones));
+  ok(Math.abs(Sim.careerEarnings() - (F.career.earnings + st.lifetimeEarnings)) < 0.011 && Sim.milestoneProgress('legend').done, 'careerEarnings is finished runs plus this one');
+  Sim.nextDay();
+  st = SS.state; st.cash = 50000;
+  ok(Sim.customBuy('stand', 'decor', 'statue').ok, 'the legend goal unlocks the golden statue');
+  // 'Style icon' counts owned looks and pays in the shop
+  const paid = [];                       // looks with no goal attached: the truck's first, then the stand's
+  ['truck', 'stand'].forEach((t) => D.customSlots[t].forEach((slot) => (Array.isArray(D.custom[t][slot]) ? D.custom[t][slot] : []).forEach((d) => { if (d.cost > 0 && !d.req) paid.push(t + '.' + slot + '.' + d.id); })));
+  st.custom.owned = st.custom.owned.concat(paid.slice(0, 38));          // the statue + 38 = 39
+  ok(Sim.milestoneProgress('collector').value === 39 && !Sim.milestoneProgress('collector').done, 'looks counted: ' + Sim.milestoneProgress('collector').value);
+  const last = paid[38].split('.'), cash0 = st.cash, zest0 = F.zest, c2 = capture(['milestone']);
+  ok(last[0] === 'stand' && Sim.customBuy(last[0], last[1], last[2]).ok && c2.of('milestone').some((m) => m.id === 'collector'), 'the 40th look pays "Style icon" on the spot');
+  c2.stop();
+  ok(st.cash === r2(cash0 - lookDef(last[0], last[1], last[2]).cost + c2.of('milestone').reduce((a, m) => a + m.reward, 0)) &&
+    F.zest === zest0 + c2.of('milestone').reduce((a, m) => a + m.zest, 0) && c2.of('milestone').find((m) => m.id === 'collector').zest === 2, 'Style icon: cash and Zest');
+  // cities and truck profit count this franchise's truck, and pay at the end of the day
+  st.unlockedLocations.push(D.truck.unlockLocation);
+  ok(Sim.buyTruck().ok, 'truck for the chapter-2 truck goals');
+  r = Sim.customBuy('truck', 'topper', 'crown');
+  ok(!r.ok && /Coast to coast/.test(r.reason), 'the crown waits for the road trip: ' + r.reason);
+  st.truck.visited = D.cities.map((c) => c.id).slice(0, 8);
+  ok(Sim.milestoneProgress('roadtrip').value === 7, 'cities do not count home: ' + Sim.milestoneProgress('roadtrip').value);
+  st.truck.visited = D.cities.map((c) => c.id); st.truck.total.profit = 2000;
+  ok(Sim.milestoneProgress('truck2k').value === 2000, 'truck profit');
+  wellRun(st, null, 1.2);
+  runDay();
+  ok(['roadtrip', 'truck2k'].every((id) => SS.state.lastResult.milestones.includes(id)), 'truck goals pay at the end of the day: ' + SS.state.lastResult.milestones);
+  ok(Sim.customBuy('truck', 'topper', 'crown').ok, 'the crown unlocks');
+}
+
+/* Golden Zest for franchising: floor(4 * sqrt(sales / $10,000)), and nextAt is exactly where one more comes */
+{
+  const st = morningOf(808, 5);
+  st.milestonesDone.push('mogul'); st.franchise.ch2 = true;
+  [[10000, 4], [15624.99, 4], [15625, 5], [25000, 6], [64000, 10], [100000, 12], [250000, 20]].forEach(([life, z]) => {
+    st.lifetimeEarnings = life;
+    const fi = Sim.franchiseInfo();
+    ok(fi.ready && fi.zestNow === z && zestOf(life) === z, 'Zest at ' + life + ': ' + fi.zestNow + ' (want ' + z + ')');
+    st.lifetimeEarnings = fi.nextAt;
+    const up = Sim.franchiseInfo().zestNow;
+    st.lifetimeEarnings = fi.nextAt - 0.01;
+    ok(up === z + 1 && Sim.franchiseInfo().zestNow === z, 'nextAt ' + fi.nextAt + ' is the step to ' + (z + 1));
+  });
+  st.lifetimeEarnings = 30000; wellRun(st, null, 1.2);
+  ok(Sim.startDay().ok, 'a day after mogul');
+  const mid = Sim.franchiseInfo();
+  ok(!mid.ready && mid.zestNow === zestOf(30000) && mid.nextAt === 30625, 'mid-day: not ready, but the Zest and the next step still follow the sales: ' + JSON.stringify(mid));
+  Sim.closeEarly(); Sim.nextDay();
+  const day = SS.state.day;
+  ok(Sim.franchise(808).ok && SS.state.franchise.history[0].day === day - 1, 'a morning hand-over lists the last day played: ' + JSON.stringify(SS.state.franchise.history));
+  Sim.newGame(808);
+  SS.state.milestonesDone.push('first');
+  const fi = Sim.franchiseInfo();
+  ok(!fi.ready && fi.zestNow === 0 && fi.nextAt === MOGUL.target, 'before mogul: nothing yet, and the next Zest is at $10,000');
+}
+
+/* franchising: exactly what is kept and what starts over */
+{
+  let st = morningOf(707, 40);
+  wellRun(st, [mkReg(1, 'parent', 5), mkReg(2, 'elder', 3)], 1.2);
+  st.unlockedLocations = ['street', 'park', 'beach']; st.location = 'beach';
+  st.flavors.push('pink'); st.flavor = 'pink';
+  st.lifetimeEarnings = MOGUL.target - 0.01; st.lifetimeCups = 7000; st.stats.perfect = 7;
+  st.cash = 4000; ok(Sim.buyTruck().ok, 'run 1 has a truck');
+  st.custom.owned.push('stand.paint.mint', 'truck.wrap.stripes'); st.custom.stand.paint = 'mint'; st.custom.truck.wrap = 'stripes'; st.custom.stand.name = 'ZEST HQ';
+  st.tutorial = { done: true, dex: true, truck: true };
+  const F = st.franchise;
+  F.zest = 3; F.zestTotal = 3; F.career = { earnings: 5000, cups: 4000, days: 30, perfect: 3 };
+  Object.assign(F.perks, { seed: 2, fame: 1, scout: 1, brand: 1 });
+  runDay();
+  st = SS.state;
+  ok(st.milestonesDone.includes('mogul') && Sim.franchiseInfo().ready, 'mogul night');
+  const before = JSON.parse(JSON.stringify(st)), life = st.lifetimeEarnings, z = zestOf(life);
+  const cap = capture(['franchise', 'phase', 'milestone', 'chapter', 'save']);
+  const r = Sim.franchise(9090);
+  cap.stop();
+  const ns = SS.state, NF = ns.franchise;
+  ok(r.ok && r.reason === '' && r.zest === z && r.number === 2, 'franchise() result: ' + JSON.stringify(r));
+  checkState('new franchise');
+  // kept
+  ok(deq(ns.custom, before.custom) && deq(ns.settings, before.settings), 'looks (owned and worn) and settings are kept');
+  ok(deq(ns.tutorial, { done: true, dex: true, truck: true }), 'the tutorial stays done');
+  ok(NF.level === 1 && NF.ch2 && deq(NF.perks, before.franchise.perks), 'level, chapter 2 and perks are kept');
+  ok(NF.zest === before.franchise.zest + z + D.byId(D.milestones, 'franchise1').zest && NF.zestTotal === before.franchise.zestTotal + z + D.byId(D.milestones, 'franchise1').zest, 'Zest: franchising pays ' + z + ', "Going national" ' + D.byId(D.milestones, 'franchise1').zest);
+  ok(deq(NF.career, { earnings: r2(5000 + life), cups: 4000 + before.lifetimeCups, days: 30 + before.stats.days, perfect: 3 + 7 }), 'career totals take in the finished run: ' + JSON.stringify(NF.career));
+  ok(deq(NF.history, [{ n: 1, day: before.day, earnings: r2(life), cups: before.lifetimeCups, zest: z }]), 'one history row: ' + JSON.stringify(NF.history));
+  ok(before.milestonesDone.filter(isCh2).every((id) => ns.milestonesDone.includes(id)) && ns.milestonesDone.includes('franchise1') &&
+    deq(ns.milestonesDone.filter((id) => !isCh2(id)), ['park']), 'chapter-2 goals are kept, chapter 1 starts over (the scout\'s park pays again): ' + ns.milestonesDone);
+  // reset
+  ok(ns.day === 1 && ns.phase === 'prep' && ns.seed === 9090 && ns.v === 3 && ns.lifetimeEarnings === 0 && ns.lifetimeCups === 0 && ns.won === false && ns.truck === null &&
+    ns.regulars.length === 0 && ns.nextRegular === 1 && ns.history.length === 0 && ns.lastResult === null && deq(ns.flavors, ['classic']) && ns.flavor === 'classic' &&
+    D.upgrades.every((u) => ns.upgrades[u.id] === 0) && ns.location === 'street' && ns.boosts.length === 0 && ns.groceriesLast === 0 && ITEMS.every((it) => ns.stock[it] === 0) &&
+    deq(ns.stats, { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0 }) && deq(ns.recipe, { lemons: D.recipe.lemons.start, sugar: D.recipe.sugar.start, ice: D.recipe.ice.start }) &&
+    ns.price === D.price.start, 'everything else starts over: ' + JSON.stringify({ day: ns.day, truck: ns.truck, stats: ns.stats, flavors: ns.flavors }));
+  // perks shape the new franchise
+  ok(deq(ns.unlockedLocations, ['street', 'park']), 'Location scout 1 opens Meadow Park: ' + ns.unlockedLocations);
+  ok(ns.cash === r2(D.startCash + 2 * perkDef('seed').per + D.byId(D.milestones, 'park').reward), 'seed money 2 + the park goal: ' + ns.cash);
+  ok(ns.reputation === D.startReputation + perkDef('fame').per, 'Head start 1: ' + ns.reputation);
+  // events and the save
+  const seq = cap.all().map((e) => e[0]);
+  ok(seq.indexOf('franchise') >= 0 && seq.indexOf('franchise') < seq.indexOf('phase') && deq(cap.of('phase')[0], { from: 'results', to: 'prep' }) && cap.of('chapter').length === 0 &&
+    seq.lastIndexOf('milestone') > seq.indexOf('phase') && deq(cap.of('milestone').map((m) => m.id).sort(), ['franchise1', 'park']) && cap.of('save').length >= 1, 'events: ' + seq.join(' '));
+  ok(deq(cap.of('franchise')[0], { number: 2, zest: z, perks: NF.perks }), 'franchise payload');
+  ok(Sim.hasSave() && JSON.parse(disk.get(SS.SAVE_KEY)).franchise.level === 1, 'the new franchise is saved');
+  roundTrip('new franchise');
+  const fi = Sim.franchiseInfo();
+  ok(!fi.ready && fi.level === 1 && fi.number === 2 && fi.zestNow === 0 && deq(fi.history, NF.history) && fi.career.earnings === NF.career.earnings, 'franchiseInfo after: ' + JSON.stringify(fi));
+  // refusals
+  let no = Sim.franchise();
+  ok(!no.ok && /Lemonade mogul/.test(no.reason) && SS.state.day === 1, 'not ready: ' + no.reason);
+  ok(Sim.startDay().ok, 'franchise #2 opens');
+  SS.state.milestonesDone.push('mogul');
+  no = Sim.franchise();
+  ok(!no.ok && /not while/.test(no.reason) && SS.state.phase === 'day', 'never mid-day: ' + no.reason);
+  SS.state.milestonesDone.pop();
+  Sim.closeEarly(); Sim.nextDay();
+  // two more: 'Chain reaction' at three, the chapter opens only once, a history row per hand-over
+  const capC = capture(['chapter', 'win']);
+  for (let k = 2; k <= 3; k++) { reachMogul(); ok(Sim.franchise(9090 + k).ok, 'franchise #' + (k + 1)); }
+  capC.stop();
+  const H = SS.state.franchise.history;
+  ok(capC.of('chapter').length === 0 && deq(capC.of('win').map((p) => p.franchise), [1, 2]), 'win carries the franchise level; chapter 2 opens only once');
+  ok(SS.state.franchise.level === 3 && SS.state.milestonesDone.includes('franchise3') && deq(H.map((h) => h.n), [1, 2, 3]) && H.every((h) => h.earnings >= MOGUL.target), 'three franchises: ' + JSON.stringify(H));
+  checkState('franchise #4');
+}
+
+/* perks: prices, texts, levels, and effects that are applied and bounded */
+{
+  let st = morningOf(909, 6);
+  const F = st.franchise;
+  let info = Sim.perkInfo();
+  ok(info.length === D.perks.length && info.every((p, i) => p.id === D.perks[i].id && p.name === D.perks[i].name && isStr(p.desc) && isStr(p.icon) && p.level === 0 && p.max === D.perks[i].max &&
+    p.cost === D.perks[i].cost[0] && p.now === 'No bonus yet' && isStr(p.next) && p.canBuy === false && /more Golden Zest/.test(p.reason)), 'perkInfo with no Zest: ' + JSON.stringify(info[0]));
+  ok(!Sim.buyPerk('brand').ok && !Sim.buyPerk('bogus').ok && Sim.perkLevel('brand') === 0 && Sim.perkLevel('bogus') === 0, 'no Zest, no perks');
+  const m0 = Object.assign({}, st.market), brew0 = Sim.brewTime(), serve0 = Sim.serveTime();
+  F.zest = F.zestTotal = 200;
+  const cap = capture(['perk:buy', 'cart']);
+  ok(Sim.buyPerk('brand').ok && F.zest === 198 && Sim.perkLevel('brand') === 1 && deq(cap.of('perk:buy')[0], { id: 'brand', level: 1 }), 'buy a perk with Zest');
+  ok(Sim.buyPerk('brand').ok && Sim.perkInfo()[0].now === '+16% more walkers' && Sim.perkInfo()[0].next === '+24% more walkers' && Sim.perkInfo()[0].cost === perkDef('brand').cost[2], 'perk texts in plain words: ' + JSON.stringify(Sim.perkInfo()[0]));
+  let spent = 2 + 3;
+  D.perks.forEach((d) => { while (Sim.perkLevel(d.id) < d.max) { spent += d.cost[Sim.perkLevel(d.id)]; ok(Sim.buyPerk(d.id).ok, 'buy ' + d.id); } });
+  cap.stop();
+  ok(F.zest === 200 - spent && F.zestTotal === 200 && cap.of('perk:buy').length === D.perks.reduce((a, d) => a + d.max, 0), 'Zest spent: ' + spent);
+  info = Sim.perkInfo();
+  ok(info.every((p) => p.level === p.max && p.cost === null && p.next === '' && !p.canBuy && /top level/.test(p.reason)) && !Sim.buyPerk('brand').ok && Sim.perkLevel('brand') === 5, 'every perk maxed: ' + JSON.stringify(info[0]));
+  const texts = {};
+  info.forEach((p) => { texts[p.id] = p.now; });
+  ok(deq(texts, { brand: '+40% more walkers', premium: 'Customers pay up to 25% more', seed: 'Start with ' + SS.fmtMoney(D.startCash + 200) + ' cash', fame: 'Start with 2.9 stars',
+    crew: '40% faster mixing and pouring', tips: '+60% more tips', scout: 'Meadow Park and Driftwood Beach open from day 1', wholesale: 'Supplies 20% cheaper' }), 'perk texts at the top: ' + JSON.stringify(texts));
+  // Trained crew: exactly 40% faster; Wholesale: this morning's market re-priced at once
+  ok(Math.abs(brew0 / Sim.brewTime() - 1.4) < 1e-9 && Math.abs(serve0 / Sim.serveTime() - 1.4) < 1e-9, 'crew: brew ' + brew0 + ' -> ' + Sim.brewTime());
+  ok(cap.of('cart').length >= 4 && ITEMS.every((it) => st.market[it] <= m0[it] && Math.abs(st.market[it] - m0[it] * 0.8) <= 0.05 + 1e-9), 'wholesale 4: 20% off this morning: ' + JSON.stringify([m0, st.market]));
+  st.day++; Sim.startPrep();
+  const mW = Object.assign({}, st.market);
+  F.perks.wholesale = 0; Sim.startPrep();
+  const mP = Object.assign({}, st.market);
+  F.perks.wholesale = 4; Sim.startPrep();
+  ok(deq(st.market, mW) && ITEMS.every((it) => mW[it] <= mP[it] && Math.abs(mW[it] - mP[it] * 0.8) <= 0.05 + 1e-9), 'later mornings roll with the discount too: ' + JSON.stringify([mP, mW]));
+  // perks in the shop phases only
+  wellRun(st, null, 1.2);
+  ok(Sim.startDay().ok, 'perk test day');
+  F.perks.brand = 4; F.zest = 99;
+  const midDay = Sim.buyPerk('brand');
+  ok(!midDay.ok && /before you open/.test(midDay.reason) && Sim.perkLevel('brand') === 4, 'no perks mid-day: ' + midDay.reason);
+  Sim.closeEarly();
+  // brand, premium and tips, measured on the same days with and without
+  const measure = (perks, price) => {
+    let passed = 0, served = 0, pricey = 0, tips = 0;
+    for (const seed of [21, 22, 23, 24]) {
+      for (const day of [9, 10]) {
+        const s = morningOf(seed, day);
+        Object.assign(s.franchise.perks, { brand: 0, premium: 0, tips: 0, crew: 0, wholesale: 0 }, perks);
+        wellRun(s, null, price);
+        const ids = new Set(), c = capture(['tip:drop', 'tip:collect']);
+        runDay();
+        c.stop();
+        c.of('tip:drop').concat(c.of('tip:collect')).forEach((p) => ids.add(p.tip.id));
+        const p = SS.state.lastResult.people;
+        passed += p.passed; served += p.served; pricey += p.pricey; tips += ids.size;
+      }
+    }
+    return { passed, served, pricey, tips };
+  };
+  const base = measure({}, 1.9), brand = measure({ brand: 5 }, 1.9), premium = measure({ premium: 5 }, 1.9), base1 = measure({}, 0.9), lucky = measure({ tips: 3 }, 0.9);
+  console.log('\nPerks at the top vs none (4 seeds x 2 days): walkers ' + base.passed + ' -> ' + brand.passed + ', served at $1.90 ' + base.served + ' -> ' + premium.served +
+    ' (walked off on price ' + base.pricey + ' -> ' + premium.pricey + '), tips at $0.90 ' + base1.tips + ' -> ' + lucky.tips);
+  ok(brand.passed / base.passed > 1.25 && brand.passed / base.passed < 1.55, 'Famous brand 5: about 40% more walkers');
+  ok(premium.served > base.served * 1.1 && premium.pricey < base.pricey * 0.8, 'Premium name 5: more people pay a high price');
+  ok(base1.tips >= 20 && lucky.tips / base1.tips > 1.2 && lucky.tips / base1.tips < 2.2, 'Lucky jar 3: more tips');
+}
+
+/* the perfect squeeze: judging, combo and bonus maths, and the meter */
+{
+  const st = morningOf(1212, 8);
+  wellRun(st, null, 1.0);
+  st.settings.speed = 1;
+  st.franchise.ch2 = true; st.franchise.career.perfect = 20;
+  ok(Sim.squeezeInfo() === null, 'no meter in the morning');
+  const startCap = capture(['squeeze:start']);
+  Sim.startDay();
+  const td = SS.state.today, n = Sim.cupsPerPitcher();
+  ok(td.squeeze === null && Sim.squeezeInfo() === null && startCap.of('squeeze:start').length === 0, 'the opening pitcher, ready at once, has no meter');
+  startCap.stop();
+  const cap = capture(['squeeze', 'squeeze:start', 'milestone']);
+  let batches = 0;
+  const nextBatch = () => { td.pitcher.cups = 0; for (let i = 0; i < 10 && td.pitcher.brew === null; i++) Sim.update(1 / 60); batches++; ok(td.pitcher.brew !== null && !!td.squeeze, 'a batch is mixing'); };
+  const aim = (pos) => { td.squeeze.t0 = td.clock - pos / 2 * SQ.period; };        // the lemon at `pos`, on its way across
+  const lastSq = () => { const a = cap.of('squeeze'); return a[a.length - 1]; };
+  const finish = (first) => {           // run the batch to the end -> the cups it poured into the pitcher
+    const c = capture(['brew:done']);
+    if (first) first();
+    for (let i = 0; i < 2000 && td.pitcher.brew !== null; i++) Sim.update(1 / 60);
+    c.stop();
+    return c.of('brew:done').length === 1 ? c.of('brew:done')[0].cups : -1;
+  };
+  const want = (combo) => Math.ceil(n * (SQ.bonus + Math.min(combo, SQ.comboMax) * SQ.comboStep) - 1e-9);
+  const tapAt = (pos) => { aim(pos); const b0 = td.pitcher.brew, k = cap.of('squeeze').length, done = Sim.tapStand(); return { done, b0, b1: td.pitcher.brew, judged: cap.of('squeeze').length - k }; };
+  for (let k = 0; k < 7; k++) {
+    nextBatch();
+    const i0 = Sim.squeezeInfo();
+    ok(!!i0 && !i0.judged && i0.grade === null && i0.combo === k, 'meter before the tap: ' + JSON.stringify(i0));
+    const t = tapAt(0.5), ev = lastSq();
+    ok(t.done && t.judged === 1 && ev.grade === 'perfect' && ev.bonus === want(k) && ev.combo === k + 1, 'perfect #' + (k + 1) + ': ' + JSON.stringify(ev) + ' want ' + want(k));
+    ok(Math.abs(t.b1 - Math.min(1, t.b0 + Sim.TUNE.tapBoost)) < 1e-9 && Sim.squeezeInfo().judged && Sim.squeezeInfo().grade === 'perfect', 'the judged tap still speeds the mix');
+    const cups = finish(() => {
+      Sim.update(0.07); Sim.update(0.07);
+      if (td.pitcher.brew !== null) { const t2 = tapAt(0.5); ok(t2.done && t2.judged === 0, 'only the first tap of a batch is judged'); }
+    });
+    ok(cups === n + want(k), 'a perfect squeeze tops the pitcher up: ' + cups + ' want ' + (n + want(k)));
+  }
+  ok(want(6) === Math.ceil(n * (SQ.bonus + SQ.comboMax * SQ.comboStep) - 1e-9) && want(6) === want(5), 'the combo counts up to ' + SQ.comboMax);
+  ok(SS.state.stats.perfect === 7 && Sim.franchiseInfo().career.perfect === 27, 'perfect squeezes counted');
+  ok(cap.of('milestone').filter((m) => m.id === 'perfect25').length === 1 && SS.state.milestonesDone.includes('perfect25'), '"Squeeze master" pays live at the 25th');
+  const grade = (pos) => { nextBatch(); tapAt(pos); const ev = lastSq(); const cups = finish(); return { ev, cups }; };
+  let g = grade(0.35);
+  ok(g.ev.grade === 'good' && g.ev.bonus === 0 && g.ev.combo === 0 && g.cups === n, 'good: an ordinary tap, and the combo is gone');
+  g = grade(0.5);
+  ok(g.ev.combo === 1 && g.ev.bonus === want(0) && g.cups === n + want(0), 'perfect again starts from the base bonus');
+  nextBatch(); ok(finish() === n, 'a batch left alone');
+  g = grade(0.5);
+  ok(g.ev.combo === 1 && g.ev.bonus === want(0), 'an untouched batch breaks the run of perfects');
+  g = grade(0.1);
+  ok(g.ev.grade === 'miss' && g.ev.combo === 0 && g.cups === n, 'miss');
+  ok(grade(SQ.perfect[0]).ev.grade === 'perfect' && grade(SQ.perfect[1]).ev.grade === 'perfect' && grade(SQ.perfect[0] - 0.01).ev.grade === 'good' &&
+    grade(SQ.good[1]).ev.grade === 'good' && grade(SQ.good[1] + 0.01).ev.grade === 'miss', 'zone edges');
+  // the meter is a triangle wave, at the same real speed at any game speed
+  nextBatch();
+  const s = td.squeeze;
+  [[0, 0], [0.25, 0.5], [0.5, 1], [0.75, 0.5], [1, 0], [1.125, 0.25]].forEach(([u, pos]) => { s.t0 = td.clock - u * SQ.period; ok(Math.abs(Sim.squeezeInfo().pos - pos) < 1e-9, 'pos at ' + u + ' of a period: ' + Sim.squeezeInfo().pos); });
+  SS.state.settings.speed = 2; s.t0 = td.clock - 0.5 * SQ.period;
+  ok(Math.abs(Sim.squeezeInfo().pos - 0.5) < 1e-9, 'at 2x the lemon still crosses in real seconds');
+  SS.state.settings.speed = 1;
+  finish();
+  ok(Sim.squeezeInfo() === null && cap.of('squeeze:start').length === batches, 'one squeeze:start per mixed batch, no meter once it is done');
+  cap.stop();
+  Sim.closeEarly();
+  ok(SS.state.stats.perfect === 11, 'perfects this run: ' + SS.state.stats.perfect);
+  roundTrip('after squeezing');
+}
+
+/* a v2 save (before franchising) loads as v3 with defaults; junk franchise data is cleaned */
+{
+  const v2 = { v: 2, phase: 'results', day: 50, cash: 900, seed: 41, lifetimeEarnings: 12000, lifetimeCups: 9000, reputation: 4.6, location: 'street',
+    milestonesDone: ['first', 'mogul'], stats: { days: 49, bestProfit: 300, bestCups: 140, tips: 50, served: 8000, bestStreak: 12 }, tutorial: { done: true }, won: true,
+    lastResult: { day: 50, profit: 200, cups: 120 } };
+  disk.set(SS.SAVE_KEY, JSON.stringify(v2));
+  ok(Sim.continueGame() === true && SS.state.phase === 'results', 'a v2 save loads');
+  checkState('v2 save');
+  const def = { level: 0, ch2: true, zest: 0, zestTotal: 0, perks: {}, career: { earnings: 0, cups: 0, days: 0, perfect: 0 }, history: [] };
+  D.perks.forEach((p) => { def.perks[p.id] = 0; });
+  ok(deq(SS.state.franchise, def) && SS.state.stats.perfect === 0 && SS.state.v === 3, 'v2 save after mogul: default franchise with chapter 2 open: ' + JSON.stringify(SS.state.franchise));
+  ok(Sim.franchiseInfo().ready && Sim.franchiseInfo().zestNow === zestOf(12000), 'and it can franchise');
+  Sim.save();
+  ok(JSON.parse(disk.get(SS.SAVE_KEY)).v === 3, 'saved back as v3');
+  roundTrip('v2 save');
+  disk.set(SS.SAVE_KEY, JSON.stringify(Object.assign({}, v2, { milestonesDone: ['first'], won: false, lifetimeEarnings: 900 })));
+  ok(Sim.continueGame() && SS.state.franchise.ch2 === false && !Sim.franchiseInfo().ready, 'v2 save before mogul: chapter 2 locked');
+  const hist = [null, 'x', { n: 0, day: 3, earnings: 100.5, cups: 7.9, zest: -2 }];
+  for (let i = 0; i < 40; i++) hist.push({ n: i + 2, day: 30, earnings: 12000, cups: 9000, zest: 4 });
+  disk.set(SS.SAVE_KEY, JSON.stringify(Object.assign({}, v2, { milestonesDone: ['first'], v: 3,
+    franchise: { level: -3, ch2: 'yes', zest: 50, zestTotal: 10, perks: { brand: 99, premium: 2.7, bogus: 4, scout: -1 }, career: { earnings: -5, cups: 'x', days: 12.9, perfect: 3 }, history: hist } })));
+  ok(Sim.continueGame(), 'a junk franchise loads');
+  checkState('junk franchise');
+  const J = SS.state.franchise;
+  ok(J.level === 0 && J.ch2 === false && J.zestTotal === 10 && J.zest === 10 && J.perks.brand === 5 && J.perks.premium === 2 && J.perks.scout === 0 && !('bogus' in J.perks) &&
+    deq(J.career, { earnings: 0, cups: 0, days: 12, perfect: 3 }) && J.history.length === D.franchise.historyMax && J.history[J.history.length - 1].n === 41, 'junk franchise cleaned: ' + JSON.stringify(Object.assign({}, J, { history: J.history.length })));
+  roundTrip('junk franchise');
+  // a save that says chapter 2 is shut although its goals or franchises say otherwise opens it
+  [{ milestonesDone: ['first', 'legend'], franchise: { ch2: false } }, { milestonesDone: ['first'], franchise: { level: 2, ch2: false } }].forEach((o, i) => {
+    disk.set(SS.SAVE_KEY, JSON.stringify(Object.assign({}, v2, { v: 3, won: false }, o)));
+    ok(Sim.continueGame() && SS.state.franchise.ch2 === true, 'chapter 2 opened from the save #' + i);
+    checkState('ch2 from save #' + i);
+  });
+}
+
+/* several franchises in a row: with its perks, the same town is quicker to Lemonade mogul */
+{
+  const PRIORITY = ['brand', 'premium', 'crew', 'wholesale', 'tips'];      // perks that work at once (seed money, head start and the scout wait for the next franchise)
+  const rows = [];
+  for (const seed of [SEEDS[0], SEEDS[SEEDS.length - 1]]) {
+    disk.clear(); Sim.newGame(seed);
+    const days = [], cap = capture(['chapter', 'franchise:ready', 'franchise']);
+    let zest = 0;
+    for (let run = 0; run < 2; run++) {
+      days.push(playRun(competentBot(), 90, 'franchise ' + seed + '/run' + (run + 1)));
+      if (!ok(days[run] !== null, 'run ' + (run + 1) + ' should reach mogul (seed ' + seed + ')')) break;
+      if (run) break;
+      ok(Sim.franchise(seed).ok, 'franchise after run 1');           // the same town again, so only the perks and the Zest goals differ
+      zest = SS.state.franchise.zest;
+      for (let guard = 0; guard < 50; guard++) {
+        const pick = Sim.perkInfo().filter((p) => p.canBuy && PRIORITY.includes(p.id)).sort((a, b) => a.cost - b.cost || PRIORITY.indexOf(a.id) - PRIORITY.indexOf(b.id))[0];
+        if (!pick || !Sim.buyPerk(pick.id).ok) break;
+      }
+    }
+    cap.stop();
+    ok(cap.of('chapter').length === 1 && cap.of('franchise:ready').length === 2 && cap.of('franchise').length === 1, 'chapter opens once, ready once per run');
+    rows.push({ seed, days, zest, perks: Object.assign({}, SS.state.franchise.perks), ch2: SS.state.milestonesDone.filter(isCh2).length });
+  }
+  console.log('\nFranchises (competent): ' + rows.map((r) => 'seed ' + r.seed + ' mogul day ' + r.days.join(' -> ') + ' (' + r.zest + ' Zest: ' +
+    Object.keys(r.perks).filter((k) => r.perks[k]).map((k) => k + ' ' + r.perks[k]).join(', ') + '; ' + r.ch2 + ' empire goals)').join('; '));
+  rows.forEach((r) => ok(r.days.length === 2 && r.days[1] < r.days[0], 'seed ' + r.seed + ': franchise #2 should reach mogul sooner than #1: ' + r.days.join(' -> ')));
+}
+
 /* every documented event fired at least once somewhere */
 Object.keys(SPEC).forEach((name) => ok(seen[name] > 0, 'event "' + name + '" was never emitted'));
 
@@ -1501,12 +1929,12 @@ Object.keys(SPEC).forEach((name) => ok(seen[name] > 0, 'event "' + name + '" was
  * ---------------------------------------------------------------- */
 const col = (v, n) => String(v).padStart(n);
 console.log('\nBalance after ' + DAYS + ' days (DAY_LENGTH ' + SS.DAY_LENGTH + 's)');
-console.log('bot        seed   1st-up  park  beach  downtown  carnival  mogul   cash@' + DAYS + '  sales@' + DAYS + '   rep  bestCups  goals');
+console.log('bot        seed   1st-up  park  beach  downtown  carnival  mogul   cash@' + DAYS + '  sales@' + DAYS + '   rep  bestCups  goals ch1 +ch2');
 ['naive', 'competent', 'greedy'].forEach((name) => games[name].forEach((g) => {
   const L = g.log.loc || {};
   console.log(name.padEnd(10) + col(g.seed, 5) + col((g.log.canAfford || '-') + '/' + (g.log.firstUpgrade || '-'), 8) + col(L.park || '-', 6) + col(L.beach || '-', 7) + col(L.downtown || '-', 10) +
     col(L.carnival || '-', 10) + col(g.log.mogul || '-', 7) + col(Math.round(g.cash), 10) + col(Math.round(g.lifetime), 10) + col(g.rep.toFixed(2), 6) + col(g.bestCups, 10) +
-    col(g.done.length + '/' + D.milestones.length, 7));
+    col(g.done.filter((id) => !D.byId(D.milestones, id).chapter).length + '/' + CH1.length + ' +' + g.done.filter((id) => D.byId(D.milestones, id).chapter === 2).length, 10));
 }));
 
 games.naive.forEach((g) => {
@@ -1523,7 +1951,7 @@ games.competent.forEach((g, i) => {
   ok(L.park >= 4 && L.park <= 10, tag + 'Meadow Park around day 5-9 (got ' + L.park + ')');
   ok(g.log.mogul !== null && g.log.mogul >= 32 && g.log.mogul <= 58, tag + 'mogul around day 35-55 (got ' + g.log.mogul + ')');
   ok(L.beach > L.park && L.downtown > L.beach && L.carnival > L.downtown, tag + 'locations should unlock in order');
-  D.milestones.forEach((m) => ok(g.done.includes(m.id), tag + 'milestone "' + m.id + '" was never reached'));
+  CH1.forEach((m) => ok(g.done.includes(m.id), tag + 'milestone "' + m.id + '" was never reached'));      // chapter 2 is the post-game
   ok(g.bestCups >= 120, tag + 'top-end throughput must allow 120+ cups (best ' + g.bestCups + ')');
   ok(g.cash > games.naive[i].cash * 3, tag + 'should far out-earn the naive bot');
 });
@@ -1531,6 +1959,31 @@ games.greedy.forEach((g, i) => {
   ok(g.cups <= games.naive[i].cups * 0.05, 'greedy/' + g.seed + ': $5 lemonade on Maple Street should not sell (' + g.cups + ' cups vs ' + games.naive[i].cups + ')');
   ok(g.rows.filter((r) => r.top === 'pricey').length >= DAYS * 0.5, 'greedy/' + g.seed + ': the feedback should say it is too pricey');
 });
+/* a first run plays exactly as it did before franchising existed (numbers from commit 2027d10): no perks, chapter 2 locked until
+ * mogul. The bots who never tap match for all 60 days; the competent bot matches up to mogul once perfect squeezes pour no free cups. */
+{
+  const BASE = {   // [seed, cash@60, sales@60, rep, bestCups, cups]   competent: [seed, afford, 1st upgrade, park, beach, downtown, carnival, mogul, cash the night before, revenue to mogul]
+    naive: [[11, 1650.25, 1938.5, 4.3246663871654265, 40, 1639], [2024, 1879.75, 2049.2, 4.525625571282237, 40, 1754], [77123, 1634.4, 1918.4, 4.546694839130186, 40, 1659], [5150, 1680.2, 1974.3, 4.402869163514, 37, 1703]],
+    greedy: [[11, 5.3, 0, 2, 0, 0], [2024, 2.35, 0, 2, 0, 0], [77123, 3.25, 0, 2, 0, 0], [5150, 7.2, 0, 2, 0, 0]],
+    competent: [[11, 2, 2, 5, 10, 16, 26, 37, 2279.58, 9900.3], [2024, 2, 2, 6, 14, 23, 32, 41, 2317.43, 10103.05], [77123, 2, 2, 5, 13, 18, 28, 40, 2083.73, 9986.15], [5150, 2, 2, 5, 10, 19, 26, 35, 1923.03, 9874.9]]
+  };
+  ['naive', 'greedy'].forEach((name) => games[name].forEach((g) => {
+    const b = BASE[name].find((x) => x[0] === g.seed), row = [g.seed, r2(g.cash), g.lifetime, g.rep, g.bestCups, g.cups];
+    if (b) ok(deq(row, b), name + '/' + g.seed + ': a first run changed: ' + JSON.stringify(row) + ' was ' + JSON.stringify(b));
+  }));
+  const keep = [SQ.bonus, SQ.comboStep];
+  let same = 0, perfects = 0;
+  SQ.bonus = 0; SQ.comboStep = 0;                  // perfects are still judged and counted, they just pour no free cups
+  BASE.competent.filter((b) => SEEDS.includes(b[0])).forEach((b) => {
+    const g = playGame(b[0], competentBot(), b[7]), m = g.log.mogul, L = g.log.loc;
+    const row = [g.seed, g.log.canAfford, g.log.firstUpgrade, L.park, L.beach, L.downtown, L.carnival, m, m ? g.rows[m - 2].cash : null, m ? r2(g.rows.slice(0, m).reduce((a, x) => a + x.revenue, 0)) : null];
+    if (ok(deq(row, b), 'competent/' + g.seed + ': a first run changed: ' + JSON.stringify(row) + ' was ' + JSON.stringify(b))) same++;
+    perfects += SS.state.stats.perfect;
+  });
+  SQ.bonus = keep[0]; SQ.comboStep = keep[1];
+  console.log('\nFirst runs match the numbers from before franchising: ' + same + ' competent games to mogul (' + perfects + ' blind perfect squeezes, no free cups), ' +
+    (games.naive.length + games.greedy.length) + ' naive / greedy games over ' + DAYS + ' days');
+}
 const cg = games.competent;
 console.log('\ncompetent averages: first upgrade affordable day ' + avg(cg.map((g) => g.log.canAfford || 99)).toFixed(1) + ', park day ' + avg(cg.map((g) => g.log.loc.park || 99)).toFixed(1) +
   ', mogul day ' + avg(cg.map((g) => g.log.mogul || 99)).toFixed(1) + '; naive cups/day ' + avg(games.naive.map((g) => g.cups / DAYS)).toFixed(1) +
