@@ -2155,9 +2155,9 @@
      Drawn in screen pixels with a floor on its size, so it stays readable on a phone. */
   var SQD = DATA.squeeze || { perfect: [0.43, 0.57], good: [0.3, 0.7] };
   var MT = { on: false, t: 0, pos: 0.5, vel: 0, judged: false, grade: '', jt: 0, gone: -1, inGold: false, pulse: 0,
-    chk: 0, slot: 0, cy: 0, above: 0, p0: SQD.perfect[0], p1: SQD.perfect[1], g0: SQD.good[0], g1: SQD.good[1], x: 0, y: 0, w: 0, h: 0, vis: 0, trail: [0.5, 0.5, 0.5] };
+    chk: 0, slot: 0, cy: 0, snap: true, above: 0, lift: 0, p0: SQD.perfect[0], p1: SQD.perfect[1], g0: SQD.good[0], g1: SQD.good[1], x: 0, y: 0, w: 0, h: 0, vis: 0, trail: [0.5, 0.5, 0.5] };
   var GRADE = { perfect: '255,217,74', good: '95,220,147', miss: '255,138,122' };   // the flash over the pill
-  function meterReset() { MT.on = true; MT.t = 0; MT.judged = false; MT.grade = ''; MT.jt = 0; MT.gone = -1; MT.pulse = 0; MT.inGold = false; }
+  function meterReset() { MT.on = true; MT.t = 0; MT.judged = false; MT.grade = ''; MT.jt = 0; MT.gone = -1; MT.pulse = 0; MT.inGold = false; MT.snap = true; }
   SS.on('squeeze:start', meterReset);
   SS.on('squeeze', function (p) { if (MT.on && !MT.judged && p && GRADE[p.grade]) { MT.judged = true; MT.grade = p.grade; MT.jt = 0; } });
   /** how high over the pitcher the meter's plate may come down to, stand units (awning, umbrella, or the crew's caps) */
@@ -2167,8 +2167,9 @@
   /** the meter can drop to here when a banner or toast covers its usual spot: over the awning or the umbrella, never a face */
   function standLow(up) { return (up.awning | 0) >= 2 || (up.stand | 0) >= 2 ? -196 : up.awning ? -232 : -172; }
   var sceneEl = null, SLOTS = [0, 0, 0, 0], ZERO = { left: 0, top: 0 };
-  // banners and toasts let taps through (pointer-events: none), so elementFromPoint cannot see them: test their boxes
-  var COVER = '#hud > *, #banner-root > *, #toast-root > *, #coach-root > :not(.coach-ring)';
+  // banners and toasts let taps through (pointer-events: none), so elementFromPoint cannot see them: test their boxes.
+  // .daybar-float is the "Tap the stand to squeeze faster" pill over the day bar, up whenever a batch mixes.
+  var COVER = '#hud > *, #banner-root > *, #toast-root > *, #coach-root > :not(.coach-ring), #daybar .daybar-float';
   /** the top (scene px) of the highest HUD piece, banner, toast or coach tip over this box, or null when it is clear */
   function coverTop(x0, y0, x1, y1) {
     if (typeof document === 'undefined' || !document.querySelectorAll) return null;
@@ -2231,20 +2232,24 @@
     cy = Math.max(cy, Math.min(view.h * 0.2, view.laneY(W.STAND_LANE) - 200 * s) + h);
     // a banner, toast or coach tip over its spot (looked up four times a second): it drops onto the awning; if that is
     // covered too it hops above whatever covers it (a coach tip pointing at the stand), or with no room up there (a
-    // short landscape screen) onto the pavement in front of the stand; it slides back once the way is clear
-    var slots = SLOTS, base = view.laneY(W.STAND_LANE), lt = r + h * 0.9, x0 = cx - w / 2 - 6, x1 = cx + w / 2 + 6, top;
-    slots[0] = cy; slots[1] = Math.max(cy, base + standLow(up) * s); slots[2] = MT.above; slots[3] = base + 30 * s + r + 8;
-    if ((MT.chk -= env.dt || 0) <= 0 || MT.t === 0) {
-      MT.chk = 0.25;
+    // short landscape screen) onto the pavement in front of the stand, lifted clear of the coach tip or the day bar
+    // when they reach up over it; it slides back once the way is clear
+    var slots = SLOTS, base = view.laneY(W.STAND_LANE), lt = r + h * 0.9, x0 = cx - w / 2 - 6, x1 = cx + w / 2 + 6, top, y3 = base + 30 * s + r + 8;
+    slots[0] = cy; slots[1] = Math.max(cy, base + standLow(up) * s); slots[2] = MT.above; slots[3] = y3 + MT.lift;
+    if ((MT.chk -= env.dt || 0) <= 0 || MT.snap) {
+      MT.chk = MT.snap ? 0.06 : 0.25;                        // look again straight after the UI has put up the mixing hint
       top = coverTop(x0, cy - lt, x1, cy + r + 6);
       if (top === null) MT.slot = 0;
       else if (coverTop(x0, slots[1] - lt, x1, slots[1] + r + 6) === null) MT.slot = 1;
       else {
         slots[2] = MT.above = top - r - 10;
         MT.slot = slots[2] - lt > 4 && coverTop(x0, slots[2] - lt, x1, slots[2] + r + 6) === null ? 2 : 3;
+        if (MT.slot === 3) { top = coverTop(x0, y3 - lt, x1, y3 + r + 6); slots[3] = y3 + (MT.lift = top === null ? 0 : Math.min(0, top - r - 10 - y3)); }
       }
     }
-    MT.cy = red || MT.t === 0 ? slots[MT.slot] : MT.cy + (slots[MT.slot] - MT.cy) * (1 - Math.exp(-(env.dt || 0) * 12));
+    // a fresh meter appears in its spot (MT.t has already ticked here, so it cannot say "first frame")
+    MT.cy = red || MT.snap ? slots[MT.slot] : MT.cy + (slots[MT.slot] - MT.cy) * (1 - Math.exp(-(env.dt || 0) * 12));
+    MT.snap = false;
     cy = MT.cy;
     x0 = cx - w / 2; x1 = cx + w / 2;
     MT.x = cx; MT.y = cy; MT.w = w; MT.h = h;
@@ -2366,7 +2371,8 @@
           sy <= p.y + 14 && sy >= p.y - (150 + p.lift + (dex.lim && !dex.sold ? 48 : 0)) * s) return { type: 'dealer' };
       }
       if (!today) return null;
-      if (MT.on && !MT.judged && MT.vis > 0.3 && Math.abs(sx - MT.x) <= MT.w / 2 + 16 && Math.abs(sy - MT.y) <= MT.h + 24) return { type: 'stand' };   // the meter is part of the stand
+      // the meter is part of the stand: taps on it after the judged one still squeeze faster, as taps on the stand do
+      if (MT.on && MT.vis > 0.3 && Math.abs(sx - MT.x) <= MT.w / 2 + 16 && Math.abs(sy - MT.y) <= MT.h + 24) return { type: 'stand' };
       s = view.laneScale(W.STAND_LANE); var x = view.toX(W.STAND_X), y = view.laneY(W.STAND_LANE);
       if (Math.abs(sx - x) <= 104 * s && sy <= y + 6 && sy >= y - 220 * s) return { type: 'stand' };
       return null;
