@@ -1857,7 +1857,7 @@
     if (o.req === 'truck') return st.truck ? '' : 'Buy the food truck first.';
     if ((st.milestonesDone || []).indexOf(o.req) >= 0) return '';
     var m = D.byId(D.milestones, o.req);
-    if (m && chapterOf(m) === 2) return 'Unlocks with "' + m.title + '" (Chapter 2): ' + (ch2On() ? m.desc : 'reach Lemonade mogul to open Chapter 2.');
+    if (m && chapterOf(m) === 2) return 'Unlocks with "' + m.title + '" (Chapter 2)' + (ch2On() ? ': ' + m.desc : '.');
     return m ? 'Unlocks with the goal "' + m.title + '": ' + m.desc : 'Not unlocked yet.';
   }
   /** sim.js sells looks only while the stand is closed (equipping works any time) */
@@ -2151,9 +2151,9 @@
     var seed = num(call('perkLevel', 'seed')) * num((D.byId(D.perks || [], 'seed') || {}).per);
     var ask = U && U.confirm ? U.confirm({
       title: 'Franchise this stand?', icon: 'franchise', gold: true,
-      text: 'A franchisee takes over here, and Franchise #' + (num(f.number) + 1) + ' opens on day 1 in a fresh town with ' + moneyShort(D.startCash + seed) +
-        '. You keep every look, your Golden Zest and perks, Chapter 2 goals and career totals. Cash, stars, spots, upgrades, the truck and Chapter 1 goals start over.',
-      yes: 'Franchise for +' + int(f.zestNow) + ' Zest', no: 'Not yet'
+      text: 'A franchisee takes over here for +' + int(f.zestNow) + ' Golden Zest, and Franchise #' + (num(f.number) + 1) + ' opens on day 1 in a fresh town with ' + moneyShort(D.startCash + seed) +
+        '. You keep every look, your Zest and perks, Chapter 2 goals and career totals. Cash, stars, spots, upgrades, the truck and Chapter 1 goals start over.',
+      yes: 'Franchise it', no: 'Not yet'
     }) : Promise.resolve(true);
     ask.then(function (ok) {
       if (!ok) return;
