@@ -2345,7 +2345,8 @@
     var cv = h('canvas', { class: 'fc-cv', 'aria-hidden': 'true' });
     var zestN = h('b', { class: 'display num fc-zest-n' }, play ? '+0' : '+' + int(zest));
     var go = h('button', { class: 'btn btn--gold btn--lg fc-go', type: 'button', onclick: function () { SS.sfx('click'); close(); } }, 'Open Franchise #' + int(n), I('arrowRight'));
-    var spend = bal > 0 && (D.perks || []).length ? h('button', { class: 'btn btn--sm fc-spend', type: 'button', onclick: function () { SS.sfx('click'); close(); open('franchise'); } },
+    var canSpend = (call('perkInfo') || []).some(function (x) { return x && x.canBuy; });     // a perk it actually affords
+    var spend = bal > 0 && canSpend ? h('button', { class: 'btn btn--sm fc-spend', type: 'button', onclick: function () { SS.sfx('click'); close(); open('franchise'); } },
       I('zest'), 'Spend ' + int(bal) + ' Zest first') : null;
     var skip = h('button', { class: 'fc-skip', type: 'button', onclick: function (e) { e.stopPropagation(); finish(); } }, 'Tap to skip');
     var cash = st ? moneyShort(num(st.cash)) : moneyShort(D.startCash), stars = st ? stars1(st.reputation) : stars1(D.startReputation);
