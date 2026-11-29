@@ -1003,18 +1003,20 @@
   function holdShow(sec, wait) { heldShow = sec; heldAt = now() + wait * 1000; }
   /** fireworks over the street: a show of shells, gold-heavy when cols is given */
   function fireworks(sec, cols) {
-    var V = SS.view, i;
+    var V = SS.view;
     if (lowMo) { emit(R.goldRain, 90, V.w / 2, -12); emit(R.twinkle, 24, V.w / 2, V.h * 0.3); return; }
-    for (i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'show') acts.splice(i, 1);
+    stopShow();
     act({ type: 'show', z: 0, t: 0, max: sec, next: 0, cols: cols });
   }
+  function stopShow() { for (var i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'show') acts.splice(i, 1); }
   /** a golden sparkle shower over the whole screen, coins tumbling through it */
   function goldShower(n) {
     var V = SS.view;
     emit(R.goldRain, n, V.w / 2, -16);
     if (!lowMo) { emit(R.coinRain, Math.round(n / 5), V.w / 2, -24); emit(R.starRain, Math.round(n / 4), V.w / 2, -20); flash('#ffd94a', 0.22, 0.6); }   // inked stars and coins read on a bright sky
   }
-  on('franchise', function () { holdShow(6.5, 0); goldShower(70); FX.shake(4, 0.3); });
+  // stopShow: an earlier show (the mogul win) would otherwise keep raining shells onto the ceremony card
+  on('franchise', function () { stopShow(); holdShow(6.5, 0); goldShower(70); FX.shake(4, 0.3); });
   on('legend', function (p, V) {
     holdShow(8.5, 3); goldShower(120);
     if (!lowMo) { emit(R.cannon, 80, -6, V.h + 6, -1.05, clamp(V.h / 720, 0.75, 1.35) / U); emit(R.cannon, 80, V.w + 6, V.h + 6, -Math.PI + 1.05, clamp(V.h / 720, 0.75, 1.35) / U); FX.shake(6, 0.4); }
