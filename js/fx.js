@@ -503,6 +503,7 @@
    * Update
    * ------------------------------------------------------------------ */
   function update(dt, view, env) {
+    if (heldShow && now() >= heldAt && !document.querySelector('.fc:not(.is-out), #modal-root > :not(.is-closing)')) { fireworks(heldShow, GOLDS); heldShow = 0; }
     if (!live && !acts.length && shT <= 0 && !dexRoll) return;
     lowMo = !!(env && env.reduced);
     var i, p, a, k, e, u, d;
@@ -996,6 +997,10 @@
       emit(R.puff, 3, x, y - 6 * U, -HALF, 0.5);
     }
   });
+  /* #fx sits above the franchise ceremony (screens.js .fc, up at once) and the legend card (ui.js, up ~1.1 s after the
+     event): their fireworks wait (update() checks each frame) until no overlay is up, so the shells burst over the street */
+  var heldShow = 0, heldAt = 0;
+  function holdShow(sec, wait) { heldShow = sec; heldAt = now() + wait * 1000; }
   /** fireworks over the street: a show of shells, gold-heavy when cols is given */
   function fireworks(sec, cols) {
     var V = SS.view, i;
@@ -1009,9 +1014,9 @@
     emit(R.goldRain, n, V.w / 2, -16);
     if (!lowMo) { emit(R.coinRain, Math.round(n / 5), V.w / 2, -24); emit(R.starRain, Math.round(n / 4), V.w / 2, -20); flash('#ffd94a', 0.22, 0.6); }   // inked stars and coins read on a bright sky
   }
-  on('franchise', function () { fireworks(6.5, GOLDS); goldShower(70); FX.shake(4, 0.3); });
+  on('franchise', function () { holdShow(6.5, 0); goldShower(70); FX.shake(4, 0.3); });
   on('legend', function (p, V) {
-    fireworks(8.5, GOLDS); goldShower(120);
+    holdShow(8.5, 3); goldShower(120);
     if (!lowMo) { emit(R.cannon, 80, -6, V.h + 6, -1.05, clamp(V.h / 720, 0.75, 1.35) / U); emit(R.cannon, 80, V.w + 6, V.h + 6, -Math.PI + 1.05, clamp(V.h / 720, 0.75, 1.35) / U); FX.shake(6, 0.4); }
   });
   on('chapter', function () { goldShower(110); });

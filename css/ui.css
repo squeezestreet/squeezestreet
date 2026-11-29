@@ -217,6 +217,7 @@
 .daybar-pit > .ico { width: 26px; height: 26px; vertical-align: 0; }
 .daybar-pit-col { display: flex; flex-direction: column; gap: 3px; min-width: 46px; font-size: var(--fs-xs); line-height: 1.1; }
 .daybar-pit-meter { --meter-fill: var(--lemon); height: 10px; }
+.daybar-pit.is-over .daybar-pit-meter { --meter-fill: var(--gold-metal); }
 .daybar-pit.is-brew .daybar-pit-meter > i, .daybar-float-meter > i { transition: width .12s linear; background: repeating-linear-gradient(-45deg, var(--lemon) 0 7px, var(--lemon-deep) 7px 14px); background-size: 200% 100%; animation: daybar-stripes 1.2s linear infinite; }
 @keyframes daybar-stripes { to { background-position: -39.6px 0; } }
 
@@ -726,7 +727,7 @@
 /* the actions stick to the foot of the scrolling card, over a fade, so the big button is always in view */
 .win-acts { position: sticky; bottom: calc(-1 * var(--s4)); z-index: 2; width: 100%; margin-bottom: calc(-1 * var(--s4)); padding: var(--s3) 0 calc(var(--s4) - 7px); background: linear-gradient(rgba(255, 255, 255, 0), var(--paper) var(--s3)); }
 /* short, wide screens (landscape phones): the two buttons side by side, so the card keeps room for its title */
-@media (max-height: 520px) and (min-width: 560px) { .win-acts { display: flex; gap: var(--s2); } .win-acts > .btn { flex: 1 1 0; min-width: 0; } }
+@media (max-height: 520px) and (min-width: 560px) { .win-acts { display: flex; gap: var(--s2); } .win-acts > .btn { flex: 1 1 0; min-width: 0; } .win-body:has(.win-ch2) .win-hero { display: none; } }   /* the Chapter 2 strip is the hero there */
 .win-body .win-go { margin-bottom: 4px; padding-left: 12px; padding-right: 12px; white-space: normal; }
 /* phones: the franchise button stays in view (two fewer tiles, one line on the button) */
 @media (max-width: 420px) {

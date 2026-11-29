@@ -1144,7 +1144,7 @@
 .fr-hand-ico .ico { width: 34px; height: 34px; vertical-align: 0; }
 .fr-hand-title { margin: 0; font-size: var(--fs-xl); }
 .fr-hand-text { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--ink-soft); }
-.fr-go { white-space: normal; }
+.fr-go { white-space: normal; text-wrap: balance; }
 .fr-go .ico { width: 1.5em; height: 1.5em; }
 .fr-prog { display: flex; flex-direction: column; gap: 5px; }
 .fr-prog-top { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--fs-xs); font-weight: 800; color: var(--ink-soft); }

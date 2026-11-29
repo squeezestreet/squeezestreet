@@ -419,6 +419,7 @@
     if (dv.pit !== n) {
       dv.pit = n; bar.pitNum.textContent = brewing ? 'Mixing' : cups + '/' + max;
       bar.pit.classList.toggle('is-brew', brewing);
+      bar.pit.classList.toggle('is-over', !brewing && cups > max);     // a perfect squeeze topped it up past its size
     }
     n = Math.round(clamp(brewing ? P.brew : (max ? P.cups / max : 0), 0, 1) * 100) / 100;
     if (dv.pv !== n) { dv.pv = n; bar.pitMeter.style.setProperty('--v', n); if (brewing) bar.floatMeter.style.setProperty('--v', n); }
@@ -721,7 +722,7 @@
     var z = Math.max(0, Math.floor(Number(f && f.zestNow) || 0)), again = lvl > 0;
     // the buttons stay pinned to the bottom of the card while the stats scroll (on short screens the card is taller than the view)
     var acts = h('div', { class: 'win-acts' }, can ? [
-      btn('btn btn--gold btn--lg btn--block win-go', [ico('franchise'), 'Franchise now (+' + z + ' Zest)'], function () { celeDrop(); if (close) close(); SS.Screens.franchise(); }, { 'data-autofocus': '' }),
+      btn('btn btn--gold btn--lg btn--block win-go', [ico('franchise'), 'Franchise now (+' + z + '\u00a0Zest)'], function () { celeDrop(); if (close) close(); SS.Screens.franchise(); }, { 'data-autofocus': '' }),
       btn('btn btn--block win-keep', 'Keep playing', function () { if (close) close(); })
     ] : [btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' })]);
     var hero = again
@@ -763,8 +764,7 @@
       h('div', { class: 'win-acts' }, btn('btn btn--gold btn--lg btn--block', [ico('crown'), 'See Chapter 2'], function () { if (close) close(); openGoals(2); }, { 'data-autofocus': '' }),
         btn('btn btn--block', 'Later', function () { if (close) close(); })));
     close = openLayer({ id: 'chapter', title: 'New chapter!', icon: 'chapter2', body: body, onClose: celeClosed });
-    SS.sfx('fanfare');
-    burst(90);
+    burst(90);                                              // audio.js already rang the 'chapter' harp on the event
   }
 
   /** Lemonade legend: the crowning goal. Squeezy is cast in gold. */
@@ -927,7 +927,8 @@
   function onPerk(p) {
     var def = p && D.perks && D.byId(D.perks, p.id);
     var info = (sim('perkInfo') || []).filter(function (x) { return x && x.id === p.id; })[0];
-    if (def) toast(def.name + ' level ' + (Math.floor(Number(p.level)) || 1) + (info && info.now ? ': ' + info.now : '') + ', in every franchise.', 'good', def.icon);
+    // in Franchise HQ the card stamps "Level N!" and shows the new effect; toasts would stack over its header
+    if (def && !layers.some(function (L) { return L.id === 'franchise'; })) toast(def.name + ' level ' + (Math.floor(Number(p.level)) || 1) + (info && info.now ? ': ' + info.now : '') + ', in every franchise.', 'good', def.icon);
   }
 
   /* "Mom Got Groceries!": a beep-beep heads-up, then the big banner listing what she brought (fx.js flies it to the stock) */

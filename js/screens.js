@@ -2180,8 +2180,7 @@
     function buy() {
       var r = call('buyPerk', def.id);
       if (r && r.ok) {
-        why.hidden = true;
-        SS.sfx('powerup');
+        why.hidden = true;                                  // audio.js plays its 'perk' sparkle on 'perk:buy'
         onBuy(card, art);
       } else refuse(card, why, (r && r.reason) || (info && info.reason) || 'Perks are still being set up.');
     }
@@ -2284,7 +2283,7 @@
       if (ready) {
         txt(handT, 'Ready to franchise');
         txt(handP, 'This stand made Lemonade mogul. Hand it to a franchisee and open Franchise #' + int(n + 1) + ' in a fresh town.');
-        txt(goT, 'Franchise for +' + int(f.zestNow) + ' Zest');
+        txt(goT, 'Franchise for +' + int(f.zestNow) + '\u00a0Zest');   // a narrow button wraps before the amount, never before "Zest"
         var z = num(f.zestNow), lo = Math.pow(z / K, 2) * P, hi = num(f.nextAt) || Math.pow((z + 1) / K, 2) * P;
         txt(progL, 'Keep selling: ' + moneyShort(hi) + ' this run pays +' + int(z + 1));
         txt(progV, moneyShort(L));
