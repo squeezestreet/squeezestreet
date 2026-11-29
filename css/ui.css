@@ -733,7 +733,7 @@
 
 /* Chapter 2 and the legend */
 .ch2-k { margin-bottom: -6px; color: var(--gold-deep); }
-.ch2-title { font-size: var(--fs-3xl); color: var(--gold); background: var(--gold-metal); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--ink)); }
+.ch2-title { font-size: var(--fs-3xl); color: var(--gold); background: var(--gold-metal); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--ink)); animation: gold-flow 3.6s ease-in-out infinite alternate; }
 .legend-hero { width: 170px; height: 170px; }
 .legend-cv { position: relative; z-index: 1; width: 130px; height: 130px; margin-top: -18px; animation: ss-float 3.4s ease-in-out infinite; }
 .legend-plinth { position: absolute; z-index: 0; left: 50%; bottom: 6px; width: 96px; height: 26px; margin-left: -48px; background: linear-gradient(180deg, #fff3b0, var(--gold) 45%, var(--gold-deep)); border: var(--line) solid var(--ink); border-radius: 8px 8px 12px 12px; box-shadow: 0 4px 0 var(--ink); }
@@ -747,6 +747,6 @@
 .title-fr { display: inline-flex; align-items: center; gap: 4px; margin: 1px 0 -1px; padding: 1px 9px 1px 5px; font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 900; letter-spacing: .02em; background: var(--gold-metal); border: 2px solid var(--ink); border-radius: 999px; }
 .title-fr .ico { width: 1.3em; height: 1.3em; vertical-align: 0; }
 #title.lg-done .title-badge { animation: none; }
-#game.reduced .title-badge, #game.reduced .win-ch2, #game.reduced .legend-twinkle { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .title-badge, .win-ch2, .legend-twinkle { animation: none !important; } }
+#game.reduced .title-badge, #game.reduced .win-ch2, #game.reduced .legend-twinkle, #game.reduced .ch2-title { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .title-badge, .win-ch2, .legend-twinkle, .ch2-title { animation: none !important; } }
 @media (max-height: 520px) { .title-badge { margin-top: -4px; padding: 2px 12px 2px 6px; font-size: var(--fs-xs); } }

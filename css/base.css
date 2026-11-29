@@ -179,6 +179,8 @@ button { cursor: pointer; }
 .btn--gold::after { content: ''; position: absolute; z-index: -1; top: -30%; bottom: -30%; left: -60px; width: 34px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .9), rgba(255, 255, 255, 0)); transform: translateX(0) skewX(-20deg); animation: gold-sheen 3.6s ease-in-out .8s infinite; pointer-events: none; }
 .btn--gold[aria-disabled="true"]::after, .btn--gold[disabled]::after { display: none; }
 @keyframes gold-sheen { 0%, 62% { transform: translateX(0) skewX(-20deg); } 100% { transform: translateX(900px) skewX(-20deg); } }
+/* gold lettering: the metal's light bands drift across the letters (background-size wider than the text) */
+@keyframes gold-flow { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }
 .btn--ghost { --btn-bg: transparent; box-shadow: none; border-color: transparent; }
 .btn--ghost:hover { --btn-bg: var(--paper-2); box-shadow: none; transform: none; }
 .btn--sm { min-height: 36px; padding: 5px 12px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
