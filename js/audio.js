@@ -10,6 +10,8 @@
  *                              welcome streak crack shield farewell loyal powerup
  *                              dexroll brake latch plink neon tada rolloff (Dex setting up: 'dealer:setup')
  *                              groceries mom horn truckbuy travel paint equip rent (truck, customising, Mom's groceries)
+ *                              perfect nice nope (the squeeze meter; perfect climbs with opts.combo)
+ *                              franchise perk legend chapter (franchising, Golden Zest perks, Chapter 2)
  * }
  * Listens to the bus by itself (sales, bells, weather, phases, settings, pause) and runs the
  * generative music and the location / weather ambience on a lookahead scheduler.
@@ -411,6 +413,59 @@
     bell(m, d, t, 1568 * v, 0.25, 0.08, TING);
     bell(m, d, t + 0.09, 1175 * v, 0.3, 0.06, TING);
   };
+  /* The perfect squeeze: a juicy pop, a squirt and a chime that runs up the F pentatonic, a step higher for every
+     perfect in a row. A good one is a soft pop; a miss a little dud. */
+  SFX.perfect = function (m, d, t, v, o) {
+    var c = clamp(Math.floor(o.combo) || 0, 0, 9), base = KEY + 31 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21][c], i;
+    hiss(m, d, 'bandpass', 900 * v, t, 0.13, 0.75, { to: 3600 * v, q: 3, a: 0.004 });
+    tone(m, d, 'sine', 260 * v, t, 0.12, 0.42, { to: 1150 * v, glide: 0.055 });
+    tone(m, d, 'triangle', 520 * v, t + 0.01, 0.07, 0.12, { to: 1600 * v });
+    for (i = 0; i < 4; i++) bell(m, d, t + 0.07 + i * 0.055, mtof(base + [0, 4, 7, 12][i]) * v, i === 3 ? 0.75 : 0.32, i === 3 ? 0.15 : 0.1);
+    sparkle(m, d, t + 0.2, 3 + Math.min(c, 5), 0.35, 0.04);
+  };
+  SFX.nice = function (m, d, t, v) {
+    tone(m, d, 'sine', 330 * v, t, 0.1, 0.3, { to: 760 * v, glide: 0.05 });
+    bell(m, d, t + 0.05, 1319 * v, 0.3, 0.08, TING);
+  };
+  SFX.nope = function (m, d, t, v) {
+    tone(m, d, 'sine', 240 * v, t, 0.12, 0.22, { to: 150 * v, glide: 0.1 });
+    hiss(m, d, 'lowpass', 700, t, 0.08, 0.12);
+  };
+  SFX.franchise = function (m, d, t) {                  // a short brassy fanfare: ta-ta-ta-DAA, with a drum under the chord
+    [523, 698, 880].forEach(function (f, i) { brass(m, d, f, t + i * 0.1, 0.14, 0.22); });
+    [698, 880, 1047, 1397].forEach(function (f) { brass(m, d, f, t + 0.32, 1.05, 0.13); });
+    tone(m, d, 'triangle', 87, t + 0.32, 1, 0.24, { a: 0.01, hold: 0.4 });
+    tone(m, d, 'sine', 160, t + 0.32, 0.25, 0.3, { to: 50, glide: 0.12 });
+    hiss(m, d, 'highpass', 5500, t + 0.3, 0.9, 0.09, { a: 0.02 });
+    sparkle(m, d, t + 0.4, 8, 0.8);
+  };
+  SFX.perk = function (m, d, t, v) {                    // a cash-register sparkle: the drawer, the bell, a fizz of glints
+    hiss(m, d, 'highpass', 3800, t, 0.05, 0.14);
+    tone(m, d, 'triangle', 210 * v, t, 0.05, 0.25);
+    hiss(m, d, 'bandpass', 2600, t + 0.06, 0.05, 0.28, { q: 3 });
+    bell(m, d, t + 0.11, 2093 * v, 0.6, 0.18);
+    bell(m, d, t + 0.17, 2637 * v, 0.7, 0.15);
+    tone(m, d, 'sine', 1047 * v, t + 0.12, 0.3, 0.08, { to: 2093 * v, glide: 0.25 });
+    sparkle(m, d, t + 0.2, 7, 0.5, 0.045);
+  };
+  SFX.chapter = function (m, d, t) {                    // a curtain of harp running up two octaves, then a bell chord with shimmer
+    [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24].forEach(function (s, i) { pluck(m, d, mtof(KEY + 12 + s), t + i * 0.045, 0.5, 0.13); });
+    [[KEY + 36, 0.2], [KEY + 40, 0.16], [KEY + 43, 0.14], [KEY + 48, 0.12]].forEach(function (b) { bell(m, d, t + 0.52, mtof(b[0]), 1.6, b[1]); });
+    tone(m, d, 'sine', mtof(KEY), t + 0.52, 1.6, 0.14, { a: 0.08 });
+    hiss(m, d, 'highpass', 6500, t + 0.45, 1.3, 0.08, { a: 0.1 });
+    sparkle(m, d, t + 0.55, 12, 1.2);
+  };
+  SFX.legend = function (m, d, t) {                     // the crowning fanfare: a bigger call, IV - V - I in the brass, bells ringing out
+    [523, 698, 880, 1047, 1397].forEach(function (f, i) { brass(m, d, f, t + i * 0.1, 0.16, 0.2); });
+    [[0.62, 0.34, [466, 587, 698, 932], 117], [0.98, 0.34, [523, 659, 784, 1047], 131], [1.34, 2, [698, 880, 1047, 1397, 1760], 87]].forEach(function (c) {
+      c[2].forEach(function (f) { brass(m, d, f, t + c[0], c[1], 0.11); });
+      tone(m, d, 'triangle', c[3], t + c[0], c[1], 0.22, { a: 0.01, hold: c[1] * 0.4 });
+      tone(m, d, 'sine', 160, t + c[0], 0.22, 0.3, { to: 50, glide: 0.1 });
+    });
+    [1397, 1760, 2093, 2794].forEach(function (f, i) { bell(m, d, t + 1.4 + i * 0.12, f, 1.4, 0.1, METAL); });
+    hiss(m, d, 'highpass', 6000, t + 1.34, 1.6, 0.11, { a: 0.02 });
+    sparkle(m, d, t + 1.4, 18, 1.8);
+  };
   var LEVEL = { latch: 2.2, tada: 0.8, neon: 0.85, welcome: 0.7, farewell: 0.6, pour: 0.7, error: 0.6, bell: 0.7, ding: 0.85, trombone: 0.62, fanfare: 0.7, win: 0.7, chaching: 0.9, chime: 0.75, thunder: 0.75, grumble: 0.8, low: 0.75, hm: 0.6 };                                                                  // per-effect trim, tuned from the offline loudness table
   var VAR = { plink: 0, tada: 0, neon: 0.02, streak: 0, welcome: 0.02, trombone: 0, fanfare: 0, win: 0, chaching: 0, jingle: 0, chime: 0, bell: 0, thunder: 0, coin: 0.02, tally: 0.02, pop: 0.14, hm: 0.16, grumble: 0.14 };   // random pitch spread (default 0.05)
   var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
@@ -421,6 +476,11 @@
   GAP.paint = 0.25; GAP.equip = 0.08; GAP.rent = 0.2; GAP.mom = 1; GAP.horn = 0.6; GAP.travel = 1;
   ECHO.groceries = 1; ECHO.horn = 1; ECHO.truckbuy = 1; ECHO.mom = 1;
   DUCK.groceries = 1.4; DUCK.truckbuy = 2.4;
+  LEVEL.perfect = 1; LEVEL.nice = 0.9; LEVEL.nope = 0.6; LEVEL.franchise = 0.62; LEVEL.perk = 1.15; LEVEL.legend = 0.68; LEVEL.chapter = 0.75;   // from the offline loudness table: perfect just over a coin, the fanfares level with 'win'
+  VAR.perfect = 0; VAR.franchise = 0; VAR.legend = 0; VAR.chapter = 0; VAR.perk = 0.02;
+  GAP.perfect = 0.1; GAP.nice = 0.1; GAP.nope = 0.1; GAP.perk = 0.12; GAP.franchise = 1; GAP.legend = 2; GAP.chapter = 1;
+  ECHO.perfect = 1; ECHO.franchise = 1; ECHO.perk = 1; ECHO.legend = 1; ECHO.chapter = 1;
+  DUCK.franchise = 1.6; DUCK.legend = 3.6; DUCK.chapter = 2; DUCK.perk = 0.4;
 
   /** Build one effect at time t. Shared by play() and the offline tests. */
   function fire(m, name, t, o) {
@@ -797,11 +857,22 @@
     else if (p.mood < -0.2) play('low');
   });
   say('soldout', 'trombone');
-  on('milestone', function (p) {                        // the last milestone gets the big 'win' fanfare instead
+  on('milestone', function (p) {                        // the last milestone gets the big 'win' fanfare instead, the legend its own
     var d = SS.DATA && SS.DATA.byId && SS.DATA.byId(SS.DATA.milestones, p.id);
-    if (!(d && d.final)) play('fanfare');
+    if (!(d && (d.final || d.legend))) play('fanfare');
   });
-  say('win', 'win');
+  var lastWin = -9;
+  on('win', function () { lastWin = ctx ? ctx.currentTime : 0; play('win'); });
+  // the perfect squeeze, franchising, Golden Zest perks, Chapter 2
+  on('squeeze', function (p) {
+    if (p.grade === 'perfect') play('perfect', { combo: p.combo });
+    else if (p.grade === 'good') play('nice');
+    else if (p.grade === 'miss') play('nope');
+  });
+  say('franchise', 'franchise');
+  on('perk:buy', function (p) { play('perk', { pitch: 1 + Math.min(5, p.level | 0) * 0.025 }); });
+  say('legend', 'legend', { delay: 0.15 });
+  on('chapter', function () { play('chapter', { delay: ctx && ctx.currentTime - lastWin < 1 ? 2.6 : 0.1 }); });   // after the win fanfare when they land together
   say('upgrade:buy', 'chaching');
   say('flavor:buy', 'chaching');
   say('location:unlock', 'chaching');

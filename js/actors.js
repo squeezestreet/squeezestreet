@@ -2,6 +2,8 @@
  * over regulars, and Dex the Dealer with his rolling trunk: on the mornings he visits he tows it in and
  * sets up (emitting 'dealer:setup' steps), and at closing he packs up and rolls off.
  * SS.Actors.dealerPos() tells FX where Dex is; dealerReady() says he is open for business.
+ * While a batch mixes, the perfect-squeeze meter floats over the stand (meterPos() tells FX where); the franchise plaque
+ * and the Chapter 2 gold looks are drawn with the stand.
  * shortcut: one compact rig for all nine customer kinds (props tell them apart), upgrade to
  * per-kind rigs and richer stand tiers if the art needs to carry more. */
 (function () {
@@ -623,13 +625,13 @@
 
   /* Props on the ground beside the counter, packed outward from each end. The right side stops short of Dex (dl) and of
      the screen edge (vr), so whatever does not fit there goes left (behind the line); the cooler tucks in at the front. */
-  var PROP_W = { costume: 58, cutout: 48, cooler: 46, sandwich: 60, speaker: 34, plant: 34, menu: 42 };
-  var RIGHT = ['costume', 'cutout', 'cooler', 'sandwich'], LEFT = ['speaker', 'sandwich', 'costume', 'cutout', 'plant', 'menu'];
+  var PROP_W = { statue: 64, costume: 58, cutout: 48, cooler: 46, sandwich: 60, speaker: 34, plant: 34, menu: 42, fountain: 78 };
+  var RIGHT = ['statue', 'costume', 'cutout', 'cooler', 'sandwich'], LEFT = ['speaker', 'sandwich', 'costume', 'cutout', 'plant', 'menu', 'fountain', 'statue'];
   var props = { tuck: false };
   function placeProps(up, look, dl, vr) {
     var r = 104, l = -116, lim = Math.min(dl + 6, vr), i, id, w, on = props;
     on.costume = has(look, 'costume'); on.cutout = has(look, 'cutout'); on.cooler = !!up.cooler; on.sandwich = (up.sign | 0) >= 2;
-    on.speaker = !!up.speaker; on.plant = has(look, 'plant'); on.menu = has(look, 'menu');
+    on.speaker = !!up.speaker; on.plant = has(look, 'plant'); on.menu = has(look, 'menu'); on.fountain = has(look, 'fountain'); on.statue = has(look, 'statue');
     for (id in PROP_W) props[id + 'X'] = null;
     for (i = 0; i < RIGHT.length; i++) {
       id = RIGHT[i]; w = PROP_W[id];
@@ -664,11 +666,206 @@
     ctx.stroke();
   }
 
+  /* ---- gold: the Chapter 2 reward looks and the franchise plaque ---------------------------------------------------
+     Polished gold, top to bottom: a bright sky reflection, a dark horizon band, a warm bounce from below. Gradients
+     are made once per context and span (the same few every frame) and live in local units, so they follow any scale. */
+  var AU = [0, '#fff4c4', 0.2, '#ffd94a', 0.46, '#e2a118', 0.52, '#b87406', 0.6, '#f2bd34', 0.82, '#ffe27a', 1, '#c98a12'];
+  var AU_DEEP = [0, '#f8d45c', 0.4, '#d39418', 0.52, '#94570a', 0.64, '#e3a82c', 1, '#9f6208'];
+  var VELVET = ['#8a4fc4', '#5b2a86', '#3a1659'];
+  var auMaps = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function goldFill(ctx, y0, y1, deep) {
+    var m = auMaps && auMaps.get(ctx), k = y0 + '|' + y1 + (deep ? 'd' : ''), g, s, i;
+    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
+    if (m && (g = m.get(k))) return g;
+    s = deep ? AU_DEEP : AU; g = ctx.createLinearGradient(0, y0, 0, y1);
+    for (i = 0; i < s.length; i += 2) g.addColorStop(s[i], s[i + 1]);
+    if (m) { if (m.size > 80) m.clear(); m.set(k, g); }
+    return g;
+  }
+  function velvetFill(ctx, y0, y1) {
+    var m = auMaps && auMaps.get(ctx), k = 'v' + y0 + '|' + y1, g;
+    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
+    if (m && (g = m.get(k))) return g;
+    g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, VELVET[0]); g.addColorStop(0.45, VELVET[1]); g.addColorStop(1, VELVET[2]);
+    if (m) m.set(k, g);
+    return g;
+  }
+  /** a bright streak sweeping across whatever is clipped, once every `per` seconds (it rests off the shape in between) */
+  function sweep(ctx, env, per, x0, x1, y0, y1, ph) {
+    if (env.reduced) return;
+    var h = y1 - y0, u = ((env.t + (ph || 0)) % per) / per * 1.7 - 0.35, x = x0 - h + u * (x1 - x0 + h), w = Math.max(7, h * 0.3);
+    if (u < 0 || u > 1) return;
+    ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.7, y0); ctx.lineTo(x + h * 0.7, y0); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,.34)'; ctx.fill();
+    x += w * 1.35; w *= 0.28;
+    ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.7, y0); ctx.lineTo(x + h * 0.7, y0); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill();
+  }
+  /** four-point glints that swell and vanish in turn at fixed spots (pts = [x, y, ...]) */
+  function glints(ctx, env, pts, r, ph) {
+    for (var i = 0; i < pts.length; i += 2) {
+      var k = env.reduced ? (i ? 0 : 0.8) : Math.pow(Math.max(0, Math.sin(env.t * 1.9 + i * 1.37 + (ph || 0))), 6);
+      if (k < 0.05) continue;
+      twinkle(ctx, pts[i], pts[i + 1], r * k, '#ffffff');
+      glowAt(ctx, pts[i], pts[i + 1], r * 2.2 * k, '255,236,170', 0.6 * k);
+    }
+  }
+  /** gold leaf over a rounded box: gilded squares a hair lighter or darker, a bevel, the sweeping glint, twinkles */
+  function goldLeaf(ctx, env, x, y, w, h, r) {
+    var i, j, n = 0, s = 18;
+    rr(ctx, x, y, w, h, r); ctx.fillStyle = goldFill(ctx, y, y + h); ctx.fill();
+    ctx.save(); rr(ctx, x, y, w, h, r); ctx.clip();
+    for (j = 0; y + j * s < y + h; j++) for (i = -1; x + i * s < x + w; i++, n++) {
+      var hv = SS.hash(n * 7 + 3), lx = x + i * s + (j & 1) * s / 2;
+      ctx.fillStyle = hv < 0.33 ? 'rgba(255,255,255,.16)' : hv < 0.6 ? 'rgba(150,84,0,.12)' : 'rgba(255,240,180,.08)';
+      ctx.fillRect(lx + 0.6, y + j * s + 0.6, s - 1.2, s - 1.2);
+    }
+    ctx.strokeStyle = 'rgba(255,250,220,.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 5, y + h - 6); ctx.lineTo(x + 5, y + 5); ctx.lineTo(x + w - 6, y + 5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(122,74,6,.45)'; ctx.beginPath(); ctx.moveTo(x + w - 5, y + 6); ctx.lineTo(x + w - 5, y + h - 5); ctx.lineTo(x + 6, y + h - 5); ctx.stroke();
+    sweep(ctx, env, 3.2, x, x + w, y, y + h);
+    ctx.restore();
+    rr(ctx, x, y, w, h, r); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+  }
+
+  /* Royal velvet: purple velvet panels between gold ones, a gold fringe, and a tassel at every point. */
+  function tassel(ctx, env, x, y, i) {
+    var a = env.reduced ? 0 : Math.sin(env.t * 2.3 + i * 1.1) * (0.1 + 0.25 * Math.abs(env.wind || 0));
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-2.2, 6); ctx.lineTo(2.2, 6); ctx.lineTo(4.2, 14.5); ctx.quadraticCurveTo(0, 16, -4.2, 14.5); ctx.closePath();
+    ctx.fillStyle = goldFill(ctx, 6, 16, true); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(122,74,6,.7)'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(-1.3, 8.5); ctx.lineTo(-2, 14); ctx.moveTo(1.3, 8.5); ctx.lineTo(2, 14); ctx.stroke();
+    pip(ctx, 0, 5.2, 2.6, '#ffd94a', 1.4);
+    ctx.restore();
+  }
+  function royalPanel(ctx, gold, y0, y1) { ctx.fillStyle = gold ? goldFill(ctx, y0, y1) : velvetFill(ctx, y0, y1); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
+  function velvetNap(ctx, x0, x1, y0, y1) {                  // the soft sheen down the middle of a velvet panel
+    ctx.fillStyle = 'rgba(214,170,255,.22)'; ctx.fillRect(x0 + (x1 - x0) * 0.3, y0 + 3, (x1 - x0) * 0.22, y1 - y0 - 6);
+  }
+
+  /* The franchise plaque: a gold medallion on a pleated rosette, pinned to the counter's front corner, ribbon tails
+     hanging below. "#N" is the franchise being played; from the third franchise on it wears a crown and a bead ring. */
+  var plq = { n: -1, txt: '' };
+  function plaque(ctx, env, n, lvl) {
+    var x = -W.STAND_W / 2 - 3, y = -57, red = env.reduced, sw = red ? 0 : Math.sin(env.t * 1.6) * 1.6 + (env.wind || 0) * 3, i, k, big = lvl >= 3;
+    if (plq.n !== n) { plq.n = n; plq.txt = '#' + n; }
+    var tails = big ? [-1, 0, 1] : [-1, 1];
+    for (i = 0; i < tails.length; i++) {
+      k = tails[i]; var tx = x + k * 6, bx = x + k * 10 + sw * (1 + Math.abs(k) * 0.4), by = y + (k ? 31 : 37);
+      ctx.beginPath(); ctx.moveTo(tx - 4.5, y + 4); ctx.lineTo(tx + 4.5, y + 4); ctx.lineTo(bx + 5, by); ctx.lineTo(bx, by - 5); ctx.lineTo(bx - 5, by); ctx.closePath();
+      ctx.lineJoin = 'round'; inked(ctx, k === 0 ? '#d83a30' : k < 0 ? '#7a5cff' : '#5a3fd9', 2.2);
+      ctx.strokeStyle = 'rgba(255,217,74,.9)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(tx, y + 6); ctx.lineTo(bx, by - 7); ctx.stroke();
+    }
+    var R = big ? 19 : 17;
+    ctx.beginPath();
+    for (i = 0; i < 32; i++) { var a = i * TAU / 32, q = i & 1 ? R - 3 : R; ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    ctx.closePath(); inked(ctx, '#7a5cff', 2.4);
+    ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (i = 0; i < 16; i++) { a = i * TAU / 16; ctx.moveTo(x + Math.cos(a) * (R - 9), y + Math.sin(a) * (R - 9)); ctx.lineTo(x + Math.cos(a) * (R - 3.5), y + Math.sin(a) * (R - 3.5)); }
+    ctx.stroke();
+    if (big) for (i = 0; i < 14; i++) { a = i * TAU / 14 + 0.1; pip(ctx, x + Math.cos(a) * (R - 6.5), y + Math.sin(a) * (R - 6.5), 1.6, '#ffe27a', 0.9); }
+    var r = 12.5;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = goldFill(ctx, y - r, y + r); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r - 3, 0, TAU); ctx.strokeStyle = 'rgba(122,74,6,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r - 1, 0, TAU); ctx.clip(); sweep(ctx, env, 2.6, x - r, x + r, y - r, y + r, 1.3); ctx.restore();
+    fitText(ctx, plq.txt, '', BAGEL, 13, r * 1.6);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,248,214,.9)'; ctx.fillText(plq.txt, x + 0.7, y + 1.9);   // stamped into the metal: a lit lower edge
+    ctx.fillStyle = '#5a3302'; ctx.fillText(plq.txt, x, y + 0.9);
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(x, y, r - 2.2, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
+    if (big) {                                               // a little crown on top
+      var cy = y - R - 2;
+      ctx.beginPath(); ctx.moveTo(x - 8, cy + 4); ctx.lineTo(x - 9, cy - 5); ctx.lineTo(x - 4, cy - 1); ctx.lineTo(x, cy - 8); ctx.lineTo(x + 4, cy - 1); ctx.lineTo(x + 9, cy - 5); ctx.lineTo(x + 8, cy + 4); ctx.closePath();
+      ctx.fillStyle = goldFill(ctx, cy - 8, cy + 4, true); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.stroke();
+      pip(ctx, x, cy - 8.5, 1.6, '#ffe27a', 1); pip(ctx, x, cy + 0.5, 1.5, '#ff5d8f', 0);
+    }
+    glints(ctx, env, [x - 6, y - 7, x + 7, y + 5], 4.5, 0.4);
+  }
+
+  /* Decor: the lemonade fountain (three marble tiers in gold bands, lemonade cascading) and the Golden Squeezy statue. */
+  var MARBLE = '#f1ebdf', MARBLE_D = '#d3c8b3';
+  function bowl(ctx, c, y, rw, d, gold) {                      // a bowl whose rim sits at y, rw half wide, d deep
+    ctx.beginPath(); ctx.moveTo(c - rw, y); ctx.quadraticCurveTo(c - rw * 0.9, y + d, c, y + d); ctx.quadraticCurveTo(c + rw * 0.9, y + d, c + rw, y); ctx.closePath();
+    inked(ctx, MARBLE, 2.6);
+    ctx.fillStyle = 'rgba(160,140,110,.28)'; ctx.beginPath(); ctx.moveTo(c + rw * 0.35, y + d * 0.92); ctx.quadraticCurveTo(c + rw * 0.85, y + d * 0.8, c + rw - 1.5, y + 1.5); ctx.lineTo(c + rw * 0.55, y + 1.5); ctx.closePath(); ctx.fill();
+    rr(ctx, c - rw - 2, y - 3, rw * 2 + 4, 5, 2.5); ctx.fillStyle = gold ? goldFill(ctx, y - 3, y + 2, true) : MARBLE_D; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+  }
+  function pool(ctx, c, y, rw, col, env, ph) {                 // the lemonade in a bowl, rippling
+    ctx.beginPath(); ctx.ellipse(c, y, rw, rw * 0.2, 0, Math.PI, TAU); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = 'rgba(27,31,59,.6)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(c - rw * 0.35, y - rw * 0.09, rw * 0.22, rw * 0.045, 0, 0, TAU); ctx.fill();
+    if (env.reduced) return;
+    var u = ((env.t * 0.9 + (ph || 0)) % 1);
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.7 * (1 - u)) + ')'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(c, y - 0.6, rw * (0.25 + 0.6 * u), rw * 0.08 * (0.4 + u), 0, Math.PI, TAU); ctx.stroke();
+  }
+  function stream(ctx, env, x0, y0, cx, cy, x1, y1, col, w) {
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(cx, cy, x1, y1);
+    ctx.strokeStyle = 'rgba(27,31,59,.55)'; ctx.lineWidth = w + 2.4; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+    if (env.reduced) return;
+    ctx.setLineDash([2.5, 7]); ctx.lineDashOffset = -env.t * 38; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = w * 0.45; ctx.stroke(); ctx.setLineDash(NODASH);
+  }
+  var NODASH = [];
+  function fountain(ctx, env, x, fl) {
+    ctx.save(); ctx.translate(x + PROP_W.fountain / 2, 0); ctx.scale(1.2, 1.2);
+    var c = 0, col = (fl && fl.color) || '#ffe14d', t = env.t, red = env.reduced, s, i;
+    // the basin
+    ctx.beginPath(); ctx.moveTo(c - 30, -20); ctx.lineTo(c + 30, -20); ctx.lineTo(c + 26, 0); ctx.lineTo(c - 26, 0); ctx.closePath(); inked(ctx, MARBLE, 2.8);
+    ctx.fillStyle = 'rgba(160,140,110,.28)'; ctx.fillRect(c + 10, -18, 16, 17);
+    ctx.strokeStyle = 'rgba(160,140,110,.55)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(c - 14, -18); ctx.lineTo(c - 13, -2); ctx.moveTo(c + 4, -18); ctx.lineTo(c + 4, -2); ctx.stroke();
+    rr(ctx, c - 32, -24, 64, 6, 3); ctx.fillStyle = goldFill(ctx, -24, -18, true); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.stroke();
+    pool(ctx, c, -24.5, 27, col, env, 0);
+    if (!env.reduced) for (i = -1; i <= 1; i += 2) {                // the curtains land with a ripple
+      var ru = (t * 1.6 + (i + 1) * 0.25) % 1;
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.8 * (1 - ru)) + ')'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(c + i * 22, -26, 3 + ru * 7, 1 + ru * 1.6, 0, Math.PI, TAU); ctx.stroke();
+    }
+    // the column, the middle bowl, the top bowl, the lemon on top
+    box(ctx, c - 5, -52, 10, 30, 3, MARBLE);
+    s = red ? 0 : Math.sin(t * 7) * 1.2;
+    stream(ctx, env, c - 17, -52, c - 26, -48, c - 22, -26, col, 4);                        // the curtain off the middle bowl
+    stream(ctx, env, c + 17, -52, c + 26, -48, c + 22, -26, col, 4);
+    bowl(ctx, c, -54, 18, 13, true); pool(ctx, c, -55, 15, col, env, 0.4);
+    box(ctx, c - 3.5, -78, 7, 24, 3, MARBLE);
+    stream(ctx, env, c - 9, -79, c - 15, -75, c - 13, -57, col, 3);
+    stream(ctx, env, c + 9, -79, c + 15, -75, c + 13, -57, col, 3);
+    bowl(ctx, c, -80, 10, 8, true); pool(ctx, c, -81, 8, col, env, 0.75);
+    lemonShape(ctx, c, -88, 6, 4.8, -0.3);
+    // the jet from the lemon's tip, falling back into the top bowl
+    stream(ctx, env, c + 1, -92, c + 2, -112 + s, c - 5, -82, col, 2.2);
+    stream(ctx, env, c + 1, -92, c + 4, -110 - s, c + 7, -82, col, 2);
+    if (!red) for (i = 0; i < 3; i++) {                        // droplets tossed off the top
+      var u = (t * 1.3 + i / 3) % 1, dx = (i - 1) * 9 * u;
+      droplet(ctx, c + 1 + dx, -104 + 30 * u * u - 14 * u, 1.5 * (1 - u * 0.5), col);
+    }
+    glints(ctx, env, [c - 22, -22, c + 14, -56], 4, 2.1);
+    ctx.restore();
+  }
+  function statue(ctx, env, x) {
+    ctx.save(); ctx.translate(x + PROP_W.statue / 2, 0); ctx.scale(1.14, 1.14);
+    var c = 0, night = SS.light(env.dayT).night;
+    glowAt(ctx, c, -84, 46, '255,214,110', 0.35 + 0.5 * night);
+    box(ctx, c - 26, -12, 52, 12, 3, MARBLE);
+    box(ctx, c - 20, -46, 40, 36, 3, MARBLE);
+    ctx.fillStyle = 'rgba(160,140,110,.3)'; ctx.fillRect(c + 9, -44, 9, 33);
+    box(ctx, c - 24, -54, 48, 9, 3, goldFill(ctx, -54, -45, true));
+    box(ctx, c - 27, -15, 54, 5, 2.5, goldFill(ctx, -15, -10, true));
+    rr(ctx, c - 14, -38, 28, 14, 3); ctx.fillStyle = goldFill(ctx, -38, -24, true); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+    star(ctx, c, -31, 4.6, '#fff4c4');
+    if (SS.Mascot && SS.Mascot.sprite && SS.Mascot.sprite(84, { gold: true, outfit: 'ceo' })) SS.Mascot.draw(ctx, c, -88, 76, { gold: true, outfit: 'ceo' });
+    else { ctx.beginPath(); ctx.ellipse(c, -84, 28, 20, -0.35, 0, TAU); ctx.fillStyle = goldFill(ctx, -104, -64); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
+    glints(ctx, env, [c - 14, -96, c + 18, -80, c - 2, -120], 5.5, 0.9);
+    ctx.restore();
+  }
+
   /** the counter body, its paint and pattern, the top, and the tier extras (plank lines, wheels, bulbs) */
   function counter(ctx, env, up, tier, c) {
     var hw = W.STAND_W / 2, i;
-    box(ctx, -hw, -72, W.STAND_W, 72, 8, c.body);
-    if (c.pattern) {
+    if (c.pattern === 'gold') goldLeaf(ctx, env, -hw, -72, W.STAND_W, 72, 8);
+    else box(ctx, -hw, -72, W.STAND_W, 72, 8, c.body);
+    if (c.pattern && c.pattern !== 'gold') {
       ctx.save(); rr(ctx, -hw, -72, W.STAND_W, 72, 8); ctx.clip();
       if (c.pattern === 'stripes') stripesIn(ctx, -hw, W.STAND_W, -72, 72);
       else if (c.pattern === 'wood') grainIn(ctx, -hw, W.STAND_W, -72, 72, c.body);
@@ -689,26 +886,50 @@
   var hangAt = { x: 0, y: 0, poles: false };
   function shadeOf(ctx, env, up, look, c) {
     var hw = W.STAND_W / 2, aw = opt('awning', look.awning), cols = aw && aw.colors, i, sway = Math.sin(env.t * 1.6) * 3 * (env.wind || 0);
+    var royal = !!(aw && aw.id === 'royal');
     if ((up.awning | 0) >= 2 || (up.stand | 0) >= 2) {
       box(ctx, -hw + 2, -196, 7, 120, 3, c.post); box(ctx, hw - 9, -196, 7, 120, 3, c.post);
+      var pw = (W.STAND_W + 28) / 8;
       for (i = 0; i < 8; i++) {
-        var ax = -hw - 14 + i * ((W.STAND_W + 28) / 8), pw = (W.STAND_W + 28) / 8;
+        var ax = -hw - 14 + i * pw;
         ctx.beginPath(); ctx.moveTo(ax, -214); ctx.lineTo(ax + pw, -214); ctx.lineTo(ax + pw + sway, -184); ctx.arc(ax + pw / 2 + sway, -184, pw / 2, 0, Math.PI); ctx.closePath();
-        inked(ctx, cols ? cols[i % cols.length] : i % 2 ? '#ffffff' : (up.awning | 0) >= 2 ? '#ff6257' : '#ffd83d', 3);
+        if (!royal) { inked(ctx, cols ? cols[i % cols.length] : i % 2 ? '#ffffff' : (up.awning | 0) >= 2 ? '#ff6257' : '#ffd83d', 3); continue; }
+        royalPanel(ctx, i % 2 === 1, -214, -172);
+        if (!(i % 2)) { ctx.save(); ctx.clip(); velvetNap(ctx, ax, ax + pw, -214, -172); ctx.restore(); }
+        ctx.strokeStyle = i % 2 ? 'rgba(122,74,6,.55)' : '#ffd94a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(ax + pw / 2 + sway, -184, pw / 2 - 3.5, 0.2, Math.PI - 0.2); ctx.stroke();
+      }
+      if (royal) {
+        box(ctx, -hw - 17, -221, W.STAND_W + 34, 9, 4.5, goldFill(ctx, -221, -212));
+        ctx.save(); rr(ctx, -hw - 17, -221, W.STAND_W + 34, 9, 4.5); ctx.clip(); sweep(ctx, env, 3.6, -hw - 17, hw + 17, -221, -212, 0.8); ctx.restore();
+        for (i = 0; i < 8; i++) tassel(ctx, env, -hw - 14 + i * pw + pw / 2 + sway, -184 + pw / 2 - 1, i);
+        glints(ctx, env, [-hw + 10, -217, hw - 30, -216], 4.5, 2.6);
       }
       hangAt.x = hw + 8; hangAt.y = -186; hangAt.poles = false;
       return hangAt;
     }
     if (up.awning) {
       box(ctx, 62, -216, 6, 140, 3, '#c9cde6');
-      for (var j = 0; j < 6; j++) { ctx.beginPath(); ctx.moveTo(65, -222); ctx.arc(65, -206, 92, Math.PI + j * Math.PI / 6, Math.PI + (j + 1) * Math.PI / 6); ctx.closePath(); inked(ctx, cols ? cols[j % cols.length] : j % 2 ? '#ffffff' : '#ff5d8f', 3); }
+      for (var j = 0; j < 6; j++) {
+        ctx.beginPath(); ctx.moveTo(65, -222); ctx.arc(65, -206, 92, Math.PI + j * Math.PI / 6, Math.PI + (j + 1) * Math.PI / 6); ctx.closePath();
+        if (royal) royalPanel(ctx, j % 2 === 1, -298, -206); else inked(ctx, cols ? cols[j % cols.length] : j % 2 ? '#ffffff' : '#ff5d8f', 3);
+      }
+      if (royal) {
+        for (j = 0; j <= 6; j++) { var ra = Math.PI + j * Math.PI / 6; tassel(ctx, env, 65 + Math.cos(ra) * 91, -206 + Math.sin(ra) * 91 + 1, j); }
+        ctx.beginPath(); ctx.arc(65, -301, 5, 0, TAU); ctx.fillStyle = goldFill(ctx, -306, -296); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+        glints(ctx, env, [40, -270, 98, -262], 5, 2.6);
+      }
     } else if (cols) {
       box(ctx, -hw + 4, -186, 6, 106, 3, c.post); box(ctx, hw - 10, -186, 6, 106, 3, c.post);
-      box(ctx, -hw - 8, -200, W.STAND_W + 16, 14, 5, cols[0]);
+      var sw2 = (W.STAND_W + 16) / 10;
       for (i = 0; i < 10; i++) {
-        var sx = -hw - 8 + i * (W.STAND_W + 16) / 10, sw2 = (W.STAND_W + 16) / 10;
-        ctx.beginPath(); ctx.moveTo(sx, -187); ctx.lineTo(sx + sw2, -187); ctx.arc(sx + sw2 / 2, -187, sw2 / 2, 0, Math.PI); ctx.closePath();
-        inked(ctx, cols[(i + 1) % cols.length], 2.5);
+        var sx = -hw - 8 + i * sw2;
+        ctx.beginPath(); ctx.moveTo(sx, -190); ctx.lineTo(sx + sw2, -190); ctx.lineTo(sx + sw2, -187); ctx.arc(sx + sw2 / 2, -187, sw2 / 2, 0, Math.PI); ctx.closePath();
+        if (royal) { royalPanel(ctx, i % 2 === 0, -190, -178); } else inked(ctx, cols[(i + 1) % cols.length], 2.5);
+      }
+      box(ctx, -hw - 8, -200, W.STAND_W + 16, 14, 5, royal ? goldFill(ctx, -200, -186) : cols[0]);
+      if (royal) {
+        ctx.save(); rr(ctx, -hw - 8, -200, W.STAND_W + 16, 14, 5); ctx.clip(); sweep(ctx, env, 3.6, -hw - 8, hw + 8, -200, -186, 0.8); ctx.restore();
+        for (i = 0; i < 10; i += 2) tassel(ctx, env, -hw - 8 + i * sw2 + sw2 / 2, -187 + sw2 / 2 - 1, i);
       }
       hangAt.x = hw + 4; hangAt.y = -180; hangAt.poles = false;
       return hangAt;
@@ -857,6 +1078,24 @@
         }
       }
       fitText(ctx, name, '', BAGEL, 15, maxW - 10); ctx.fillStyle = '#fff4b8'; ctx.fillText(name, cx, cy + 0.5);
+    } else if (kind === 'gold') {                            // the golden marquee: a gilded frame of chasing bulbs round a velvet panel
+      var gx = x - 3, gy = y - 3, gw = w + 6, gh = h + 6, st2 = env.reduced ? 0 : Math.floor(env.t * 7), nb = 0, bx2, by2, lit2;
+      rr(ctx, gx, gy, gw, gh, 8); ctx.fillStyle = goldFill(ctx, gy, gy + gh); ctx.fill();
+      ctx.save(); rr(ctx, gx, gy, gw, gh, 8); ctx.clip(); sweep(ctx, env, 3, gx, gx + gw, gy, gy + gh, 1.7); ctx.restore();
+      rr(ctx, gx, gy, gw, gh, 8); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+      rr(ctx, x + 6, y + 6, w - 12, h - 12, 4); ctx.fillStyle = velvetFill(ctx, y + 6, y + h - 6); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,240,180,.55)'; ctx.lineWidth = 1; rr(ctx, x + 8, y + 8, w - 16, h - 16, 2.5); ctx.stroke();
+      for (i = 0; i < 26; i++) {                             // round the frame: 11 along the top and bottom, 2 down each side
+        if (i < 11) { bx2 = gx + 6 + i * (gw - 12) / 10; by2 = gy + 4.2; }
+        else if (i < 22) { bx2 = gx + gw - 6 - (i - 11) * (gw - 12) / 10; by2 = gy + gh - 4.2; }
+        else { bx2 = i < 24 ? gx + 4.2 : gx + gw - 4.2; by2 = gy + gh * (i % 2 ? 0.62 : 0.38); }
+        lit2 = env.reduced || (nb + st2) % 3 !== 0; nb++;
+        if (lit2) glowAt(ctx, bx2, by2, 7 + 6 * night, '255,236,160', 0.55 + 0.8 * night);
+        pip(ctx, bx2, by2, 2.1, lit2 ? '#fffbe6' : '#b87406', 1);
+      }
+      fitText(ctx, name, '', BAGEL, 14, maxW - 22);
+      ctx.lineJoin = 'round'; ctx.strokeStyle = '#2a0f3d'; ctx.lineWidth = 3; ctx.strokeText(name, cx, cy + 0.5);
+      ctx.fillStyle = goldFill(ctx, cy - 7, cy + 7); ctx.fillText(name, cx, cy + 0.5);
     } else if (kind === 'neon') {
       if (night > 0.05) glowAt(ctx, cx, cy, 80, '255,93,143', 0.55 * night);
       box(ctx, x, y, w, h, 7, '#232744');
@@ -1251,7 +1490,7 @@
     var paint = opt('paint', look.paint), trim = opt('trim', look.trim), P = placeProps(up, look, dl, vr), i;
     var c = COL;
     c.body = paint && paint.color || tier.body; c.pattern = paint && paint.pattern;
-    c.lip = trim && trim.color || (paint && paint.color ? shadeHex(paint.color, -0.16) : tier.top);
+    c.lip = trim && trim.color || (c.pattern === 'gold' ? goldFill(ctx, -82, -68, true) : paint && paint.color ? shadeHex(paint.color, -0.16) : tier.top);
     c.trim = trim && trim.color || (paint && paint.color ? shadeHex(paint.color, -0.3) : tier.trim);
     c.post = trim && trim.color || tier.trim;
     if (has(look, 'balloons')) balloons(ctx, env);
@@ -1261,6 +1500,8 @@
     if (P.plantX != null) lemonTree(ctx, env, P.plantX);
     if (P.menuX != null) menuBoard(ctx, P.menuX, st, fl);
     if (P.cutoutX != null) cutout(ctx, env, P.cutoutX);
+    if (P.fountainX != null) fountain(ctx, env, P.fountainX, fl);
+    if (P.statueX != null) statue(ctx, env, P.statueX);
     if (P.costumeX != null) costume(ctx, env, P.costumeX, live ? suitWave : 0.5 + 0.5 * Math.sin(env.t * 0.7), P.costumeX > 0 ? -1 : 1);
     if ((up.sign | 0) >= 3) {                                // neon OPEN sign, glows after dark
       if (night > 0.3) glowAt(ctx, 0, -232, 90, '255,93,143', 0.6 * night);
@@ -1287,6 +1528,8 @@
     }
     if (look.layout === 'showcase') showcase(ctx);
     if (P.tuck) { box(ctx, -124, -24, 40, 24, 5, '#4cc3f0'); box(ctx, -127, -31, 46, 10, 4, '#ffffff'); }
+    var fr = st && st.franchise;
+    if (fr && fr.level >= 1) plaque(ctx, env, (fr.level | 0) + 1, fr.level | 0);
     drawCounterTop(ctx, env, st, up, fl, R);
     if (today && today.soldOut) {
       ctx.save(); ctx.translate(-12, -112); ctx.rotate(-0.06); box(ctx, -62, -17, 124, 34, 7, '#ff6257');
@@ -1296,7 +1539,7 @@
 
   /** the customise screen: the stand with the current upgrades and the given look, centred and scaled to fit w x h */
   function drawStandPreview(ctx, w, h, look, t) {
-    var st = SS.state, up = (st && st.upgrades) || NOUP, tall = (up.sign | 0) >= 3 ? 262 : 232;
+    var st = SS.state, up = (st && st.upgrades) || NOUP, tall = up.awning && (up.awning | 0) < 2 && (up.stand | 0) < 2 ? 312 : (up.sign | 0) >= 3 ? 262 : 232;   // the umbrella's crown (and finial) stands tallest
     var lk = look || standLook(st), d = lk.decor || [], left = d.indexOf('balloons') >= 0 ? 168 : 112, right = 112, k;
     var P = placeProps(up, lk, 1e9, 1e9);
     for (k in PROP_W) if (P[k + 'X'] != null) { left = Math.max(left, -P[k + 'X'] + 6); right = Math.max(right, P[k + 'X'] + PROP_W[k] + 6); }
@@ -1905,6 +2148,183 @@
     if (c.note >= 0 && !red) whistle(ctx, c, c.note);
   }
 
+  /* ---- the perfect-squeeze meter -----------------------------------------------------------------------------------
+     While a batch mixes (SS.Sim.squeezeInfo() not null) a chunky pill floats above the stand, over the pitcher and clear
+     of every face: miss ends, the green good zone, the shining gold perfect zone. A lemon rides it, squashing at the
+     turns; the gold pulses as the lemon crosses. The first tap is judged: the pill flashes the grade, then pops away.
+     Drawn in screen pixels with a floor on its size, so it stays readable on a phone. */
+  var SQD = DATA.squeeze || { perfect: [0.43, 0.57], good: [0.3, 0.7] };
+  var MT = { on: false, t: 0, pos: 0.5, vel: 0, judged: false, grade: '', jt: 0, gone: -1, inGold: false, pulse: 0,
+    chk: 0, slot: 0, cy: 0, above: 0, p0: SQD.perfect[0], p1: SQD.perfect[1], g0: SQD.good[0], g1: SQD.good[1], x: 0, y: 0, w: 0, h: 0, vis: 0, trail: [0.5, 0.5, 0.5] };
+  var GRADE = { perfect: '255,217,74', good: '95,220,147', miss: '255,138,122' };   // the flash over the pill
+  function meterReset() { MT.on = true; MT.t = 0; MT.judged = false; MT.grade = ''; MT.jt = 0; MT.gone = -1; MT.pulse = 0; MT.inGold = false; }
+  SS.on('squeeze:start', meterReset);
+  SS.on('squeeze', function (p) { if (MT.on && !MT.judged && p && GRADE[p.grade]) { MT.judged = true; MT.grade = p.grade; MT.jt = 0; } });
+  /** how high over the pitcher the meter's plate may come down to, stand units (awning, umbrella, or the crew's caps) */
+  function standTop(up) {
+    return (up.awning | 0) >= 2 || (up.stand | 0) >= 2 ? -216 : up.awning ? -262 : -172;   // it may cover the OPEN sign and the umbrella's crown: never a face
+  }
+  /** the meter can drop to here when a banner or toast covers its usual spot: over the awning or the umbrella, never a face */
+  function standLow(up) { return (up.awning | 0) >= 2 || (up.stand | 0) >= 2 ? -196 : up.awning ? -232 : -172; }
+  var sceneEl = null, SLOTS = [0, 0, 0, 0], ZERO = { left: 0, top: 0 };
+  // banners and toasts let taps through (pointer-events: none), so elementFromPoint cannot see them: test their boxes
+  var COVER = '#hud > *, #banner-root > *, #toast-root > *, #coach-root > :not(.coach-ring)';
+  /** the top (scene px) of the highest HUD piece, banner, toast or coach tip over this box, or null when it is clear */
+  function coverTop(x0, y0, x1, y1) {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return null;
+    sceneEl = sceneEl || document.getElementById('scene');
+    var b = sceneEl ? sceneEl.getBoundingClientRect() : ZERO, els = document.querySelectorAll(COVER), i, q, top = null;
+    x0 += b.left; x1 += b.left; y0 += b.top; y1 += b.top;
+    for (i = 0; i < els.length; i++) {
+      q = els[i].getBoundingClientRect();
+      if (q.width > 0 && q.right > x0 && q.left < x1 && q.bottom > y0 && q.top < y1 && (top === null || q.top - b.top < top)) top = q.top - b.top;
+    }
+    return top;
+  }
+  function meterInfo(st) {
+    var S = SS.Sim, info = null;
+    if (st && st.phase === 'day' && S && typeof S.squeezeInfo === 'function') { try { info = S.squeezeInfo(); } catch (e) { info = null; } }
+    return info && typeof info.pos === 'number' ? info : null;
+  }
+  function stepMeter(st, dt) {
+    var info = meterInfo(st), p;
+    if (info) {
+      if ((!MT.on || MT.gone >= 0) && !info.judged) meterReset();   // a new batch (whether or not 'squeeze:start' came first)
+    }
+    if (info && MT.on) {
+      if (info.perfect && info.perfect.length === 2) { MT.p0 = info.perfect[0]; MT.p1 = info.perfect[1]; }
+      if (info.good && info.good.length === 2) { MT.g0 = info.good[0]; MT.g1 = info.good[1]; }
+      if (info.judged && !MT.judged) { MT.judged = true; MT.grade = GRADE[info.grade] ? info.grade : 'miss'; MT.jt = 0; }
+      if (!MT.judged) {
+        p = SS.clamp(info.pos, 0, 1);
+        if (MT.t === 0) { MT.pos = p; MT.vel = 0; MT.trail[0] = MT.trail[1] = MT.trail[2] = p; }
+        if (dt > 0) { MT.vel = (p - MT.pos) / dt; MT.trail.unshift(MT.pos); MT.trail.length = 3; }
+        MT.pos = p;
+        var inG = p >= MT.p0 && p <= MT.p1;
+        if (inG && !MT.inGold) MT.pulse = 1;
+        MT.inGold = inG;
+      }
+    } else if (!info && MT.on && MT.gone < 0) MT.gone = 0;   // the batch finished: fade out (a judged meter finishes its grade first)
+    if (!MT.on) return;
+    MT.t += dt; MT.pulse = Math.max(0, MT.pulse - dt * 3.2);
+    if (MT.judged) MT.jt += dt;
+    if (MT.gone >= 0) MT.gone += dt;
+    if (MT.judged ? MT.jt > 1.15 : MT.gone > 0.3) MT.on = false;
+  }
+  function lemonOn(ctx, x, y, r, sx, sy, rot) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sx, sy);
+    ctx.fillStyle = 'rgba(27,31,59,.28)'; ctx.beginPath(); ctx.ellipse(1.5, r * 0.82, r * 0.9, r * 0.26, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); oval(ctx, -r * 1.08, 0, r * 0.26, r * 0.22, 0); oval(ctx, r * 1.08, 0, r * 0.26, r * 0.22, 0); inked(ctx, SQZ, 2.2);
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * 0.8, 0, 0, TAU); inked(ctx, SQZ, 2.6);
+    ctx.save(); ctx.clip(); ctx.fillStyle = '#f2ae00'; ctx.beginPath(); ctx.ellipse(r * 0.15, r * 0.62, r * 1.05, r * 0.45, 0, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * 0.8, 0, 0, TAU); ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.ellipse(-r * 0.38, -r * 0.33, r * 0.34, r * 0.17, -0.35, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(r * 0.15, -r * 0.72); ctx.quadraticCurveTo(r * 0.7, -r * 1.45, r * 1.15, -r * 1.05); ctx.quadraticCurveTo(r * 0.6, -r * 0.65, r * 0.15, -r * 0.72); inked(ctx, '#35c977', 1.8);
+    ctx.restore();
+  }
+  function drawMeter(ctx, view, env, st) {
+    stepMeter(st, env.dt || 0);
+    if (!MT.on) { MT.vis = 0; return; }
+    var up = (st && st.upgrades) || NOUP, s = view.laneScale(W.STAND_LANE), red = env.reduced, i;
+    var w = SS.clamp(170 * s, 156, 236), h = Math.round(w * 0.17), r = h / 2;
+    var cx = view.toX(W.STAND_X), cy = view.laneY(W.STAND_LANE) + standTop(up) * s - r - 6;
+    cy = Math.max(cy, Math.min(view.h * 0.2, view.laneY(W.STAND_LANE) - 200 * s) + h);
+    // a banner, toast or coach tip over its spot (looked up four times a second): it drops onto the awning; if that is
+    // covered too it hops above whatever covers it (a coach tip pointing at the stand), or with no room up there (a
+    // short landscape screen) onto the pavement in front of the stand; it slides back once the way is clear
+    var slots = SLOTS, base = view.laneY(W.STAND_LANE), lt = r + h * 0.9, x0 = cx - w / 2 - 6, x1 = cx + w / 2 + 6, top;
+    slots[0] = cy; slots[1] = Math.max(cy, base + standLow(up) * s); slots[2] = MT.above; slots[3] = base + 30 * s + r + 8;
+    if ((MT.chk -= env.dt || 0) <= 0 || MT.t === 0) {
+      MT.chk = 0.25;
+      top = coverTop(x0, cy - lt, x1, cy + r + 6);
+      if (top === null) MT.slot = 0;
+      else if (coverTop(x0, slots[1] - lt, x1, slots[1] + r + 6) === null) MT.slot = 1;
+      else {
+        slots[2] = MT.above = top - r - 10;
+        MT.slot = slots[2] - lt > 4 && coverTop(x0, slots[2] - lt, x1, slots[2] + r + 6) === null ? 2 : 3;
+      }
+    }
+    MT.cy = red || MT.t === 0 ? slots[MT.slot] : MT.cy + (slots[MT.slot] - MT.cy) * (1 - Math.exp(-(env.dt || 0) * 12));
+    cy = MT.cy;
+    x0 = cx - w / 2; x1 = cx + w / 2;
+    MT.x = cx; MT.y = cy; MT.w = w; MT.h = h;
+    // appear: up out of the stand with an overshoot; disappear: a quick pop (after the grade has shown)
+    var k = SS.clamp(MT.t / 0.28, 0, 1), sc = red ? 1 : SS.ease.outBack(k), al = red ? Math.min(1, MT.t / 0.15) : Math.min(1, MT.t / 0.08);
+    var hold = MT.judged ? MT.jt - 0.85 : MT.gone >= 0 ? MT.gone : -1;
+    if (hold > 0) {                                          // pops away: a little swell, then it shrinks to nothing (fading layers would go muddy)
+      var q = SS.clamp(hold / 0.3, 0, 1);
+      if (red) al *= 1 - q; else { sc *= q < 0.3 ? 1 + 0.1 * q / 0.3 : 1.1 * Math.pow(1 - (q - 0.3) / 0.7, 1.6); if (q > 0.8) al *= (1 - q) / 0.2; }
+    }
+    var shake = 0, flash = 0;
+    if (MT.judged) {
+      var j = MT.jt;
+      flash = Math.max(0, 1 - j / 0.45);
+      if (!red && MT.grade === 'perfect') sc *= 1 + 0.14 * Math.sin(Math.min(1, j / 0.32) * Math.PI) ;
+      if (!red && MT.grade === 'miss') shake = Math.sin(j * 46) * 5 * Math.max(0, 1 - j / 0.4);
+    }
+    MT.vis = al;
+    if (al <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = al;
+    ctx.translate(cx + shake, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    // drop shadow, the plate, the zones
+    rr(ctx, x0 - 5, cy - r - 5 + 4, w + 10, h + 10, r + 5); ctx.fillStyle = 'rgba(19,26,58,.28)'; ctx.fill();
+    rr(ctx, x0 - 5, cy - r - 5, w + 10, h + 10, r + 5); ctx.fillStyle = '#fff8e1'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+    ctx.save(); rr(ctx, x0, cy - r, w, h, r); ctx.clip();
+    ctx.fillStyle = '#ffc9bd'; ctx.fillRect(x0, cy - r, w, h);
+    var gx0 = x0 + MT.g0 * w, gx1 = x0 + MT.g1 * w, px0 = x0 + MT.p0 * w, px1 = x0 + MT.p1 * w;
+    ctx.fillStyle = '#35c977'; ctx.fillRect(gx0, cy - r, gx1 - gx0, h);
+    ctx.fillStyle = '#7fe8a9'; ctx.fillRect(gx0, cy - r, gx1 - gx0, h * 0.32);
+    ctx.save(); ctx.translate(0, cy); ctx.fillStyle = goldFill(ctx, -r, r); ctx.fillRect(px0, -r, px1 - px0, h); ctx.restore();   // local y: one cached gradient however the meter moves
+    var glow = MT.inGold && !MT.judged ? 1 : 0;
+    if (!red) sweep(ctx, env, 1.6, px0, px1, cy - r, cy + r);
+    if (glow || MT.pulse > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (0.18 * glow + 0.45 * MT.pulse) + ')'; ctx.fillRect(px0, cy - r, px1 - px0, h); }
+    ctx.strokeStyle = 'rgba(27,31,59,.55)'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(gx0, cy - r); ctx.lineTo(gx0, cy + r); ctx.moveTo(gx1, cy - r); ctx.lineTo(gx1, cy + r);
+    ctx.moveTo(px0, cy - r); ctx.lineTo(px0, cy + r); ctx.moveTo(px1, cy - r); ctx.lineTo(px1, cy + r); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x0, cy - r + 2, w, h * 0.22);
+    if (flash > 0 && GRADE[MT.grade]) { ctx.fillStyle = 'rgba(' + GRADE[MT.grade] + ',' + (0.85 * flash) + ')'; ctx.fillRect(x0, cy - r, w, h); }
+    ctx.restore();
+    rr(ctx, x0, cy - r, w, h, r); ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.stroke();
+    // the gold zone's pulse: a ring that swells off it as the lemon enters
+    if (!red && MT.pulse > 0) {
+      var pq = 1 - MT.pulse;
+      rr(ctx, px0 - 3 - pq * 9, cy - r - 3 - pq * 9, px1 - px0 + 6 + pq * 18, h + 6 + pq * 18, r);
+      ctx.strokeStyle = 'rgba(255,217,74,' + MT.pulse + ')'; ctx.lineWidth = 3.5 * MT.pulse + 0.5; ctx.stroke();
+    }
+    glowAt(ctx, (px0 + px1) / 2, cy, h * 1.4, '255,214,90', 0.25 + 0.5 * glow + 0.6 * MT.pulse);
+    // the lemon rides the top rail like a bead, its needle through the zones: ghosts behind it, squash at the turns,
+    // a lean into the run; when judged it squashes flat and springs back
+    var lr = h * 0.56, lx = x0 + MT.pos * w, edge = Math.min(MT.pos, 1 - MT.pos), ly = cy - r - lr * 0.32;
+    var sq = red ? 0 : SS.clamp(1 - edge / 0.09, 0, 1), lean = red ? 0 : SS.clamp(MT.vel * 0.06, -0.3, 0.3);
+    var sx = 1 - 0.3 * sq, sy = 1 + 0.22 * sq;
+    if (MT.judged && !red) {
+      var jk = Math.min(1, MT.jt / 0.3), amp = (MT.grade === 'miss' ? 0.3 : 1) * Math.sin(jk * Math.PI) * (1 - jk * 0.4);
+      sx = 1 + 0.5 * amp; sy = 1 - 0.38 * amp; lean = 0;
+    }
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(lx, cy - r + 1); ctx.lineTo(lx, cy + r - 1); ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8; ctx.stroke();
+    if (!red && !MT.judged) for (i = 2; i >= 1; i--) {
+      ctx.globalAlpha = al * 0.16 * (3 - i);
+      lemonOn(ctx, x0 + MT.trail[i] * w, ly, lr * 0.9, 1, 1, 0);
+    }
+    ctx.globalAlpha = al;
+    ctx.save(); ctx.translate(lx, ly + lr * 0.8); ctx.scale(sx, sy); lemonOn(ctx, 0, -lr * 0.8, lr, 1, 1, lean); ctx.restore();   // squash from its bottom
+    // a nudge to tap while it runs (once judged, the grade is the flash on the pill and fx.js's words over it)
+    if (!MT.judged) {
+      var fs = Math.round(SS.clamp(h * 0.5, 12, 17)), ls = red ? 1 : 1 + 0.08 * Math.sin(MT.t * 9);
+      ctx.font = fs + 'px ' + BAGEL; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.save(); ctx.translate(x1 + 9, cy + 1); ctx.scale(ls, ls);
+      ctx.lineWidth = Math.max(3.5, fs * 0.3); ctx.strokeStyle = INK; ctx.strokeText('TAP!', 0, 1.5); ctx.strokeText('TAP!', 0, 0);
+      ctx.fillStyle = '#ffffff'; ctx.fillText('TAP!', 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
   SS.Actors = {
     drawPerson: person,                                     // (ctx, look, opts) -> head-top height; look and opts are documented above person()
     update: function (dt, view, env) {
@@ -1928,6 +2348,7 @@
       lineMarks(view, list, today, st);
       for (i = 0; i < n; i++) drawOverhead(ctx, view, env, list[i], st, today);
       if (on) { ctx.save(); ctx.translate(cur.tx, cur.y); ctx.scale(spot.s, spot.s); trunkTop(ctx, env, spot); ctx.restore(); }   // his sign reads over the walkers and their bubbles
+      drawMeter(ctx, view, env, st);
     },
     /** screen-space hit test: tips first (generous), then Dex and his trunk (once he is set up), then the stand */
     hit: function (sx, sy) {
@@ -1945,6 +2366,7 @@
           sy <= p.y + 14 && sy >= p.y - (150 + p.lift + (dex.lim && !dex.sold ? 48 : 0)) * s) return { type: 'dealer' };
       }
       if (!today) return null;
+      if (MT.on && !MT.judged && MT.vis > 0.3 && Math.abs(sx - MT.x) <= MT.w / 2 + 16 && Math.abs(sy - MT.y) <= MT.h + 24) return { type: 'stand' };   // the meter is part of the stand
       s = view.laneScale(W.STAND_LANE); var x = view.toX(W.STAND_X), y = view.laneY(W.STAND_LANE);
       if (Math.abs(sx - x) <= 104 * s && sy <= y + 6 && sy >= y - 220 * s) return { type: 'stand' };
       return null;
@@ -1956,6 +2378,8 @@
       c = place(view);
       return { x: c.x, y: c.y, h: 120 * c.s, tx: c.tx, ty: c.y - 60 * c.s, sx: c.tx + spot.dx * c.s, sy: c.y - (116 + spot.lift + (spot.lift > 0 ? 15.5 : 11)) * c.s };
     },
+    /** where the squeeze meter is on screen right now ({x, y} its centre, w, h), or null while it is not showing */
+    meterPos: function () { return MT.on && MT.vis > 0 ? { x: MT.x, y: MT.y, w: MT.w, h: MT.h } : null; },
     /** true once Dex is set up today (after 'dealer:setup' 'ready'); false while he is away or mid-show */
     dealerReady: function () { return show.mode === SET && dexOn(SS.state); },
     /** main.js: a tap on the stand that the sim turned down (nothing to squeeze yet, or too soon after the last) */

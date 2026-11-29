@@ -2,8 +2,9 @@
  * cups, decorations) and as inline SVG for the DOM. The art is brand/mark.svg, embedded so the game stays one folder.
  *   SS.Mascot.name                 "Squeezy"
  *   SS.Mascot.svg                  the mark as an SVG string (512x512 viewBox), for innerHTML
- *   SS.Mascot.sprite(px) -> canvas|null   the mark rasterised at px x px (cached per size); null until the image has loaded
- *   SS.Mascot.draw(ctx, x, y, size, opts) draws the mark centred at (x, y), size px wide; opts {rot, alpha}; no-op until loaded
+ *   SS.Mascot.sprite(px, opts) -> canvas|null   the mark rasterised at px x px (cached per size and finish); null until the image has loaded
+ *   SS.Mascot.draw(ctx, x, y, size, opts) draws the mark centred at (x, y), size px wide; no-op until loaded
+ *       opts {rot, alpha, outfit: 'ceo' (top hat and bow tie), gold: true (polished gold statue finish)}
  */
 (function () {
   "use strict";
@@ -16,18 +17,90 @@
     img.onload = function () { ready = true; };
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(SVG);
   }
-  function sprite(px) {
+  /* The CEO outfit, painted on top of the mark in its own 512 units: a top hat sitting on the crown (tilted with the
+     lemon) and a bow tie at the chin. */
+  function hatPath(g) {
+    g.beginPath(); g.moveTo(-58, -2); g.lineTo(-50, -118); g.quadraticCurveTo(0, -132, 50, -118); g.lineTo(58, -2); g.closePath();
+  }
+  function ceo(g) {
+    var INK = "#1b1f3b";
+    g.lineJoin = g.lineCap = "round"; g.strokeStyle = INK;
+    // bow tie at the chin, straddling the lemon's lower edge
+    g.save(); g.translate(304, 444); g.rotate(-0.3);
+    g.beginPath(); g.moveTo(-8, -6); g.lineTo(-66, -38); g.quadraticCurveTo(-80, 0, -66, 38); g.lineTo(-8, 6); g.closePath();
+    g.moveTo(8, -6); g.lineTo(66, -38); g.quadraticCurveTo(80, 0, 66, 38); g.lineTo(8, 6); g.closePath();
+    g.fillStyle = "#ff6257"; g.fill(); g.lineWidth = 20; g.stroke();
+    g.fillStyle = "#d83a30"; g.beginPath(); g.moveTo(-14, 10); g.lineTo(-62, 30); g.quadraticCurveTo(-66, 20, -66, 14); g.closePath(); g.moveTo(14, 10); g.lineTo(62, 30); g.quadraticCurveTo(66, 20, 66, 14); g.closePath(); g.fill();
+    g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 9; g.beginPath(); g.moveTo(-54, -22); g.lineTo(-30, -10); g.moveTo(30, -10); g.lineTo(54, -22); g.stroke();
+    g.strokeStyle = INK; g.lineWidth = 20; g.beginPath(); g.ellipse(0, 0, 21, 25, 0, 0, Math.PI * 2); g.fillStyle = "#ff6257"; g.fill(); g.stroke();   // the knot
+    g.restore();
+    // top hat on the crown, a little rakish
+    g.save(); g.translate(196, 168); g.rotate(-0.26);
+    hatPath(g); g.fillStyle = "#2a2f52"; g.fill();
+    g.fillStyle = "#3d4470"; g.beginPath(); g.moveTo(-44, -10); g.lineTo(-38, -112); g.quadraticCurveTo(-22, -118, -6, -120); g.lineTo(-10, -10); g.closePath(); g.fill();   // sheen
+    g.fillStyle = "#ffd83d"; g.beginPath(); g.moveTo(-56, -26); g.lineTo(56, -26); g.lineTo(54, -54); g.quadraticCurveTo(0, -62, -54, -54); g.closePath(); g.fill();   // band
+    g.fillStyle = "#f2ae00"; g.fillRect(-55, -36, 110, 10);
+    hatPath(g); g.lineWidth = 22; g.stroke();
+    g.beginPath(); g.moveTo(-56, -26); g.lineTo(56, -26); g.moveTo(-54, -54); g.quadraticCurveTo(0, -62, 54, -54); g.lineWidth = 12; g.stroke();
+    g.beginPath(); g.ellipse(0, 0, 100, 22, 0, 0, Math.PI * 2); g.fillStyle = "#2a2f52"; g.fill(); g.lineWidth = 22; g.stroke();   // brim
+    g.strokeStyle = "rgba(255,255,255,.4)"; g.lineWidth = 9; g.beginPath(); g.ellipse(0, -2, 78, 11, 0, Math.PI * 1.08, Math.PI * 1.55); g.stroke();
+    g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 12; g.beginPath(); g.moveTo(-30, -70); g.lineTo(-28, -104); g.stroke();
+    g.restore();
+  }
+  /* Gold: every pixel's brightness mapped onto a polished-gold ramp (ink outlines go deep bronze, the yellow body
+     bright gold, the highlights near white), with a darker reflection band across the middle like cast metal. */
+  var RAMP = [[0, 34, 20, 12], [0.18, 86, 46, 6], [0.4, 160, 94, 8], [0.6, 214, 140, 16], [0.72, 240, 174, 30], [0.84, 255, 210, 62], [0.92, 255, 234, 124], [1, 255, 252, 226]];
+  var LUT = null;
+  function lut() {
+    if (LUT) return LUT;
+    LUT = new Uint8Array(256 * 3);
+    for (var i = 0, j = 0; i < 256; i++) {
+      var l = i / 255;
+      while (j < RAMP.length - 2 && l > RAMP[j + 1][0]) j++;
+      var a = RAMP[j], b = RAMP[j + 1], k = Math.max(0, Math.min(1, (l - a[0]) / (b[0] - a[0])));
+      LUT[i * 3] = a[1] + (b[1] - a[1]) * k; LUT[i * 3 + 1] = a[2] + (b[2] - a[2]) * k; LUT[i * 3 + 2] = a[3] + (b[3] - a[3]) * k;
+    }
+    return LUT;
+  }
+  function goldify(c) {
+    var k = c.width, g = c.getContext("2d"), d, p, i, y, l, band, L = lut();
+    try { d = g.getImageData(0, 0, k, k); } catch (e) { d = null; }
+    if (d) {
+      p = d.data;
+      for (i = 0; i < p.length; i += 4) {
+        if (!p[i + 3]) continue;
+        y = (i >> 2) / k / k;                                   // 0 top .. 1 bottom
+        band = 0.12 * Math.exp(-Math.pow((y - 0.6) / 0.06, 2)) - 0.1 * Math.max(0, 0.5 - y);
+        l = (0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255;
+        l = l > 0.3 ? l - band : l;
+        l = Math.round(Math.max(0, Math.min(1, l)) * 255) * 3;
+        p[i] = L[l]; p[i + 1] = L[l + 1]; p[i + 2] = L[l + 2];
+      }
+      g.putImageData(d, 0, 0);
+      return;
+    }
+    // the pixels cannot be read (a tainted canvas on some browsers): grey it, then multiply gold over it
+    var src = document.createElement("canvas"); src.width = src.height = k; src.getContext("2d").drawImage(c, 0, 0);
+    g.globalCompositeOperation = "color"; g.fillStyle = "#808080"; g.fillRect(0, 0, k, k);
+    g.globalCompositeOperation = "multiply"; g.fillStyle = "#ffc83a"; g.fillRect(0, 0, k, k);
+    g.globalCompositeOperation = "destination-in"; g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = "source-over";
+  }
+  function sprite(px, opts) {
     load();
     if (!ready) return null;
     var k = Math.max(16, Math.min(1024, Math.ceil(px / 16) * 16));   // size buckets keep the cache small
-    if (cache[k]) return cache[k];
-    var c = document.createElement("canvas"); c.width = c.height = k;
-    c.getContext("2d").drawImage(img, 0, 0, k, k);
-    return (cache[k] = c);
+    var outfit = opts && opts.outfit === "ceo", gold = !!(opts && opts.gold), key = k + (outfit ? "c" : "") + (gold ? "g" : "");
+    if (cache[key]) return cache[key];
+    var c = document.createElement("canvas"), g; c.width = c.height = k;
+    g = c.getContext("2d"); g.drawImage(img, 0, 0, k, k);
+    if (outfit) { g.save(); g.scale(k / 512, k / 512); ceo(g); g.restore(); }
+    if (gold) goldify(c);
+    return (cache[key] = c);
   }
   function draw(ctx, x, y, size, opts) {
     var dpr = (SS.view && SS.view.dpr) || 1, sc = ctx.getTransform ? Math.hypot(ctx.getTransform().a, ctx.getTransform().b) : dpr;
-    var s = sprite(size * Math.max(1, sc));
+    var s = sprite(size * Math.max(1, sc), opts);
     if (!s) return;
     ctx.save(); ctx.translate(x, y);
     if (opts && opts.rot) ctx.rotate(opts.rot);
