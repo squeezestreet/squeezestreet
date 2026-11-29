@@ -68,6 +68,85 @@
     for (var i = 0; i < 6; i++) { ctx.moveTo(0, 0); ctx.lineTo(Math.cos(i * TAU / 6) * r * 0.74, Math.sin(i * TAU / 6) * r * 0.74); }
     ctx.stroke(); ctx.restore();
   }
+  /* ---- gold (Chapter 2 rewards): polished gradients made once per context and span, a sweeping glint, twinkles ---- */
+  var AU = [0, '#fff4c4', 0.18, '#ffd94a', 0.44, '#e2a118', 0.5, '#b87406', 0.58, '#f2bd34', 0.8, '#ffe27a', 1, '#c98a12'];
+  var AU_DEEP = [0, '#f8d45c', 0.4, '#d39418', 0.52, '#94570a', 0.64, '#e3a82c', 1, '#9f6208'];
+  var auMaps = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function goldFill(ctx, y0, y1, deep) {
+    var m = auMaps && auMaps.get(ctx), k = y0 + '|' + y1 + (deep ? 'd' : ''), g, st, i;
+    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
+    if (m && (g = m.get(k))) return g;
+    st = deep ? AU_DEEP : AU; g = ctx.createLinearGradient(0, y0, 0, y1);
+    for (i = 0; i < st.length; i += 2) g.addColorStop(st[i], st[i + 1]);
+    if (m) { if (m.size > 60) m.clear(); m.set(k, g); }
+    return g;
+  }
+  // the body is tall: a richer ramp so it stays gold (not cream) at postcard size, the dark band just under the window
+  var AU_BODY = [0, '#ffe36e', 0.1, '#ffd23f', 0.32, '#f0b52a', 0.5, '#d9971a', 0.56, '#a86605', 0.61, '#f0b52a', 0.76, '#ffd95c', 0.88, '#e8a821', 1, '#9f6208'];
+  function goldBody(ctx) {
+    var m = auMaps && auMaps.get(ctx), g, i;
+    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
+    if (m && (g = m.get('body'))) return g;
+    g = ctx.createLinearGradient(0, -212, 0, -36);
+    for (i = 0; i < AU_BODY.length; i += 2) g.addColorStop(AU_BODY[i], AU_BODY[i + 1]);
+    if (m) m.set('body', g);
+    return g;
+  }
+  /** a bright streak sweeping across whatever is clipped, once every `per` seconds */
+  function sweep(ctx, t, red, per, x0, x1, y0, y1, ph) {
+    if (red) return;
+    var h = y1 - y0, u = ((t + (ph || 0)) % per) / per * 1.7 - 0.35, x = x0 - h + u * (x1 - x0 + h), w = Math.max(10, h * 0.22);
+    if (u < 0 || u > 1) return;
+    ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.6, y0); ctx.lineTo(x + h * 0.6, y0); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
+    x += w * 1.35; w *= 0.3;
+    ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.6, y0); ctx.lineTo(x + h * 0.6, y0); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,.58)'; ctx.fill();
+  }
+  function twinkle(ctx, x, y, r) {
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x + r * 0.17, y - r * 0.17, x + r, y); ctx.quadraticCurveTo(x + r * 0.17, y + r * 0.17, x, y + r);
+    ctx.quadraticCurveTo(x - r * 0.17, y + r * 0.17, x - r, y); ctx.quadraticCurveTo(x - r * 0.17, y - r * 0.17, x, y - r); ctx.fill();
+  }
+  /** four-point glints that swell and vanish in turn at fixed spots (pts = [x, y, ...]) */
+  function glints(ctx, t, red, pts, r, ph) {
+    for (var i = 0; i < pts.length; i += 2) {
+      var k = red ? (i ? 0 : 0.8) : Math.pow(Math.max(0, Math.sin(t * 1.9 + i * 1.37 + (ph || 0))), 6);
+      if (k < 0.05) continue;
+      glow(ctx, '#ffe9a8', pts[i], pts[i + 1], r * 2.4 * k, 0.7 * k);
+      twinkle(ctx, pts[i], pts[i + 1], r * k);
+    }
+  }
+  /* Gold flames, hot-rod style: fat licks rooted at the nose, each an S-curved teardrop, white-hot at the root and
+     deepening to orange gold at the tip, overlapping like a real flame decal; the tips curl up and stay clear of the
+     serving window. [root y, tip x, tip y, half-width], drawn back to front. */
+  var LICKS = [[-44, 52, -50, 12], [-68, -46, -80, 20], [-94, 34, -92, 19], [-122, 74, -134, 17], [-150, 118, -166, 13]];
+  function lick(ctx, f, k, hk) {
+    var rx = 206, ry = f[0], dx = (f[1] - rx) * k, dy = (f[2] - ry) * k, h = f[3] * hk;
+    ctx.moveTo(rx, ry - h);
+    ctx.bezierCurveTo(rx + dx * 0.3, ry + dy * 0.3 - h * 1.25, rx + dx * 0.86, ry + dy * 0.86 - h * 0.95, rx + dx, ry + dy);
+    ctx.bezierCurveTo(rx + dx * 0.8, ry + dy * 0.8 + h * 0.7, rx + dx * 0.3, ry + dy * 0.3 + h * 1.45, rx, ry + h);
+    ctx.closePath();
+  }
+  function flameFill(ctx) {
+    var m = auMaps && auMaps.get(ctx), g;
+    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
+    if (m && (g = m.get('flame'))) return g;
+    g = ctx.createLinearGradient(206, 0, -50, 0);
+    g.addColorStop(0, '#fff1b0'); g.addColorStop(0.25, '#ffd23f'); g.addColorStop(0.55, '#f5a614'); g.addColorStop(0.85, '#e07800'); g.addColorStop(1, '#c45f00');   // deep amber tips read on gold paint too
+    if (m) m.set('flame', g);
+    return g;
+  }
+  function flames(ctx, t, red) {
+    var i, f;
+    for (i = 0; i < LICKS.length; i++) {
+      f = LICKS[i];
+      ctx.beginPath(); lick(ctx, f, 1, 1); ctx.fillStyle = flameFill(ctx); ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.8; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.beginPath(); lick(ctx, f, 0.5, 0.42); ctx.fillStyle = '#fffbe8'; ctx.fill();
+    }
+    ctx.save(); ctx.beginPath(); for (i = 0; i < LICKS.length; i++) lick(ctx, LICKS[i], 1, 1); ctx.clip();
+    sweep(ctx, t, red, 2.8, -60, 210, -170, -30, 1.1); ctx.restore();
+  }
   function opt(list, id, fallback) {
     for (var i = 0; list && i < list.length; i++) if (list[i].id === id) return list[i];
     return fallback ? opt(list, fallback) : null;
@@ -77,7 +156,7 @@
     var C = (DATA.custom && DATA.custom.truck) || {}, d = DATA.customDefaults ? DATA.customDefaults().truck : {}, l = look || {};
     var paint = opt(C.paint, l.paint, d.paint), acc = opt(C.accent, l.accent, d.accent), aw = opt(C.awning, l.awning, d.awning);
     var name = typeof l.name === 'string' ? l.name : (d.name || 'SQUEEZE STREET');
-    return { paint: (paint && paint.color) || '#ffd83d', accent: (acc && acc.color) || '#ffffff', awning: (aw && aw.colors) || ['#ff6257', '#ffffff'],
+    return { paint: (paint && paint.color) || '#ffd83d', gold: !!(paint && paint.id === 'gold'), accent: (acc && acc.color) || '#ffffff', awning: (aw && aw.colors) || ['#ff6257', '#ffffff'],
       wrap: (opt(C.wrap, l.wrap, 'none') || {}).id || 'none', topper: (opt(C.topper, l.topper, 'none') || {}).id || 'none',
       lights: (opt(C.lights, l.lights, 'none') || {}).id || 'none', name: name.trim().toUpperCase() };
   }
@@ -177,9 +256,10 @@
     ctx.lineTo(-166, -212); ctx.quadraticCurveTo(-180, -212, -180, -198); ctx.lineTo(-180, -48); ctx.quadraticCurveTo(-180, -36, -168, -36);
     ctx.closePath();
   }
-  function wrapArt(ctx, L, t) {
+  function wrapArt(ctx, L, t, red) {
     var x, y, i, k;
-    if (L.wrap === 'stripes') {
+    if (L.wrap === 'gold') flames(ctx, t, red);
+    else if (L.wrap === 'stripes') {
       ctx.fillStyle = L.accent; ctx.fillRect(-190, -60, 380, 9); ctx.fillRect(-190, -47, 380, 4);
       ctx.fillStyle = mix(L.accent, INK, 0.25); ctx.fillRect(-190, -51, 380, 1.5);
       ctx.save(); ctx.translate(-150, -60); ctx.transform(1, 0, -0.6, 1, 0, 0);       // a swoosh up the back
@@ -282,6 +362,26 @@
       box(ctx, x - 5, -238, 10, 22, 3, '#c9cde6', 2.5);
       if (SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, x, -272 + bob, 104, { rot: reduced ? 0 : Math.sin(t * 1.6) * 0.06 });
       else circ(ctx, x, -270, 40, '#ffd83d');
+    } else if (L.topper === 'crown') {
+      ctx.save(); ctx.translate(x, -218 + bob * 0.6);
+      var CR = [[-44, 0], [-50, -50], [-26, -26], [0, -62], [26, -26], [50, -50], [44, 0]];
+      ctx.fillStyle = '#5b2a86'; ctx.beginPath(); ctx.ellipse(0, -22, 36, 20, 0, Math.PI, TAU); ctx.fill();          // the velvet cap inside
+      ctx.beginPath(); for (var c = 0; c < CR.length; c++) ctx.lineTo(CR[c][0], CR[c][1]); ctx.closePath();
+      ctx.fillStyle = goldFill(ctx, -62, 0); ctx.fill();
+      ctx.save(); ctx.clip(); sweep(ctx, t, reduced, 2.6, -50, 50, -62, 0, 0.6);
+      ctx.fillStyle = 'rgba(122,74,6,.28)'; ctx.beginPath(); ctx.moveTo(26, -26); ctx.lineTo(50, -50); ctx.lineTo(44, 0); ctx.lineTo(30, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.beginPath(); for (c = 0; c < CR.length; c++) ctx.lineTo(CR[c][0], CR[c][1]); ctx.closePath(); ink(ctx, null, 3);
+      box(ctx, -48, -14, 96, 16, 6, goldFill(ctx, -14, 2, true), 3);                                                  // the band, set with gems
+      [['#ff5d8f', -30], ['#4cc3f0', 0], ['#35c977', 30]].forEach(function (g, i) {
+        ctx.save(); ctx.translate(g[1], -6); ctx.rotate(Math.PI / 4); box(ctx, -4.5, -4.5, 9, 9, 2, g[0], 2); ctx.restore();
+        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(g[1] - 2.5, -9.5, 2.2, 2.2);
+      });
+      [[-50, -50], [0, -62], [50, -50]].forEach(function (b) { circ(ctx, b[0], b[1] - 5, 6, '#ffe27a', 2.6); ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(b[0] - 2, b[1] - 7, 1.8, 0, TAU); ctx.fill(); });
+      ctx.save(); ctx.translate(0, -32); ctx.rotate(Math.PI / 4); box(ctx, -7, -7, 14, 14, 3, '#ff6257', 2.5); ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(-4, -38, 3, 3);
+      glints(ctx, t, reduced, [-34, -40, 20, -56, 40, -10], 7, 1.7);
+      ctx.restore();
     } else if (L.topper === 'horn') {
       box(ctx, x - 4, -250, 8, 34, 3, '#8c93b0', 2.5);
       ctx.save(); ctx.translate(x, -256);
@@ -333,15 +433,21 @@
     // wheel wells, then the body over them
     for (var i = 0; i < 2; i++) { ctx.beginPath(); ctx.arc(WHEELS[i], -WHEEL_R, 34, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#20243a'; ctx.fill(); }
     ctx.translate(0, bounce);
-    bodyPath(ctx); ctx.fillStyle = L.paint; ctx.fill();
+    bodyPath(ctx); ctx.fillStyle = L.gold ? goldBody(ctx) : L.paint; ctx.fill();
     ctx.save(); bodyPath(ctx); ctx.clip();
-    wrapArt(ctx, L, t);
+    if (L.gold) {                                                                                // solid gold: chrome-like reflection lines
+      ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(-190, -186, 380, 5); ctx.fillRect(-190, -176, 380, 2);
+      ctx.fillStyle = 'rgba(122,74,6,.22)'; ctx.fillRect(-190, -120, 380, 3);
+    }
+    wrapArt(ctx, L, t, red);
+    if (L.gold) sweep(ctx, t, red, 3.6, -180, 182, -212, -36);
     ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(-176, -208, 290, 6);                   // light from the top left
     ctx.fillStyle = 'rgba(27,31,59,.16)'; ctx.fillRect(-190, -64, 380, 40);                      // the skirt sits in shade
     ctx.fillStyle = L.accent; ctx.fillRect(-190, -66, 380, 4);
     if (squeezyWrap && SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, -136, -136, 108, { rot: -0.08 });
     ctx.restore();
     bodyPath(ctx); ink(ctx, null, 3.5);
+    if (L.gold || L.wrap === 'gold') glints(ctx, t, red, L.gold ? [-150, -196, 60, -190, 160, -64, -20, -50] : [40, -70, -60, -58], 7, 0.5);
     // cab: side window with the driver, door with the Squeezy badge, lights and bumpers
     ctx.beginPath(); ctx.moveTo(92, -196); ctx.lineTo(112, -196); ctx.quadraticCurveTo(116, -196, 118, -191); ctx.lineTo(138, -140); ctx.lineTo(92, -140); ctx.closePath();
     ink(ctx, night > 0.4 ? '#4a5a8a' : '#bfe6ff', 3);
@@ -394,7 +500,7 @@
     topperArt(ctx, L, t, red, open);
     if (night > 0.05) { glow(ctx, '#fff1bf', 190, -100, 36, night); if (drive > 0) glow(ctx, '#fff1bf', 250, -80, 70, night * 0.5); glow(ctx, '#ff5a4a', -186, -90, 18, night * 0.8); }
     ctx.translate(0, -bounce);
-    for (i = 0; i < 2; i++) wheel(ctx, WHEELS[i], rot, L.accent === INK ? '#c9cde6' : mix(L.accent, '#e6e9f5', 0.4));
+    for (i = 0; i < 2; i++) wheel(ctx, WHEELS[i], rot, L.gold ? '#f5c02c' : L.accent === INK ? '#c9cde6' : mix(L.accent, '#e6e9f5', 0.4));
     puffs(ctx, -188, -42, t, drive, 1);
     ctx.restore();
   }

@@ -10,7 +10,8 @@
  *   floatText(text, sx, sy, {color, size})
  *   confetti({x, y, count})
  *   burst(kind, sx, sy, {count, angle, power})   kind: spark twinkle star heart note drop slice
- *                                                puff dust steam leaf confetti coin (default spark)
+ *                                                puff dust steam leaf confetti coin juice wedge
+ *                                                goldRain coinRain (default spark)
  *   coinsTo(sx, sy, target, count)               target = DOM element | {x, y} | null (cash readout)
  * }
  */
@@ -246,6 +247,13 @@
     return true;
   }
 
+  /** color 'gold': polished gold letters, a bright top, a dark horizon band, a warm bounce at the foot */
+  function goldText(g, size) {
+    var q = g.createLinearGradient(0, -size * 0.42, 0, size * 0.42);
+    q.addColorStop(0, '#fffbe0'); q.addColorStop(0.3, '#ffe066'); q.addColorStop(0.5, '#f5b417'); q.addColorStop(0.56, '#b86d04');
+    q.addColorStop(0.72, '#f2b52a'); q.addColorStop(1, '#ffe58a');
+    return q;
+  }
   /** chunky display text with an ink outline, cached by content */
   function textSprite(text, size, color, framed) {
     var key = text + '|' + size + '|' + color + (framed ? '|f' : ''), s = tcache.get(key);
@@ -262,7 +270,7 @@
       g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
       var y = size * 0.03;
       g.strokeStyle = INK; g.lineWidth = size * 0.24; g.strokeText(text, 0, y + size * 0.085); g.strokeText(text, 0, y);
-      g.fillStyle = color; g.fillText(text, 0, y);
+      g.fillStyle = color === 'gold' ? goldText(g, size) : color; g.fillText(text, 0, y);
       g.save(); g.beginPath(); g.rect(-w / 2, -h / 2, w, h * 0.47); g.clip();       // glossy top half
       g.fillStyle = 'rgba(255,255,255,.32)'; g.fillText(text, 0, y); g.restore();
     });
@@ -321,7 +329,13 @@
     ghost: { spr: 'ghost', a: -HALF, sp: 0.3, v0: 26, v1: 36, g: -8, drag: 0.4, l0: 1.7, l1: 1.7, s0: 1, s1: 1, e: 0.75, al: 0.8, fi: 0.15, fo: 0.85, sway: 10, fl: 3, rot: 0.3 },
     soft: { spr: 'puff', v0: 10, v1: 45, g: -24, drag: 2, l0: 0.9, l1: 1.4, s0: 0.45, s1: 0.65, e: 2.3, al: 0.45, fo: 0.9, vr: 0.6, j: 14 },
     mote: { spr: 'glow', z: 2, a: -HALF, sp: 1.6, v0: 40, v1: 130, g: -70, drag: 1.3, l0: 0.6, l1: 1.05, s0: 0.45, s1: 0.85, e: 0.2, j: 70 },
-    wheel: { spr: 'dust', sp: 0.9, v0: 30, v1: 90, g: -40, drag: 3.2, l0: 0.35, l1: 0.6, s0: 0.16, s1: 0.28, e: 2, al: 0.75, fo: 0.7, vr: 1.5, j: 5 }
+    wheel: { spr: 'dust', sp: 0.9, v0: 30, v1: 90, g: -40, drag: 3.2, l0: 0.35, l1: 0.6, s0: 0.16, s1: 0.28, e: 2, al: 0.75, fo: 0.7, vr: 1.5, j: 5 },
+    // the perfect squeeze and the golden moments (Chapter 2, franchising, the legend)
+    juice: { spr: 'drop', a: -HALF, sp: 2.6, v0: 200, v1: 520, g: 1100, drag: 0.4, l0: 0.5, l1: 0.85, s0: 0.6, s1: 1.15, e: 0.6, aim: 1 },
+    wedge: { spr: 'slice', a: -HALF, sp: 2.4, v0: 260, v1: 560, g: 900, drag: 0.9, l0: 0.8, l1: 1.15, s0: 0.75, s1: 1.15, vr: 11, pop: 1 },
+    goldRain: { spr: 'sparkle', z: 2, a: HALF, sp: 0.5, v0: 40, v1: 150, g: 50, drag: 0.3, l0: 1.8, l1: 3, s0: 0.45, s1: 1.05, e: 0.6, tw: 1, fl: 9, vr: 2, sway: 18, jw: 1, dl: 0.012, fi: 0.1, fo: 0.35 },
+    coinRain: { spr: 'coin', frames: 1, a: HALF, sp: 0.4, v0: 90, v1: 220, g: 420, drag: 0.4, l0: 1.6, l1: 2.6, s0: 0.75, s1: 1.05, jw: 1, dl: 0.035, fi: 0.08, fo: 0.25, rot: 0.8 },
+    starRain: { spr: 'star', a: HALF, sp: 0.5, v0: 50, v1: 160, g: 150, drag: 0.5, l0: 1.9, l1: 2.9, s0: 0.4, s1: 0.85, vr: 3, rot: 0.6, sway: 24, fl: 4, jw: 1, dl: 0.025, fi: 0.08, fo: 0.3, pop: 1 }
   };
 
   /** scale a particle count for reduced motion and for how full the pool is */
@@ -470,10 +484,11 @@
     emit(R.star, 12 * k, x, y, null, k); emit(R.spark, 10 * k, x, y, null, 1.2 * k); emit(R.pop, 1, x, y);
     ring(x, y, 8, 80 * k, 0.45, '#ffd83d', 5);
   }
-  function launch() {
+  function launch(cols) {
     var V = SS.view, G = 760, v = Math.sqrt(2 * G * V.h * (0.42 + rnd() * 0.36)), p = emit(R.shell, 1, V.w * (0.1 + rnd() * 0.8), V.h + 8);
     if (!p) return;
-    p.vx = (rnd() - 0.5) * 140; p.vy = -v; p.g = G; p.life = v / G * 0.93; p.trail = 2; p.end = END_BOOM; p.ci = (rnd() * 6) | 0;
+    p.vx = (rnd() - 0.5) * 140; p.vy = -v; p.g = G; p.life = v / G * 0.93; p.trail = 2; p.end = END_BOOM;
+    p.ci = cols ? cols[(rnd() * cols.length) | 0] : (rnd() * 6) | 0;
   }
   function boom(x, y, ci) {
     var kind = rnd(), c2 = (ci + 1 + ((rnd() * 5) | 0)) % 7;
@@ -481,7 +496,7 @@
     if (kind < 0.3) { emit(R.fwRing, 34, x, y, null, 1, S.glows[ci]); emit(R.fw, 16, x, y, null, 0.5, S.glows[c2]); }
     else if (kind < 0.6) { emit(R.fw, 26, x, y, null, 1, S.glows[ci]); emit(R.fw, 22, x, y, null, 0.6, S.glows[c2]); }
     else emit(R.fw, 50, x, y, null, 1, S.glows[ci]);
-    emit(R.fall, 9, x, y);
+    emit(R.fall, ci === 1 ? 22 : 9, x, y);                // gold bursts leave a willow of glitter drifting down
   }
 
   /* ------------------------------------------------------------------ *
@@ -510,7 +525,7 @@
       if (a.t < 0) continue;
       if (a.hit && a.t >= a.hitAt) { k = a.hit; a.hit = 0; impact(a, k); }
       if (a.type === 'show' && (a.next -= dt) <= 0) {
-        launch();
+        launch(a.cols);
         a.next = a.t > a.max - 1.3 ? 0.1 + rnd() * 0.1 : 0.24 + rnd() * 0.36;
       }
     }
@@ -949,6 +964,57 @@
       ring(x, y, 6, 56 * s, 0.4, '#ffd83d', 3);
     }
   });
+
+  /* The perfect squeeze, franchising, Chapter 2 and the legend ------------------------------------------ */
+  var GOLDS = [1, 1, 6, 0];                               // gold-heavy fireworks: yellow, yellow, white, cherry
+  function meterAt() { var m = SS.Actors && SS.Actors.meterPos ? SS.Actors.meterPos() : null; return m && num(m.x) && num(m.y) ? m : null; }
+  on('squeeze', function (p, V) {
+    var q = stand(PITCHER_DX, COUNTER_UP + 14), x = q.x, y = q.y, m = meterAt(), mx = m ? m.x : x, my = m ? m.y : y - 120 * U;
+    var combo = num(p.combo) ? p.combo : 0, bonus = num(p.bonus) ? p.bonus : 0, k = clamp(1 + Math.max(0, combo - 1) * 0.12, 1, 1.6), size, spr;
+    if (p.grade === 'perfect') {
+      emit(R.boom, 1, x, y, null, 1, S.glows[1]); emit(R.wedge, Math.round(9 * k), x, y, null, k); emit(R.juice, Math.round(26 * k), x, y, -HALF, k, juice());
+      emit(R.spark, 14, x, y, null, 1.5 * k); emit(R.twinkle, 8, mx, my);
+      ring(x, y, 10, 130 * U * k, 0.5, '#ffd83d', 7); ring(x, y, 10, 86 * U * k, 0.42, '#ffffff', 3, 0.07);
+      if (m) { ring(mx, my, 8, m.w * 0.7, 0.45, '#ffd94a', 5); emit(R.star, 6, mx, my, null, 0.8); }
+      FX.shake(3.5, 0.16);
+      size = stampSize(0.46); spr = textSprite('PERFECT!', size, 'gold');
+      // over the meter, and over the stand even when the meter ducked below it
+      var py = Math.max(spr.h * 0.6 + 6, Math.min(my - (m ? m.h * 2.4 : 40) - spr.h * 0.3, y - 150 * U)), ph = spr.h, px = clamp(mx, spr.w / 2 + 8, Math.max(spr.w / 2 + 8, V.w - spr.w / 2 - 8));
+      stamp('PERFECT!', px, py, { color: 'gold', size: size, rot: -0.06, max: 1.05, hit: lowMo ? 0 : 1 });
+      if (!lowMo) act({ type: 'shine', z: 1, t: -0.24, max: 0.42, x0: px - spr.w * 0.55, x1: px + spr.w * 0.55, y: py, h: spr.h * 0.95 });   // a glint across the gold letters
+      if (bonus > 0) FX.floatText('+' + bonus + (bonus === 1 ? ' cup' : ' cups'), x + 40 * U, y - 10 * U, { size: 22, color: '#fff4b8' });
+      if (combo >= 2) {                                   // the combo grows with every perfect in a row
+        size = stampSize(clamp(0.26 + combo * 0.03, 0.3, 0.44)); spr = textSprite('x' + combo + ' COMBO', size, '#ff9f43', true);   // under PERFECT!, over the meter as it pops away
+        stamp('x' + combo + ' COMBO', clamp(mx + spr.w * 0.12, spr.w / 2 + 8, Math.max(spr.w / 2 + 8, V.w - spr.w / 2 - 8)), py + ph * 0.45 + spr.h * 0.5,
+          { color: combo >= 5 ? '#ff5d8f' : '#ff9f43', size: size, framed: true, slam: 1, rot: 0.08, max: 1.2, delay: lowMo ? 0 : 0.16, hit: lowMo ? 0 : 3 });
+        if (combo >= 5) emit(R.confetti, 40, mx, my);
+      }
+    } else if (p.grade === 'good') {
+      emit(R.drop, 9, x, y, -HALF, 0.9, juice()); emit(R.spark, 5, x, y); emit(R.pop, 1, x, y);
+      FX.floatText('Good', mx, my - (m ? m.h : 20), { size: 22, color: '#8ff0b4' });
+    } else {
+      emit(R.puff, 3, x, y - 6 * U, -HALF, 0.5);
+    }
+  });
+  /** fireworks over the street: a show of shells, gold-heavy when cols is given */
+  function fireworks(sec, cols) {
+    var V = SS.view, i;
+    if (lowMo) { emit(R.goldRain, 90, V.w / 2, -12); emit(R.twinkle, 24, V.w / 2, V.h * 0.3); return; }
+    for (i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'show') acts.splice(i, 1);
+    act({ type: 'show', z: 0, t: 0, max: sec, next: 0, cols: cols });
+  }
+  /** a golden sparkle shower over the whole screen, coins tumbling through it */
+  function goldShower(n) {
+    var V = SS.view;
+    emit(R.goldRain, n, V.w / 2, -16);
+    if (!lowMo) { emit(R.coinRain, Math.round(n / 5), V.w / 2, -24); emit(R.starRain, Math.round(n / 4), V.w / 2, -20); flash('#ffd94a', 0.22, 0.6); }   // inked stars and coins read on a bright sky
+  }
+  on('franchise', function () { fireworks(6.5, GOLDS); goldShower(70); FX.shake(4, 0.3); });
+  on('legend', function (p, V) {
+    fireworks(8.5, GOLDS); goldShower(120);
+    if (!lowMo) { emit(R.cannon, 80, -6, V.h + 6, -1.05, clamp(V.h / 720, 0.75, 1.35) / U); emit(R.cannon, 80, V.w + 6, V.h + 6, -Math.PI + 1.05, clamp(V.h / 720, 0.75, 1.35) / U); FX.shake(6, 0.4); }
+  });
+  on('chapter', function () { goldShower(110); });
 
   /* "Mom Got Groceries!": the bags land at the stand and everything inside flies to its stock count -------- */
   var GS = null;                                          // grocery sprites, painted on first use
