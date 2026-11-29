@@ -743,10 +743,11 @@
         h('h3', { class: 'win-title display' }, 'Lemonade mogul'),
         h('p', { class: 'win-text' }, can ? 'From one pitcher on Maple Street to $10,000 in sales. Now franchise it: open Franchise #2 in a fresh town and earn Golden Zest for perks that last forever.'
           : 'From one pitcher on Maple Street to $10,000 in sales. The whole town knows your stand, and most of it is standing in your line.'),
+        ch2,                                                    // the news before the numbers: on a short screen the tiles scroll under the buttons
         h('div', { class: 'win-grid' + (can ? ' win-grid--fr' : '') },
           statTile('Total sales', s.lifetimeEarnings, SS.fmtMoney), statTile('Cups poured', s.lifetimeCups, SS.fmtInt), statTile('Days open', st.days, SS.fmtInt),
           statTile('Best day', st.bestProfit, SS.fmtMoney), statTile('Tips', st.tips, SS.fmtMoney), statTile('Stars', s.reputation, stars1)),
-        ch2, acts);
+        acts);
     close = openLayer({ id: 'win', title: again ? 'Mogul again!' : 'You did it!', icon: 'trophy', body: body, onClose: celeClosed });
   }
 
