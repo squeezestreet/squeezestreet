@@ -69,6 +69,15 @@
   var GROC_LINES = ['A big restock just landed at the stand.', 'She said she was just popping out. Look at all this!', 'Mom always knows what we need.'];
   /** the food truck button appears once the truck is for sale or owned */
   function truckShown() { var s = SS.state; return !!(s && (s.truck || sim('truckUnlocked'))); }
+  /* franchising (the contract in core.js): the sim's numbers when it has them, else what the state holds */
+  function frInfo() { var f = sim('franchiseInfo'); return f && typeof f === 'object' ? f : null; }
+  function frState() { var f = SS.state && SS.state.franchise; return f && typeof f === 'object' ? f : {}; }
+  function frLevel() { var f = frInfo(); return Math.max(0, Math.floor(Number(f ? f.level : frState().level) || 0)); }
+  function frCh2() { var f = frInfo(); return !!(f ? f.ch2 : frState().ch2); }
+  /** Franchise HQ shows in the HUD once Chapter 2 is open or a franchise has been handed over */
+  function frShown() { return !!(SS.Screens && (frCh2() || frLevel() > 0)); }
+  function openGoals(ch) { if (SS.Screens && SS.Screens.open) { try { SS.Screens.open('goals', { chapter: ch }); } catch (e) { warn('Screens.open', e); } } }
+  function squeezeOn() { return !!(SS.Sim && typeof SS.Sim.squeezeInfo === 'function'); }
 
   /* ------------------------------------------------------------------ *
    * HUD
@@ -77,7 +86,8 @@
 
   function buildHud() {
     hud.dayNum = h('b', { class: 'hud-day-num display num' }, '1');
-    hud.day = h('div', { class: 'hud-bar hud-day' }, h('span', { class: 'label' }, 'Day'), hud.dayNum);
+    hud.frBadge = h('span', { class: 'hud-fr num', hidden: true });                       // "#2": which franchise this is
+    hud.day = h('div', { class: 'hud-bar hud-day' }, h('span', { class: 'label' }, 'Day'), hud.dayNum, hud.frBadge);
 
     hud.locIco = h('span', { class: 'hud-ico' });
     hud.locName = h('span', { class: 'hud-loc-name' });
@@ -109,8 +119,9 @@
 
     hud.snd = btn('btn btn--icon', null, toggleSound);
     hud.truck = btn('btn btn--icon hud-truck', ico('truck'), function () { openScreen('campaign'); }, { 'aria-label': 'Food truck', title: 'Food truck', hidden: !truckShown() });
+    hud.fr = btn('btn btn--icon hud-frbtn', ico('franchise'), function () { openScreen('franchise'); }, { 'aria-label': 'Franchise HQ', title: 'Franchise HQ', hidden: !frShown() });
     hud.btns = h('div', { class: 'hud-btns' },
-      hud.truck,
+      hud.fr, hud.truck,
       btn('btn btn--icon', ico('brush'), function () { openScreen('custom'); }, { 'aria-label': 'Customise', title: 'Customise' }),
       btn('btn btn--icon', ico('trophy'), function () { openScreen('goals'); }, { 'aria-label': 'Goals', title: 'Goals' }),
       hud.snd,
@@ -164,6 +175,7 @@
     if (open === !hud.menu.hidden) return;
     if (open) {
       var items = [menuItem('trophy', 'Goals', function () { openScreen('goals'); })];
+      if (frShown()) items.push(menuItem('franchise', 'Franchise HQ', function () { openScreen('franchise'); }));
       if (phase === 'day') items.push(menuItem('pause', 'Pause', function () { SS.setPaused(true); }));
       else items.push(menuItem('map', 'Map', function () { openScreen('map'); }));
       items.push(menuItem('brush', 'Customise', function () { openScreen('custom'); }));
@@ -230,6 +242,16 @@
     setRep(s.reputation);
     setCash(s.cash, false);
     refreshSound();
+    refreshFranchise();
+  }
+  function refreshFranchise() {
+    if (!hud.frBadge) return;
+    var lvl = frLevel();
+    hud.frBadge.hidden = lvl < 1;
+    put(hud.frBadge, '#' + (lvl + 1));
+    hud.frBadge.title = 'Franchise #' + (lvl + 1);
+    hud.day.setAttribute('aria-label', 'Day ' + (SS.state && SS.state.day || 1) + (lvl > 0 ? ', franchise number ' + (lvl + 1) : ''));
+    hud.fr.hidden = !frShown();
   }
 
   function flushDelta() {
@@ -301,27 +323,33 @@
     bar.closeBtn = btn('btn btn--sm btn--primary', 'Close up early', onCloseEarly);
     bar.float = h('div', { class: 'daybar-float', role: 'status', hidden: true }, bar.floatIco, bar.floatMeter, bar.floatText, bar.closeBtn);
     bar.goalText = h('span', { class: 'daybar-goal-text' });
-    bar.goal = h('div', { class: 'chip daybar-goal', hidden: true }, ico('trophy'), bar.goalText);
+    bar.goalIco = h('span', { class: 'hud-ico' });
+    bar.goal = h('div', { class: 'chip daybar-goal', hidden: true }, bar.goalIco, bar.goalText);
     bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.goal, ctl, stats);
     R.daybar.replaceChildren(bar.panel);
   }
 
-  /** The first goal not reached yet ('Next: Lunch rush 14/25'), hidden once every goal is done. Runs on sales, not per frame. */
+  /** The first goal not reached yet ('Next: Lunch rush 14/25'), hidden once every goal is done. Runs on sales, not per frame.
+   *  Chapter 2 goals wait until Chapter 2 is open; once Chapter 1 is done they come next, in gold. */
   function refreshGoal() {
     if (!bar.goal) return;
-    var m = null, p = null, i;
+    var m = null, p = null, i, ch2 = frCh2();
     for (i = 0; i < D.milestones.length && !m; i++) {
+      if (D.milestones[i].chapter === 2 && !ch2) continue;
       p = sim('milestoneProgress', D.milestones[i].id);
       if (p && !p.done && p.value < p.target) m = D.milestones[i];          // reached goals pay at closing: already behind us
     }
     bar.goal.hidden = !m;
     bar.panel.classList.toggle('has-goal', !!m);
     if (!m) return;
+    var gold = m.chapter === 2, lead = gold ? 'Empire: ' : 'Next: ';
+    bar.goal.classList.toggle('is-gold', gold);
+    setIcon(bar.goalIco, gold ? 'crown' : 'trophy');
     // a count shows when it means something now: best-day profit only moves at closing, and a yes/no goal ('Fresh air') needs its how
-    if (p.target <= 1 || m.kind === 'dayProfit') { put(bar.goalText, 'Next: ' + String(m.desc || m.title).replace(/\.$/, '')); return; }
-    var cur = m.kind === 'lifetime' ? SS.CURRENCY : '';
+    if (p.target <= 1 || m.kind === 'dayProfit' || m.kind === 'franchises') { put(bar.goalText, lead + String(m.desc || m.title).replace(/\.$/, '')); return; }
+    var cur = m.kind === 'lifetime' || m.kind === 'career' || m.kind === 'truckProfit' ? SS.CURRENCY : '';
     var f = function (v) { return m.kind === 'rep' ? stars1(v) : cur + SS.fmtInt(Math.floor(Math.max(0, v))); };
-    put(bar.goalText, 'Next: ' + m.title + ' ' + f(p.value) + '/' + f(p.target));
+    put(bar.goalText, lead + m.title + ' ' + f(p.value) + '/' + f(p.target));
   }
 
   function onBell() {
@@ -352,14 +380,14 @@
     refreshGoal();
   }
   /** mode 1: mixing a batch, 2: sold out (Close up early asks first), 3: a rainy day gone quiet (Close up early closes) */
-  function setFloat(mode, out) {
-    dv.fm = mode; dv.out = out;
+  function setFloat(mode, out, sqz) {
+    dv.fm = mode; dv.out = out; dv.sqz = sqz;
     bar.float.hidden = !mode;
     bar.float.classList.toggle('is-out', mode === 2);
     bar.float.classList.toggle('is-wet', mode === 3);
     bar.floatMeter.hidden = mode !== 1;
     bar.closeBtn.hidden = mode < 2;
-    if (mode === 1) { setIcon(bar.floatIco, 'juicer'); put(bar.floatText, 'Tap the stand to squeeze faster'); }
+    if (mode === 1) { setIcon(bar.floatIco, sqz ? 'squeeze' : 'juicer'); put(bar.floatText, sqz ? 'Hit the gold zone for extra cups' : 'Tap the stand to squeeze faster'); }
     else if (mode === 2) { setIcon(bar.floatIco, 'warning'); put(bar.floatText, 'Out of ' + itemName(out)); }
     else if (mode === 3) { setIcon(bar.floatIco, out === 'storm' ? 'storm' : 'rain'); put(bar.floatText, 'Quiet day'); }
   }
@@ -430,7 +458,8 @@
     var wet = dv.wet && t < 1;
     // (the mixing hint waits while the stand coach tip says the same thing)
     var out = td.soldOut || (wet ? wx : ''), mode = td.soldOut ? 2 : wet ? 3 : brewing && dv.brewLong && !tutOn('stand') ? 1 : 0;
-    if (dv.fm !== mode || dv.out !== out) setFloat(mode, out);
+    var sq = mode === 1 && squeezeOn() ? sim('squeezeInfo') : null, sqz = sq && !sq.judged ? 1 : 0;     // the first tap of a batch is judged on the meter
+    if (dv.fm !== mode || dv.out !== out || dv.sqz !== sqz) setFloat(mode, out, sqz);
   }
 
   /* ------------------------------------------------------------------ *
@@ -486,6 +515,7 @@
    * Modals (one at a time; a confirm may sit on top of one)
    * ------------------------------------------------------------------ */
   var layers = [], pausedByModal = false, prevPaused = false, uid = 0;
+  var ceremonyOn = false;                                       // the franchise ceremony (screens.js) is on screen
 
   function focusables(box) {
     var list = box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'), out = [];
@@ -498,7 +528,7 @@
     if (open && !pausedByModal && inDay) { pausedByModal = true; prevPaused = SS.paused; SS.setPaused(true); }
     else if (!open && pausedByModal) { pausedByModal = false; if (inDay) SS.setPaused(prevPaused); }
     layoutToasts();
-    if (R.banner) R.banner.classList.toggle('is-held', open);      // news waits until the modal closes
+    if (R.banner) R.banner.classList.toggle('is-held', open || ceremonyOn);      // news waits until the modal (or the franchise ceremony) is gone
     if (!open) pumpBanners();
   }
   function openLayer(o) {
@@ -520,7 +550,7 @@
       if (i >= 0) layers.splice(i, 1);
       if (SS.reduced()) L.el.remove();
       else { L.el.classList.add('is-closing'); setTimeout(function () { L.el.remove(); }, 170); }
-      if (o.onClose) { try { o.onClose(); } catch (e) { warn('modal onClose', e); } }
+      if (o.onClose) { try { o.onClose(quiet === true); } catch (e) { warn('modal onClose', e); } }   // quiet: swept away, not closed by the player
       SS.emit('ui:close', { name: L.id });
       if (quiet === true) return;                             // being replaced or swept away: no sound, no focus move
       SS.sfx('close');
@@ -559,7 +589,7 @@
     o = o || {};
     return new Promise(function (resolve) {
       var result = false, close = null;
-      var yes = btn('btn ' + (o.danger ? 'btn--danger' : 'btn--primary'), o.yes || 'OK', function () { result = true; if (close) close(); });
+      var yes = btn('btn ' + (o.danger ? 'btn--danger' : o.gold ? 'btn--gold' : 'btn--primary'), o.yes || 'OK', function () { result = true; if (close) close(); });
       var no = btn('btn', o.no || 'Cancel', function () { if (close) close(); });
       (o.danger ? no : yes).setAttribute('data-autofocus', '');
       var body = h('div', { class: 'modal-confirm' }, h('p', { class: 'modal-text' }, o.text || ''), h('div', { class: 'modal-actions' }, no, yes));
@@ -639,30 +669,133 @@
       h('ol', { class: 'modal-how-list' }, HOW.map(function (r) {
         return h('li', { class: 'modal-how-item' }, ico(r[0], 'ico--lg'), h('div', null, h('b', null, r[1]), h('p', null, r[2])));
       })),
-      h('p', { class: 'modal-how-goal well' }, ico('trophy'), ' Earn $10,000 in total sales and the whole town will call you the lemonade mogul.'),
+      h('p', { class: 'modal-how-goal well' }, ico('trophy'), ' Earn $10,000 in total sales and the whole town will call you the lemonade mogul.',
+        h('span', { class: 'modal-how-fr' }, ico('franchise'), ' Then franchise: hand the stand over, start fresh in a new town, and spend Golden Zest on perks that last forever.')),
       btn('btn btn--primary btn--block', 'Got it', function () { if (close) close(); }));
     close = openLayer({ id: 'howto', title: 'How to play', icon: 'info', body: body });
     return close;
   }
 
-  function openWin() {
+  /* ------------------------------------------------------------------ *
+   * Celebrations: the win (Lemonade mogul, every run), Chapter 2 opening and the legend. They queue, one card at a
+   * time, never over another modal or the franchise ceremony; a win that opens Chapter 2 tells both on one card.
+   * ------------------------------------------------------------------ */
+  var celeQ = [], celeP = {}, celeT = 0;
+  function cele(kind, p) {
+    if (celeQ.indexOf(kind) < 0) celeQ.push(kind);
+    celeP[kind] = p || {};
+    clearTimeout(celeT); celeT = setTimeout(nextCele, 1100);
+  }
+  function nextCele() {
+    clearTimeout(celeT); celeT = 0;
+    if (!celeQ.length || phase === 'title') return;
+    if (layers.length || ceremonyOn) { celeT = setTimeout(nextCele, 700); return; }      // after the open card
+    var k = celeQ.indexOf('win') >= 0 ? 'win' : celeQ[0], chap = k === 'win' && celeQ.indexOf('chapter') >= 0;
+    celeQ = celeQ.filter(function (x) { return x !== k && !(chap && x === 'chapter'); });
+    if (k === 'win') openWin(celeP.win, chap); else if (k === 'chapter') openChapter(); else if (k === 'legend') openLegend();
+  }
+  function celeClosed(quiet) {
+    if (quiet) return;
+    if (celeQ.length) { clearTimeout(celeT); celeT = setTimeout(nextCele, 450); }
+    else if (readyP) setTimeout(showReady, 350);
+  }
+  function celeDrop() { celeQ = []; clearTimeout(celeT); celeT = 0; readyP = null; }
+  function canFranchise() { return !!(SS.Screens && SS.Screens.franchise && SS.Sim && typeof SS.Sim.franchise === 'function' && frInfo()); }
+  function burst(count) {
+    var FX = SS.FX;
+    if (FX && FX.confetti && !SS.reduced()) { try { FX.confetti({ y: (SS.view && SS.view.h || 600) * 0.16, count: count || 90 }); } catch (e) { warn('FX.confetti', e); } }
+  }
+  function statTile(label, value, fmt) {
+    var v = h('b', { class: 'win-val display num' }, fmt(0));
+    setTimeout(function () { SS.countTo(v, Number(value) || 0, { from: 0, fmt: fmt, ms: 1500 }); }, 400);
+    return h('div', { class: 'win-stat well' }, h('span', { class: 'label' }, label), v);
+  }
+  function chapterCount() { return D.milestones.filter(function (m) { return m.chapter === 2; }).length; }
+
+  /** Lemonade mogul. The first time: the full card (and Chapter 2 opening, when it came with it); later runs: a short one. */
+  function openWin(p, chap) {
     var s = SS.state;
     if (!s || phase === 'title') return;
-    var st = s.stats || {}, close = null;
-    function tile(label, value, fmt) {
-      var v = h('b', { class: 'win-val display num' }, fmt(0));
-      setTimeout(function () { SS.countTo(v, Number(value) || 0, { from: 0, fmt: fmt, ms: 1500 }); }, 400);
-      return h('div', { class: 'win-stat well' }, h('span', { class: 'label' }, label), v);
+    var st = s.stats || {}, close = null, f = frInfo(), can = canFranchise();
+    var lvl = Math.max(0, Math.floor(Number(p && p.franchise != null ? p.franchise : f ? f.level : 0) || 0)), n = lvl + 1;
+    var z = Math.max(0, Math.floor(Number(f && f.zestNow) || 0)), again = lvl > 0;
+    // the buttons stay pinned to the bottom of the card while the stats scroll (on short screens the card is taller than the view)
+    var acts = h('div', { class: 'win-acts' }, can ? [
+      btn('btn btn--gold btn--lg btn--block win-go', [ico('franchise'), 'Franchise now (+' + z + ' Zest)'], function () { celeDrop(); if (close) close(); SS.Screens.franchise(); }, { 'data-autofocus': '' }),
+      btn('btn btn--block win-keep', 'Keep playing', function () { if (close) close(); })
+    ] : [btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' })]);
+    var hero = again
+      ? h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), h('span', { class: 'win-seal', html: SS.Screens && SS.Screens.seal ? SS.Screens.seal(n) : '' }))
+      : h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy'));
+    var ch2 = chap ? h('div', { class: 'win-ch2' }, ico('chapter2', 'win-ch2-ico'),
+      h('div', { class: 'win-ch2-text' }, h('span', { class: 'label' }, 'Chapter 2 unlocked'), h('b', { class: 'display' }, 'Empire'),
+        h('span', null, chapterCount() + ' golden goals for your whole career.')),
+      btn('btn btn--sm win-ch2-go', 'See goals', function () { celeDrop(); if (close) close(); openGoals(2); })) : null;
+    var body = again
+      ? h('div', { class: 'win-body win-body--again' }, hero,
+        h('h3', { class: 'win-title display' }, 'Franchise #' + n + ' made it'),
+        h('p', { class: 'win-text' }, can ? 'Another $10,000 stand. Hand it over now for +' + z + ' Golden Zest, or keep selling: every sale past $10,000 makes the hand-over worth more.'
+          : 'Another $10,000 stand. The whole town is in your line again.'),
+        h('div', { class: 'win-grid win-grid--3' }, statTile('Total sales', s.lifetimeEarnings, function (v) { return SS.fmtMoney(v).replace(/\.\d\d$/, ''); }),
+          statTile('Days open', st.days, SS.fmtInt), statTile('Stars', s.reputation, stars1)),
+        acts)
+      : h('div', { class: 'win-body' }, hero,
+        h('h3', { class: 'win-title display' }, 'Lemonade mogul'),
+        h('p', { class: 'win-text' }, can ? 'From one pitcher on Maple Street to $10,000 in sales. Now franchise it: open Franchise #2 in a fresh town and earn Golden Zest for perks that last forever.'
+          : 'From one pitcher on Maple Street to $10,000 in sales. The whole town knows your stand, and most of it is standing in your line.'),
+        ch2,                                                    // the news before the numbers: on a short screen the tiles scroll under the buttons
+        h('div', { class: 'win-grid' + (can ? ' win-grid--fr' : '') },
+          statTile('Total sales', s.lifetimeEarnings, SS.fmtMoney), statTile('Cups poured', s.lifetimeCups, SS.fmtInt), statTile('Days open', st.days, SS.fmtInt),
+          statTile('Best day', st.bestProfit, SS.fmtMoney), statTile('Tips', st.tips, SS.fmtMoney), statTile('Stars', s.reputation, stars1)),
+        acts);
+    close = openLayer({ id: 'win', title: again ? 'Mogul again!' : 'You did it!', icon: 'trophy', body: body, onClose: celeClosed });
+  }
+
+  /** Chapter 2 opens on its own (when it did not come with a win card) */
+  function openChapter() {
+    if (!SS.state || phase === 'title') return;
+    var close = null;
+    var body = h('div', { class: 'win-body ch2-body' },
+      h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('chapter2', 'win-trophy')),
+      h('span', { class: 'label ch2-k' }, 'Chapter 2 unlocked'),
+      h('h3', { class: 'win-title display ch2-title' }, 'Empire'),
+      h('p', { class: 'win-text' }, chapterCount() + ' golden goals that count your whole career and stay done through every franchise. They pay Golden Zest and unlock solid gold looks.'),
+      h('div', { class: 'win-acts' }, btn('btn btn--gold btn--lg btn--block', [ico('crown'), 'See Chapter 2'], function () { if (close) close(); openGoals(2); }, { 'data-autofocus': '' }),
+        btn('btn btn--block', 'Later', function () { if (close) close(); })));
+    close = openLayer({ id: 'chapter', title: 'New chapter!', icon: 'chapter2', body: body, onClose: celeClosed });
+    SS.sfx('fanfare');
+    burst(90);
+  }
+
+  /** Lemonade legend: the crowning goal. Squeezy is cast in gold. */
+  function openLegend() {
+    if (!SS.state || phase === 'title') return;
+    var m = D.byId(D.milestones, 'legend') || { reward: 0, zest: 0 }, close = null;
+    var look = null;
+    ['stand', 'truck'].forEach(function (t) { (D.customSlots[t] || []).forEach(function (slot) { var l = D.custom[t][slot]; if (Array.isArray(l)) l.forEach(function (o) { if (o.req === 'legend') look = o; }); }); });
+    var cv = h('canvas', { class: 'legend-cv', width: 260, height: 260, 'aria-hidden': 'true' });
+    function paint() {
+      var M = SS.Mascot, g = cv.getContext('2d');
+      if (!M || !M.draw) return;
+      g.clearRect(0, 0, 260, 260);
+      M.draw(g, 130, 150, 236, { gold: true });             // his base on the canvas floor, so he stands on the plinth
     }
-    var body = h('div', { class: 'win-body' },
-      h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy')),
-      h('h3', { class: 'win-title display' }, 'Lemonade mogul'),
-      h('p', { class: 'win-text' }, 'From one pitcher on Maple Street to $10,000 in sales. The whole town knows your stand, and most of it is standing in your line.'),
-      h('div', { class: 'win-grid' },
-        tile('Total sales', s.lifetimeEarnings, SS.fmtMoney), tile('Cups poured', s.lifetimeCups, SS.fmtInt), tile('Days open', st.days, SS.fmtInt),
-        tile('Best day', st.bestProfit, SS.fmtMoney), tile('Tips', st.tips, SS.fmtMoney), tile('Stars', s.reputation, stars1)),
-      btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' }));
-    close = openLayer({ id: 'win', title: 'You did it!', icon: 'trophy', body: body });
+    var chips = h('div', { class: 'legend-chips' },
+      m.reward > 0 ? h('span', { class: 'chip chip--lemon num' }, ico('coin'), '+' + SS.fmtMoney(m.reward).replace(/\.00$/, '')) : null,
+      m.zest > 0 ? h('span', { class: 'chip chip--gold num' }, ico('zest'), '+' + m.zest + ' Zest') : null,
+      look ? h('span', { class: 'chip' }, ico('decor'), look.label) : null);
+    var body = h('div', { class: 'win-body legend-body' },
+      h('div', { class: 'win-hero win-hero--gold legend-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), cv, h('i', { class: 'legend-plinth' }),
+        h('i', { class: 'legend-twinkle', style: '--x:18%;--y:22%;--d:0s' }), h('i', { class: 'legend-twinkle', style: '--x:80%;--y:30%;--d:.7s' }), h('i', { class: 'legend-twinkle', style: '--x:72%;--y:70%;--d:1.3s' })),
+      h('span', { class: 'label ch2-k' }, 'Chapter 2 crowned'),
+      h('h3', { class: 'win-title display ch2-title' }, 'Lemonade legend'),
+      h('p', { class: 'win-text' }, '$250,000 in sales over your whole career. The town just unveiled a golden statue of Squeezy in your honour.'),
+      chips,
+      h('div', { class: 'win-acts' }, look ? btn('btn btn--gold btn--lg btn--block', [ico('brush'), 'Put up the statue'], function () { if (close) close(); openScreen('custom'); }, { 'data-autofocus': '' }) : null,
+        btn('btn btn--block' + (look ? '' : ' btn--go btn--lg'), 'Take a bow', function () { if (close) close(); }, look ? null : { 'data-autofocus': '' })));
+    close = openLayer({ id: 'legend', title: 'Legend!', icon: 'crown', body: body, onClose: celeClosed });
+    paint();
+    setTimeout(paint, 300);                                 // the mascot sprite can land a moment later
   }
 
   /* ------------------------------------------------------------------ *
@@ -713,7 +846,7 @@
     pumpBanners();
   }
   function pumpBanners() {
-    while (bannersLive < 1 && bannerQ.length && !layers.length) showBanner(bannerQ.shift());
+    while (bannersLive < 1 && bannerQ.length && !layers.length && !ceremonyOn) showBanner(bannerQ.shift());
   }
   function showBanner(o) {
     var gen = bannerGen, ms = o.ms || (bannerQ.length > 1 ? 2200 : o.goal ? 4200 : 3400);
@@ -773,7 +906,28 @@
     refreshGoal();
     var lr = SS.state && SS.state.lastResult;
     if (phase === 'results' && lr && Array.isArray(lr.milestones) && lr.milestones.indexOf(p.id) >= 0) return;   // the results card lists the day's goals
-    banner({ icon: 'trophy', label: 'Goal complete', title: p.title || 'Nicely done', reward: Number(p.reward) || 0, kind: 'goal', goal: true, sq: 'cheer' });
+    var m = D.byId(D.milestones, p.id), cash = Number(p.reward) || 0;
+    if (m && m.chapter === 2) {                                 // an Empire goal: gold, with its cash and Zest on one pill
+      var pill = [cash > 0 ? '+' + SS.fmtMoney(cash).replace(/\.00$/, '') : '', m.zest > 0 ? '+' + m.zest + ' Zest' : ''].filter(Boolean).join(' · ');
+      banner({ icon: 'crown', label: 'Empire goal', title: p.title || m.title, pill: pill || null, kind: 'gold', goal: true });
+      return;
+    }
+    banner({ icon: 'trophy', label: 'Goal complete', title: p.title || 'Nicely done', reward: cash, kind: 'goal', goal: true, sq: 'cheer' });
+  }
+  /* 'franchise:ready' comes right after the win: its banner waits until the win card is closed with Keep playing */
+  var readyP = null;
+  function onFranchiseReady(p) { readyP = p || {}; if (!celeQ.length && !layers.length) showReady(); }
+  function showReady() {
+    var p = readyP, z = p ? Math.max(0, Math.floor(Number(p.zest) || 0)) : 0;
+    readyP = null;
+    var f = frInfo();
+    if (!p || phase === 'title' || (f && !f.ready)) return;        // "tap Franchise" only while it can be done (not once the day has started)
+    banner({ icon: 'franchise', label: 'Franchise HQ is open', title: 'Ready to franchise', desc: 'Tap Franchise to hand this stand over' + (z ? ' for +' + z + ' Golden Zest.' : '.'), kind: 'gold', goal: true, sq: 'wow', ms: 5200 });
+  }
+  function onPerk(p) {
+    var def = p && D.perks && D.byId(D.perks, p.id);
+    var info = (sim('perkInfo') || []).filter(function (x) { return x && x.id === p.id; })[0];
+    if (def) toast(def.name + ' level ' + (Math.floor(Number(p.level)) || 1) + (info && info.now ? ': ' + info.now : '') + ', in every franchise.', 'good', def.icon);
   }
 
   /* "Mom Got Groceries!": a beep-beep heads-up, then the big banner listing what she brought (fx.js flies it to the stock) */
@@ -851,13 +1005,14 @@
   /* One tip before day 1, three action prompts while it runs, and two more on the day-2 morning (prep2), then the lesson is over.
    * act: no Next button; it goes when the player does the thing (see init), taps the bubble, or after ms. The clock keeps running.
    * stand and coin wait until there is something to tap (tutReady); whichever is ready first goes first. */
+  var SQ_TIP = 'Tap the stand when the lemon hits the gold zone for a perfect squeeze and extra cups.';
   var TIPS = {
     prep: [
       { at: 'open', text: 'Your stand is stocked. Open up and watch the street come to life.' }
     ],
     day: [
       { at: 'bell', act: true, ms: 8000, text: 'Ring the bell to call people over.' },
-      { at: 'stand', act: true, text: 'Tap the stand to squeeze faster.' },
+      { at: 'stand', act: true, once: 'squeeze', text: 'Tap the stand to squeeze faster.', sq: SQ_TIP },
       { at: 'coin', act: true, ms: 8000, text: 'Tap coins for tips.' }
     ],
     prep2: [
@@ -865,6 +1020,7 @@
       { at: 'recipe', text: 'Reviews tell you what to tweak in the recipe and price.' }
     ]
   };
+  var SQUEEZE_TIP = [{ at: 'stand', act: true, once: 'squeeze', text: SQ_TIP }];
   var DEX_TIP = [
     { at: 'deals', once: 'dex', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
   ];
@@ -959,7 +1115,7 @@
     coach.node = node;
     coach.ring = h('div', { class: 'coach-ring', 'aria-hidden': 'true' });
     coach.el = h('div', { class: 'coach-bubble has-sq' + (step.act ? ' is-act' : ''), role: 'status' },
-      squeezy('talk'), h('p', { class: 'coach-text' }, step.text),
+      squeezy('talk'), h('p', { class: 'coach-text' }, step.sq && squeezeOn() ? step.sq : step.text),
       step.act ? null : h('div', { class: 'coach-foot' }, btn('coach-skip', 'Skip tips', tutFinish), btn('btn btn--primary', last ? 'Got it' : 'Next', tutNext)),
       h('i', { class: 'coach-arrow' }));
     if (step.act) coach.el.addEventListener('click', tutNext);       // nothing to press, so a tap on it puts it away
@@ -971,7 +1127,7 @@
   }
   /** Keep the bubble glued to its anchor (sheets scroll, the camera eases). Writes only on change. */
   function trackCoach() {
-    var hide = layers.length > 0 || (pause.el && !pause.el.hidden);
+    var hide = layers.length > 0 || ceremonyOn || (pause.el && !pause.el.hidden);
     if (R.coach.hidden !== hide) R.coach.hidden = hide;
     if (hide || !coach.el) return;
     var node = coach.node, W = R.coach.clientWidth, H = R.coach.clientHeight, l, t, w, ht, bar = null;
@@ -1063,6 +1219,7 @@
       h('div', { class: 'title-corner' }, ttl.snd, btn('btn btn--icon', ico('gear'), openSettings, { 'aria-label': 'Settings', title: 'Settings' })),
       logo,
       h('p', { class: 'title-tag' }, 'Squeeze one stand into a lemonade empire.'),
+      ttl.badge = h('p', { class: 'title-badge', hidden: true }),
       ttl.actions);
   }
   /** tapping the lemon (decorative, so not a button): a squish, a wink, a leaf flick and a spray of juice.
@@ -1096,10 +1253,13 @@
   }
   function refreshTitle() {
     if (!ttl.actions) return;
-    var has = sim('hasSave') === true, sum = has ? sim('saveSummary') : null, kids = [];
+    var has = sim('hasSave') === true, sum = has ? sim('saveSummary') : null, kids = [], lvl = has ? savedLevel(sum) : 0;
+    ttl.badge.hidden = lvl < 1;
+    if (lvl > 0) ttl.badge.replaceChildren(ico('crown'), h('span', null, lvl + ' ' + (lvl === 1 ? 'franchise' : 'franchises') + ' opened'));
     if (has) {
       kids.push(btn('btn btn--go btn--lg title-continue', [
         h('span', null, 'Continue'),
+        lvl > 0 ? h('small', { class: 'title-fr' }, ico('franchise'), 'Franchise #' + (lvl + 1)) : null,
         sum ? h('small', { class: 'title-save num' }, 'Day ' + sum.day + ' · ' + SS.fmtMoney(sum.cash) + ' · ' + stars1(sum.reputation) + ' stars') : null
       ], function (e, b) {
         if (sim('continueGame') === false) { refuse(b, 'That save could not be opened. Start a new game instead.', 'warning'); refreshTitle(); }
@@ -1109,6 +1269,12 @@
     kids.push(btn('btn title-how', [ico('info'), 'How to play'], openHowTo));
     ttl.actions.replaceChildren.apply(ttl.actions, kids);
     refreshSound();
+  }
+  /** which franchise the saved game is on: saveSummary() may say; else the save itself (the title has no game loaded) */
+  function savedLevel(sum) {
+    var v = sum && sum.franchise;
+    if (v != null) return Math.max(0, Math.floor(Number(typeof v === 'object' ? v.level : v) || 0));
+    try { var raw = JSON.parse(window.localStorage.getItem(SS.SAVE_KEY) || 'null'); return Math.max(0, Math.floor(Number(raw && raw.franchise && raw.franchise.level) || 0)); } catch (e) { return 0; }
   }
   function onNewGame() {
     if (sim('hasSave') !== true) { sim('newGame'); return; }
@@ -1195,7 +1361,18 @@
     SS.on('day:start', refreshDeals);
     SS.on('ui:open', function (p) { if (p && p.name === 'dealer' && tutOn('deals')) tutNext(); });
     SS.on('dealer:setup', function (p) { if (p && p.step === 'ready') onDexReady(); });
-    SS.on('win', function () { setTimeout(openWin, 1100); });
+    SS.on('win', function (p) { cele('win', p); });
+    SS.on('chapter', function (p) { cele('chapter', p); refreshFranchise(); refreshGoal(); });
+    SS.on('legend', function (p) { cele('legend', p); });
+    SS.on('franchise:ready', function (p) { onFranchiseReady(p); refreshFranchise(); });
+    SS.on('perk:buy', onPerk);
+    SS.on('franchise', function () { celeDrop(); clearBanners(); refreshHud(); });     // a new town: the old run's news and cards are moot
+    SS.on('ui:open', function (p) { if (p && p.name === 'ceremony') { ceremonyOn = true; toggleMenu(false); syncModals(); } });
+    SS.on('ui:close', function (p) { if (p && p.name === 'ceremony') { ceremonyOn = false; syncModals(); } });
+    SS.on('squeeze:start', function () {                       // a player who already knows the stand meets the meter once
+      var t = SS.state && SS.state.tutorial;
+      if (phase === 'day' && t && t.done && !t.squeeze && !coach.steps) tutBegin('day', SQUEEZE_TIP, 250);
+    });
     SS.on('brew:start', function (p) {
       var sp = (SS.state && SS.state.settings && SS.state.settings.speed) || 1;
       dv.brewLong = !p || !(p.duration > 0) || p.duration / sp >= 1.2;     // a blink-and-miss-it batch needs no hint
