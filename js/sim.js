@@ -1752,13 +1752,15 @@
   }
   function tapStand() {
     var st = SS.state, td = st && st.today;
-    if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td || (td.pitcher.brew == null && !td.serving)) return false;
+    if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td) return false;
+    var idle = td.pitcher.brew == null && !td.serving;
+    if (idle && !rushOn(td)) return false;                             // in a rush every tap keeps the combo, even between customers
     if (rt.tapT >= 0 && td.clock - rt.tapT < TUNE.tapGap) return false;
     rt.tapT = td.clock;
     var judging = td.pitcher.brew != null && td.squeeze && !td.squeeze.judged;
     if (judging) judgeSqueeze(st, td, td.squeeze);
     if (td.pitcher.brew != null) td.pitcher.brew = Math.min(1, td.pitcher.brew + TUNE.tapBoost);
-    else td.serving.p = Math.min(1, td.serving.p + TUNE.tapPour);      // nothing to mix: help pour instead, so a tap always does something
+    else if (td.serving) td.serving.p = Math.min(1, td.serving.p + TUNE.tapPour);   // nothing to mix: help pour instead, so a tap always does something
     emit('brew:tap', {});
     if (!judging && rushOn(td)) rushTap(st, td, td.rush);              // the tap that judges a meter left from before the rush does not count
     return true;
