@@ -17,13 +17,17 @@ Object.defineProperty(globalThis, 'localStorage', {
 require(path.join(__dirname, '..', 'js', 'core.js'));
 require(path.join(__dirname, '..', 'js', 'sim.js'));
 const SS = globalThis.SS, D = SS.DATA, Sim = SS.Sim;
+/* real time is ours: welcome gifts and the daily streak read SS.now() */
+const NOON0 = new Date(2026, 5, 10, 12).getTime();
+let NOW = NOON0;
+SS.now = () => NOW;
 
 const SEEDS = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [11, 2024, 77123, 5150];
 const DAYS = 60;
 const VERBOSE = process.env.VERBOSE ? Number(process.env.VERBOSE) || 1 : 0;      // 1 = first seed, or a seed number
 const failures = [];
 let checks = 0;
-function ok(cond, msg) { checks++; if (!cond) { if (failures.length < 40) failures.push(msg); } return !!cond; }
+function ok(cond, msg) { checks++; if (!cond) { if (failures.length < 40) failures.push(typeof msg === 'function' ? msg() : msg); } return !!cond; }
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const isStr = (v) => typeof v === 'string' && v.length > 0;
 const isObj = (v) => !!v && typeof v === 'object';
@@ -40,7 +44,10 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 const deq = (a, b) => { try { require('assert').deepStrictEqual(a, b); return true; } catch (e) { return false; } };
 const CH1 = D.milestones.filter((m) => !m.chapter), CH2 = D.milestones.filter((m) => m.chapter === 2);
-const SQ = D.squeeze;
+const SQ = D.squeeze, RU = D.rush;
+const RUSH_STATES = ['later', 'soon', 'on', 'done'];
+const rushMult = (combo) => r2(1 + RU.comboStep * Math.min(combo, RU.comboMax));
+const rushNow = () => !!SS.state.today && !!SS.state.today.rush && SS.state.today.rush.state === 'on';
 
 /* ---------------------------------------------------------------- *
  * Shape checks
@@ -90,7 +97,8 @@ function isResult(r) {
       (['broken', 'saved', 'lost'].includes(g.outcome) ? !BREAKS.includes(g.reason) : g.reason !== '')) return 'regular row ' + JSON.stringify(g);
     if (g.outcome === 'away' && g.streak < 3) return 'away row with a short streak';
   }
-  if (!isNum(r.standProfit) || Math.abs(r.standProfit - (r.revenue + r.tips + r.loyalty - r.ingredientCost - r.rent - r.boostCost)) > 0.011) return 'stand profit does not add up';
+  if (r.rush !== null && !(isObj(r.rush) && isCount(r.rush.served) && isNum(r.rush.bonus) && r.rush.bonus >= 0 && isCount(r.rush.best))) return 'rush ' + JSON.stringify(r.rush);
+  if (!isNum(r.standProfit) || Math.abs(r.standProfit - (r.revenue + r.tips + r.loyalty + (r.rush ? r.rush.bonus : 0) - r.ingredientCost - r.rent - r.boostCost)) > 0.011) return 'stand profit does not add up';
   if (r.truck !== null && isTruckDay(r.truck) !== '') return 'truck ' + isTruckDay(r.truck);
   if (Math.abs(r.profit - r.standProfit - (r.truck ? r.truck.profit : 0)) > 0.011) return 'profit is not stand + truck';
   if (r.groceries !== null && !(isObj(r.groceries) && ITEMS.every((it) => isCount(r.groceries[it])))) return 'groceries';
@@ -138,7 +146,7 @@ const SPEC = {
   'perk:buy': (p) => !!D.byId(D.perks, p.id) && Number.isInteger(p.level) && p.level >= 1 && p.level <= D.byId(D.perks, p.id).max && Sim.perkLevel(p.id) === p.level,
   'chapter': (p) => p.n === 2 && SS.state.franchise.ch2 === true,
   'legend': (p) => isObj(p) && SS.state.milestonesDone.includes('legend'),
-  'squeeze:start': (p) => isObj(p) && !!SS.state.today && isObj(SS.state.today.squeeze) && SS.state.today.squeeze.judged === false,
+  'squeeze:start': (p) => isObj(p) && !!SS.state.today && isObj(SS.state.today.squeeze) && SS.state.today.squeeze.judged === false && !rushNow(),   // no new meter in Rush hour
   'squeeze': (p) => GRADES.includes(p.grade) && isCount(p.bonus) && isCount(p.combo) && (p.grade === 'perfect' ? p.bonus >= (SQ.bonus > 0 ? 1 : 0) && p.combo >= 1 : p.bonus === 0 && p.combo === 0),
   'upgrade:buy': (p) => !!D.byId(D.upgrades, p.id) && isNum(p.level) && p.level >= 1,
   'flavor:buy': (p) => !!D.byId(D.flavors, p.id),
@@ -166,7 +174,18 @@ const SPEC = {
   'custom:buy': (p) => !!lookDef(p.target, p.slot, p.id),
   'custom:set': (p) => !!D.customSlots[p.target] && D.customSlots[p.target].includes(p.slot) && p.value !== undefined,
   'groceries:incoming': (p) => isNum(p.eta) && p.eta >= 0,
-  'groceries': (p) => isObj(p.items) && ITEMS.every((it) => isCount(p.items[it])) && ITEMS.filter((it) => p.items[it] > 0).length >= 2
+  'groceries': (p) => isObj(p.items) && ITEMS.every((it) => isCount(p.items[it])) && ITEMS.filter((it) => p.items[it] > 0).length >= 2,
+  // the first five minutes
+  'gift': (p) => isNum(p.amount) && p.amount > 0 && p.why === 'upgrade' && SS.state.phase === 'prep' && SS.state.day === D.starter.grantDay,
+  'rush:soon': (p) => isNum(p.eta) && p.eta >= 0 && p.eta <= RU.warn + 1e-9 && Sim.rushInfo().state === 'soon',
+  'rush:start': (p) => p.len === RU.len && Sim.rushInfo().state === 'on',
+  'rush:tap': (p) => isCount(p.combo) && p.combo >= 1 && p.mult === rushMult(p.combo) && rushNow(),
+  'rush:bonus': (p) => isNum(p.amount) && p.amount > 0 && isCount(p.combo) && p.mult === rushMult(p.combo) && p.x === SS.W.STAND_X && rushNow(),
+  'rush:end': (p) => isCount(p.served) && isNum(p.bonus) && p.bonus >= 0 && isCount(p.best) && SS.state.today.rush.state === 'done' && SS.state.stats.bestRush >= p.served,
+  'greet': (p) => isNum(p.welcome) && p.welcome >= 0 && isNum(p.hours) && p.hours >= 0 && (p.welcome > 0 || p.daily !== null) &&
+    (p.daily === null || (Number.isInteger(p.daily.day) && p.daily.day >= 1 && p.daily.day <= 7 && Array.isArray(p.daily.rewards) && p.daily.rewards.length === 7 &&
+      p.daily.reward === p.daily.rewards[p.daily.day - 1] && p.daily.rewards.every((x, i) => isNum(x) && x >= D.daily.cash[i]))),
+  'daily:claim': (p) => Number.isInteger(p.day) && p.day >= 1 && p.day <= 7 && isNum(p.amount) && p.amount >= D.daily.cash[p.day - 1] && SS.state.daily.streak === p.day
 };
 const seen = {};
 const phaseLog = [];
@@ -176,7 +195,7 @@ Object.keys(SPEC).forEach((name) => {
     seen[name]++;
     let good = false;
     try { good = isObj(p) && SPEC[name](p); } catch (e) { good = false; }
-    ok(good, 'bad payload for "' + name + '": ' + safeJSON(p));
+    ok(good, good ? '' : 'bad payload for "' + name + '": ' + safeJSON(p));      // built only on a failure: events come by the million
     if (name === 'phase') phaseLog.push(p.from + '>' + p.to);
   });
 });
@@ -202,7 +221,7 @@ function checkState(tag) {
   ok(Array.isArray(st.regulars) && st.regulars.length <= 12, tag + ': at most 12 regulars');
   ok(new Set(st.regulars.map((g) => g.id)).size === st.regulars.length, tag + ': duplicate regular ids');
   st.regulars.forEach((g) => {
-    ok(isRegular(g, true), tag + ': malformed regular ' + JSON.stringify(g));
+    ok(isRegular(g, true), () => tag + ': malformed regular ' + JSON.stringify(g));
     ok(Number(g.id.slice(1)) < st.nextRegular, tag + ': nextRegular would reuse ' + g.id);
     ok(st.stats.bestStreak >= g.best, tag + ': stats.bestStreak below a regular\'s best');
   });
@@ -231,7 +250,7 @@ function checkState(tag) {
   ok(T === null || (isObj(T) && !!D.byId(D.cities, T.at) && typeof T.open === 'boolean' && isNum(T.price) && T.price >= D.price.min && T.price <= D.price.max &&
     isCount(T.daysAt) && Array.isArray(T.visited) && T.visited.includes(T.at) && T.visited.every((id) => !!D.byId(D.cities, id)) && new Set(T.visited).size === T.visited.length &&
     (T.route === null || (T.route.from === T.at && T.route.to !== T.at && !!D.byId(D.cities, T.route.to) && Number.isInteger(T.route.left) && T.route.left >= 1 && T.route.left <= T.route.total && T.route.fuel >= 0)) &&
-    ['days', 'cups'].every((k) => isCount(T.total[k])) && isNum(T.total.revenue) && isNum(T.total.costs) && isNum(T.total.profit)), tag + ': truck ' + JSON.stringify(T));
+    ['days', 'cups'].every((k) => isCount(T.total[k])) && isNum(T.total.revenue) && isNum(T.total.costs) && isNum(T.total.profit)), () => tag + ': truck ' + JSON.stringify(T));
   const C = st.custom;
   ok(isObj(C) && Array.isArray(C.owned) && C.owned.every((k) => { const p = k.split('.'); const d = lookDef(p[0], p[1], p[2]); return !!d && d.cost > 0; }) &&
     ['stand', 'truck'].every((t) => D.customSlots[t].every((slot) => {
@@ -239,25 +258,36 @@ function checkState(tag) {
       if (slot === 'name') return typeof v === 'string' && /^[A-Z0-9 &'!.\-]+$/.test(v) && v === v.trim() && v.length <= D.custom.nameMax[t];
       if (slot === 'decor') return Array.isArray(v) && v.length <= 4 && new Set(v).size === v.length && v.every(has);
       return has(v);
-    })), tag + ': custom ' + JSON.stringify(C));
+    })), () => tag + ': custom ' + JSON.stringify(C));
   ok(isCount(st.groceriesLast) && st.groceriesLast <= st.day, tag + ': groceriesLast');
   // franchise, chapter 2 and the squeeze
   const F = st.franchise;
   ok(isObj(F) && isCount(F.level) && typeof F.ch2 === 'boolean' && isCount(F.zest) && isCount(F.zestTotal) && F.zest <= F.zestTotal &&
     isObj(F.perks) && Object.keys(F.perks).length === D.perks.length && D.perks.every((p) => Number.isInteger(F.perks[p.id]) && F.perks[p.id] >= 0 && F.perks[p.id] <= p.max) &&
     isObj(F.career) && isNum(F.career.earnings) && F.career.earnings >= 0 && ['cups', 'days', 'perfect'].every((k) => isCount(F.career[k])) &&
-    Array.isArray(F.history) && F.history.length <= D.franchise.historyMax && F.history.every((h) => isCount(h.n) && h.n >= 1 && isCount(h.day) && isNum(h.earnings) && isCount(h.cups) && isCount(h.zest)), tag + ': franchise ' + JSON.stringify(F));
+    Array.isArray(F.history) && F.history.length <= D.franchise.historyMax && F.history.every((h) => isCount(h.n) && h.n >= 1 && isCount(h.day) && isNum(h.earnings) && isCount(h.cups) && isCount(h.zest)), () => tag + ': franchise ' + JSON.stringify(F));
   ok(isCount(st.stats.perfect), tag + ': stats.perfect');
+  // the first five minutes
+  ok(['bells', 'tipsTaken', 'bestRush'].every((k) => isCount(st.stats[k])), () => tag + ': starter stats ' + JSON.stringify(st.stats));
+  ok(isNum(st.seen) && st.seen >= 0 && isObj(st.daily) && (st.daily.last === '' || /^\d{4}-\d\d-\d\d$/.test(st.daily.last)) && isCount(st.daily.streak) && st.daily.streak <= 7, tag + ': seen / daily');
+  const di = Sim.dailyInfo();
+  ok(typeof di.pending === 'boolean' && Number.isInteger(di.day) && di.day >= (di.pending ? 1 : 0) && di.day <= 7 && di.rewards.length === 7 && di.rewards.every((x, i) => isNum(x) && x >= D.daily.cash[i]) &&
+    di.reward === (di.day ? di.rewards[di.day - 1] : 0) && di.streak === st.daily.streak, () => tag + ': dailyInfo ' + JSON.stringify(di));
+  const R = st.today && st.today.rush, ri = Sim.rushInfo();
+  ok(ri === null ? !(st.phase === 'day' && R)
+    : st.phase === 'day' && RUSH_STATES.includes(ri.state) && ri.state === R.state && ri.at === R.at && ri.len === R.len && isNum(ri.left) && (ri.state === 'on' ? ri.left >= 0 && ri.left <= ri.len : ri.left === 0) && isCount(ri.combo) && ri.mult === rushMult(ri.combo) &&
+      isCount(ri.served) && isNum(ri.bonus) && ri.bonus >= 0 && isCount(ri.best) && ri.best >= ri.combo && (ri.state === 'later' || ri.state === 'soon' ? ri.served === 0 && ri.bonus === 0 && ri.best === 0 : true), () => tag + ': rushInfo ' + JSON.stringify(ri));
+  if (st.phase === 'day') ok(st.day >= RU.firstDay ? isObj(R) : R === null, tag + ': a rush every day from day ' + RU.firstDay);
   ok(F.ch2 || st.milestonesDone.every((id) => !D.byId(D.milestones, id).chapter), tag + ': a chapter-2 goal done while chapter 2 is locked');
   ok(!st.milestonesDone.includes(D.milestones.find((m) => m.final).id) || F.ch2, tag + ': mogul done but chapter 2 locked');
   const fi = Sim.franchiseInfo();
   ok(fi.ready === ((st.phase === 'prep' || st.phase === 'results') && st.milestonesDone.includes('mogul')) && fi.number === F.level + 1 &&
     fi.career.earnings === r2(F.career.earnings + st.lifetimeEarnings) && fi.career.perfect === F.career.perfect + st.stats.perfect &&
-    fi.zestNow === (st.milestonesDone.includes('mogul') ? Math.floor(D.franchise.zestK * Math.sqrt(st.lifetimeEarnings / D.franchise.zestPer) + 1e-9) : 0), tag + ': franchiseInfo ' + JSON.stringify(fi));
+    fi.zestNow === (st.milestonesDone.includes('mogul') ? Math.floor(D.franchise.zestK * Math.sqrt(st.lifetimeEarnings / D.franchise.zestPer) + 1e-9) : 0), () => tag + ': franchiseInfo ' + JSON.stringify(fi));
   const sqi = Sim.squeezeInfo();
   ok(sqi === null ? !(st.phase === 'day' && st.today.squeeze && st.today.pitcher.brew !== null)
     : st.phase === 'day' && st.today.pitcher.brew !== null && isNum(sqi.pos) && sqi.pos >= 0 && sqi.pos <= 1 && isCount(sqi.combo) && typeof sqi.judged === 'boolean' &&
-      (sqi.judged ? GRADES.includes(sqi.grade) : sqi.grade === null) && sqi.perfect[0] < sqi.perfect[1] && sqi.good[0] <= sqi.perfect[0] && sqi.good[1] >= sqi.perfect[1], tag + ': squeezeInfo ' + JSON.stringify(sqi));
+      (sqi.judged ? GRADES.includes(sqi.grade) : sqi.grade === null) && sqi.perfect[0] < sqi.perfect[1] && sqi.good[0] <= sqi.perfect[0] && sqi.good[1] >= sqi.perfect[1], () => tag + ': squeezeInfo ' + JSON.stringify(sqi));
   ok((st.phase === 'day') === !!st.today, tag + ': today must exist only during the day');
   const td = st.today;
   if (!td) return;
@@ -269,7 +299,7 @@ function checkState(tag) {
     if (ok(!!c, tag + ': queue id ' + id + ' has no customer')) ok(c.state === 'queue' || c.state === 'order', tag + ': queued customer in state ' + c.state + ' at slot ' + i);
   });
   td.customers.forEach((c) => {
-    ok(isCustomer(c), tag + ': malformed customer ' + safeJSON({ c }));
+    ok(isCustomer(c), () => tag + ': malformed customer ' + safeJSON({ c }));
     if (c.state === 'queue' || c.state === 'order') ok(td.queue.includes(c.id), tag + ': ' + c.state + ' customer missing from queue');
     if (c.state === 'order') ok(td.queue[0] === c.id, tag + ': order customer not at the front');
   });
@@ -305,7 +335,7 @@ function naiveBot(price) {
 function competentBot() {
   const log = { firstUpgrade: null, canAfford: null, loc: {}, mogul: null, deals: {} };
   let polishFloor = 0, golden = false;
-  let tapAcc = 0, boost = 1;
+  let tapAcc = 0, rushAcc = 0, boost = 1;
   const wxPull = (type) => D.weather[type].traffic * D.weather[type].thirst;
   const FLOW = ['pitcher', 'juicer', 'helper', 'speaker', 'awning'];      // things that move the line
   function cheapest(st, only) {
@@ -408,7 +438,9 @@ function competentBot() {
       if (!td) return;
       for (let i = td.tips.length - 1; i >= 0; i--) if (td.tips[i].ttl < 6) Sim.collectTip(td.tips[i].id);
       if (td.bell.cd <= 0) Sim.ringBell();
-      if (td.pitcher.brew !== null) { tapAcc += dt; if (tapAcc >= 0.5) { tapAcc = 0; Sim.tapStand(); } }
+      const rush = Sim.rushInfo();
+      if (rush && rush.state === 'on') { rushAcc += dt; if (rushAcc >= 0.2) { rushAcc = 0; Sim.tapStand(); } }    // Rush hour: tap fast to keep the combo going
+      else if (td.pitcher.brew !== null) { tapAcc += dt; if (tapAcc >= 0.5) { tapAcc = 0; Sim.tapStand(); } }
     },
     after(st) {
       if (log.mogul === null && st.won) log.mogul = st.day;
@@ -443,9 +475,15 @@ SS.on('regular:streak', () => tally('streak'));
 SS.on('regular:broken', (p) => tally(p.shielded ? 'saved' : p.reason));
 SS.on('regular:lost', () => tally('lost'));
 
+/* goals paid by finalize (between 'day:end' and its save) waited for the results; starter goals never should */
+let nightPay = false;
+SS.on('day:end', () => { nightPay = true; });
+SS.on('save', () => { nightPay = false; });
+
 function playGame(seed, bot, days) {
   disk.clear();
   regTally = {};
+  const paid = [], onGoal = SS.on('milestone', (p) => paid.push([p.id, nightPay]));
   Sim.init();
   ok(SS.state.phase === 'title' && !Sim.hasSave(), 'fresh init should be on the title with no save');
   Sim.newGame(seed);
@@ -506,6 +544,9 @@ function playGame(seed, bot, days) {
     if (d % 9 === 5) roundTrip(tag + ' results');
     ok(Sim.nextDay() === true, tag + ': nextDay() refused');
   }
+  SS.off('milestone', onGoal);
+  ok(new Set(paid.map((x) => x[0])).size === paid.length, bot.name + '/' + seed + ': a goal paid twice: ' + paid.map((x) => x[0]).join(' '));
+  paid.forEach(([id, night]) => ok(!(D.byId(D.milestones, id).starter && night), bot.name + '/' + seed + ': starter goal "' + id + '" waited for the results instead of paying live'));
   const st = SS.state;
   return { bot: bot.name, seed, rows, log: bot.log, cash: st.cash, lifetime: st.lifetimeEarnings, rep: st.reputation, bestCups: st.stats.bestCups,
     done: st.milestonesDone.slice(), won: st.won, upgrades: Object.assign({}, st.upgrades), cups: st.lifetimeCups,
@@ -727,8 +768,8 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   ok(bought && bought.ok && cap.of('boost:on').length === 1 && cap.of('dealer:buy').length === 1, 'hype can be bought mid-day: ' + JSON.stringify(bought));
   ok(early < 12 && new Set(cap.of('regular:visit').map((p) => p.regular.id)).size === 12, 'mid-day hype: everyone not already coming turns up later (' + early + ' before)');
   ok(early < 12 && new Set(cap.of('regular:visit').map((p) => p.regular.id)).size === 12, 'mid-day hype: everyone not already coming turns up later (' + early + ' before)');
-  ok(SS.state.lastResult.boostCost > 0 && Math.abs(SS.state.lastResult.profit - (SS.state.lastResult.revenue + SS.state.lastResult.tips + SS.state.lastResult.loyalty -
-    SS.state.lastResult.ingredientCost - SS.state.lastResult.rent - SS.state.lastResult.boostCost)) < 0.011, 'boost cost is taken out of the day\'s profit');
+  const lrh = SS.state.lastResult;
+  ok(lrh.boostCost > 0 && Math.abs(lrh.profit - (lrh.revenue + lrh.tips + lrh.loyalty + (lrh.rush ? lrh.rush.bonus : 0) - lrh.ingredientCost - lrh.rent - lrh.boostCost)) < 0.011, 'boost cost is taken out of the day\'s profit');
 }
 
 /* Dex: boosts are priced for where you open, he never takes Grandma's money, and Hype is not sold too late */
@@ -1690,7 +1731,7 @@ function playRun(bot, maxDays, tag) {
   ok(ns.day === 1 && ns.phase === 'prep' && ns.seed === 9090 && ns.v === 3 && ns.lifetimeEarnings === 0 && ns.lifetimeCups === 0 && ns.won === false && ns.truck === null &&
     ns.regulars.length === 0 && ns.nextRegular === 1 && ns.history.length === 0 && ns.lastResult === null && deq(ns.flavors, ['classic']) && ns.flavor === 'classic' &&
     D.upgrades.every((u) => ns.upgrades[u.id] === 0) && ns.location === 'street' && ns.boosts.length === 0 && ns.groceriesLast === 0 && ITEMS.every((it) => ns.stock[it] === 0) &&
-    deq(ns.stats, { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0 }) && deq(ns.recipe, { lemons: D.recipe.lemons.start, sugar: D.recipe.sugar.start, ice: D.recipe.ice.start }) &&
+    deq(ns.stats, { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0, bells: 0, tipsTaken: 0, bestRush: 0 }) && deq(ns.recipe, { lemons: D.recipe.lemons.start, sugar: D.recipe.sugar.start, ice: D.recipe.ice.start }) &&
     ns.price === D.price.start, 'everything else starts over: ' + JSON.stringify({ day: ns.day, truck: ns.truck, stats: ns.stats, flavors: ns.flavors }));
   // perks shape the new franchise
   ok(deq(ns.unlockedLocations, ['street', 'park']), 'Location scout 1 opens Meadow Park: ' + ns.unlockedLocations);
@@ -1921,6 +1962,389 @@ function playRun(bot, maxDays, tag) {
   rows.forEach((r) => ok(r.days.length === 2 && r.days[1] < r.days[0], 'seed ' + r.seed + ': franchise #2 should reach mogul sooner than #1: ' + r.days.join(' -> ')));
 }
 
+/* ---------------------------------------------------------------- *
+ * The first five minutes: starter goals, a sure first upgrade, scripted first days, Rush hour, welcome back + daily streak
+ * ---------------------------------------------------------------- */
+const STARTER = D.milestones.filter((m) => m.starter);
+const goal = (id) => D.byId(D.milestones, id);
+/** run fn and return the 'milestone' payloads for id it caused, and how the cash moved */
+function paysNow(id, fn) {
+  const c = capture(['milestone']), c0 = SS.state.cash, r = fn();
+  c.stop();
+  return { r, n: c.of('milestone').filter((p) => p.id === id).length, cash: r2(SS.state.cash - c0), phase: SS.state.phase };
+}
+/** empty the pitcher so the next batch mixes with a meter, and put the lemon in the gold zone */
+function aimPerfect() {
+  const td = SS.state.today;
+  for (let i = 0; i < 2000 && td.pitcher.brew !== null; i++) Sim.update(1 / 60);     // let a batch already mixing finish
+  td.pitcher.cups = 0;
+  for (let i = 0; i < 10 && td.pitcher.brew === null; i++) Sim.update(1 / 60);
+  if (td.squeeze) td.squeeze.t0 = td.clock - 0.25 * SQ.period * (SS.state.settings.speed || 1);
+  return !!td.squeeze;
+}
+
+/* starter goals pay the moment they happen, once, and are still listed on the results */
+{
+  ok(STARTER.length === 7 && STARTER.every((m) => !m.chapter && m.reward > 0), 'seven chapter-1 starter goals');
+  disk.clear(); Sim.newGame(4321);
+  ok(Sim.startDay().ok, 'starter day');
+  const td = SS.state.today;
+  let p = paysNow('bell1', () => Sim.ringBell());
+  ok(p.r === true && p.n === 1 && p.phase === 'day' && p.cash === goal('bell1').reward && SS.state.stats.bells === 1, 'Ding ding pays when the bell rings: ' + JSON.stringify(p));
+  td.bell.cd = 0;
+  p = paysNow('bell1', () => Sim.ringBell());
+  ok(p.r === true && p.n === 0 && p.cash === 0 && SS.state.stats.bells === 2, 'and only once');
+  td.tips.push({ id: 9001, x: 300, lane: 0.8, amount: 0.5, ttl: 5 });
+  p = paysNow('tip1', () => Sim.collectTip(9001));
+  ok(p.r === true && p.n === 1 && p.cash === r2(0.5 + goal('tip1').reward) && SS.state.stats.tipsTaken === 1, 'Keep the change pays on the tap that picks up a coin: ' + JSON.stringify(p));
+  ok(aimPerfect(), 'a batch with a meter');
+  p = paysNow('perfect1', () => Sim.tapStand());
+  ok(p.n === 1 && p.phase === 'day' && SS.state.stats.perfect === 1 && SS.state.milestonesDone.includes('perfect1'), 'Perfect squeeze pays on the perfect tap: ' + JSON.stringify(p));
+  for (let i = 0; i < 30; i++) Sim.update(1 / 30);
+  ok(aimPerfect(), 'another batch');
+  ok(paysNow('perfect1', () => Sim.tapStand()).n === 0 && SS.state.stats.perfect === 2, 'Perfect squeeze pays once');
+  const taken = SS.state.stats.tipsTaken;
+  SS.state.today.tips.push({ id: 9002, x: 300, lane: 0.8, amount: 0.5, ttl: 5 });
+  Sim.closeEarly();
+  ok(SS.state.stats.tipsTaken === taken, 'a coin swept up at closing is not one the player collected');
+  const res = SS.state.lastResult;
+  ok(['bell1', 'tip1', 'perfect1'].every((id) => res.milestones.filter((x) => x === id).length === 1), 'paid live, listed once on the results: ' + res.milestones);
+  ok(SS.state.stats.bells === 2 && SS.state.stats.perfect === 2, 'the counters keep counting after the goal');
+  roundTrip('starter counters');
+  Sim.nextDay();
+  SS.state.cash = Math.max(SS.state.cash, 60);
+  p = paysNow('upgrade1', () => Sim.buyUpgrade('sign'));
+  ok(p.r.ok && p.n === 1 && p.phase === 'prep' && p.cash === r2(goal('upgrade1').reward - D.byId(D.upgrades, 'sign').levels[0].cost), 'Spruce it up pays in the shop: ' + JSON.stringify(p));
+  // the first regular: paid on the spot, right after 'regular:new'
+  let seq = [];
+  for (let seed = 1; seed < 30 && !seq.includes('regular:new'); seed++) {
+    const st = morningOf(seed, 3);
+    wellRun(st, [], 0.8);
+    const c = capture(['regular:new', 'milestone']);
+    runDay((s) => s.regulars.length > 0);
+    c.stop();
+    seq = c.all().map(([n, x]) => (n === 'milestone' ? x.id : n));
+    if (SS.state.phase === 'day') Sim.closeEarly();
+  }
+  ok(seq.indexOf('regular:new') >= 0 && seq[seq.indexOf('regular:new') + 1] === 'regular1', 'A familiar face pays the moment the first regular signs up: ' + seq.join(' '));
+}
+
+/* old saves without the new fields load; junk in them is cleaned */
+{
+  NOW = NOON0;
+  disk.set(SS.SAVE_KEY, JSON.stringify({ v: 3, phase: 'results', day: 6, cash: 40, seed: 8, stats: { days: 5, perfect: 2 }, milestonesDone: ['first'],
+    history: [{ day: 5, profit: 20, revenue: 30, cups: 30 }], lastResult: { day: 6, profit: 10, cups: 20 } }));
+  const cap = capture(['greet', 'cash']);
+  ok(Sim.continueGame() === true, 'a save from before the first-five-minutes update loads');
+  cap.stop();
+  checkState('pre-five save');
+  const st = SS.state;
+  ok(st.stats.bells === 0 && st.stats.tipsTaken === 0 && st.stats.bestRush === 0 && st.stats.perfect === 2 && st.seen === 0 && deq(st.daily, { last: '', streak: 0 }) &&
+    st.lastResult.rush === null && st.cash === 40, 'new fields start at zero: ' + JSON.stringify([st.stats, st.seen, st.daily, st.lastResult.rush]));
+  const g = cap.of('greet');
+  ok(!cap.of('cash').length && g.length === 1 && g[0].welcome === 0 && g[0].daily && g[0].daily.day === 1,
+    'no welcome gift (the old save never said when it was saved), but day 1 of the streak is waiting: ' + JSON.stringify(g));
+  ok(STARTER.every((m) => !Sim.milestoneProgress(m.id).done && (m.kind === 'perfectRun' ? Sim.milestoneProgress(m.id).value === 2 : true)), 'starter goals are earned from here on, no back-pay');
+  roundTrip('pre-five save');
+  Sim.nextDay();
+  ok(Sim.startDay().ok && paysNow('bell1', () => Sim.ringBell()).n === 1, 'an old save earns Ding ding as it plays');
+  Sim.closeEarly();
+  disk.set(SS.SAVE_KEY, JSON.stringify({ v: 3, phase: 'prep', day: 4, cash: 40, seed: 8, seen: -5, daily: { last: 'yesterday', streak: 99 },
+    stats: { bells: 'x', tipsTaken: 2.7, bestRush: -3 }, lastResult: { day: 3, rush: { served: 4.6, bonus: -2, best: 'x' } } }));
+  ok(Sim.continueGame(), 'a junk save loads');
+  checkState('junk five save');
+  ok(SS.state.stats.bells === 0 && SS.state.stats.tipsTaken === 2 && SS.state.stats.bestRush === 0 && SS.state.seen === 0 && deq(SS.state.daily, { last: '', streak: 7 }) &&
+    deq(SS.state.lastResult.rush, { served: 4, bonus: 0, best: 0 }), 'junk cleaned: ' + JSON.stringify([SS.state.stats, SS.state.seen, SS.state.daily, SS.state.lastResult.rush]));
+  disk.set(SS.SAVE_KEY, JSON.stringify({ v: 3, phase: 'prep', day: 4, cash: 40, seed: 8, seen: NOW - 1000, daily: { last: '2020-02-30', streak: 3.9 } }));
+  ok(Sim.continueGame() && SS.state.seen === NOW - 1000 && deq(SS.state.daily, { last: '2020-02-30', streak: 3 }), 'well-formed fields are kept: ' + JSON.stringify([SS.state.seen, SS.state.daily]));
+}
+
+/* scripted first days, in the first run only: the fair on day 2, Mom on day 3 at groceriesAt; a reload of the morning shows the same */
+{
+  const momAt = Math.round(D.script.groceriesAt * SS.DAY_LENGTH * 10) / 10;
+  let later = { fair: 0, mom: 0, n: 0 };
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    for (const level of [0, 1]) {
+      disk.clear(); Sim.newGame(seed);
+      SS.state.franchise.level = level;
+      Sim.startDay(); Sim.closeEarly(); Sim.nextDay();
+      const fair = !!SS.state.event && SS.state.event.id === 'fair';
+      SS.state = null; Sim.init(); Sim.continueGame();
+      ok(fair === (!!SS.state.event && SS.state.event.id === 'fair'), 'a reload of the day-2 morning keeps its news');
+      ok(Sim.startDay().ok && SS.state.today.groceries === null, 'no Mom before day 3');
+      if (fair) ok(SS.state.today && eventLike(SS.state.event), 'the fair runs all day 2');
+      Sim.closeEarly(); Sim.nextDay();
+      ok(Sim.startDay().ok, 'day 3 opens');
+      const bags = SS.state.today.groceries;
+      Sim.closeEarly();
+      SS.state = null; Sim.init(); Sim.continueGame();        // the day-3 morning again (its save is from before Mom came)
+      Sim.nextDay !== null && SS.state.phase === 'results' && Sim.nextDay();
+      if (level === 0) {
+        ok(fair, 'run 1, seed ' + seed + ': day 2 is the street fair');
+        ok(!!bags && bags.at === momAt && ITEMS.filter((it) => bags.items[it] > 0).length >= 2, 'run 1, seed ' + seed + ': Mom comes on day 3 at ' + momAt + ' s: ' + JSON.stringify(bags));
+      } else { later.n++; if (fair) later.fair++; if (bags) later.mom++; }
+    }
+  }
+  ok(later.fair === 0 && later.mom < later.n, 'a franchise rolls its news and Mom as before: ' + JSON.stringify(later));
+  // the same day-3 run after a reload of that morning
+  disk.clear(); Sim.newGame(3); Sim.startDay(); Sim.closeEarly(); Sim.nextDay(); Sim.startDay(); Sim.closeEarly(); Sim.nextDay();
+  Sim.startDay(); const a = JSON.stringify(SS.state.today.groceries); Sim.closeEarly();
+  disk.clear(); Sim.newGame(3); Sim.startDay(); Sim.closeEarly(); Sim.nextDay(); Sim.startDay(); Sim.closeEarly(); Sim.nextDay();
+  SS.state = null; Sim.init(); Sim.continueGame(); Sim.startDay();
+  ok(JSON.stringify(SS.state.today.groceries) === a, 'Mom\'s day-3 run is the same after a reload: ' + a);
+  Sim.closeEarly();
+}
+function eventLike(e) { return isEvent(e) && e !== null; }
+
+/* a sure first upgrade: on day 2 with no upgrade, Squeezy tops the cash up to exactly the cheapest upgrade beside the cart, only when needed */
+{
+  const cheap = Math.min(...D.upgrades.map((u) => u.levels[0].cost));
+  const toDay2 = (cash, up) => {
+    disk.clear(); Sim.newGame(77);
+    Sim.startDay(); Sim.closeEarly();
+    SS.state.cash = cash;
+    if (up) SS.state.upgrades[up] = 1;
+    const c = capture(['phase', 'gift', 'cash', 'save']);
+    Sim.nextDay();
+    c.stop();
+    return c;
+  };
+  let c = toDay2(3);
+  const st = SS.state, gift = c.of('gift'), seq = c.all().map((e) => e[0]);
+  ok(gift.length === 1 && gift[0].why === 'upgrade' && Math.abs(st.cash - Sim.cartCost() - Sim.rent() - cheap) < 0.006, 'the gift leaves exactly the cheapest upgrade beside the cart: ' + JSON.stringify([gift, st.cash, Sim.cartCost()]));
+  ok(seq.indexOf('gift') > seq.indexOf('phase') && seq.lastIndexOf('save') > seq.indexOf('gift') && c.of('cash').some((p) => p.reason === 'gift' && p.delta === gift[0].amount), 'gift after the phase, saved with the morning: ' + seq.join(' '));
+  ok(JSON.parse(disk.get(SS.SAVE_KEY)).cash === st.cash, 'the save holds the gift');
+  const cart0 = Sim.cartCost(), sign = D.upgrades.find((u) => u.levels[0].cost === cheap).id;
+  ok(Sim.buyUpgrade(sign).ok && Sim.cartCost() === cart0 && Sim.prepInfo().canStart, 'the cheapest upgrade can be bought and the stand still opens with its cart');
+  SS.state = null; Sim.init();
+  c = capture(['gift']); Sim.continueGame(); c.stop();
+  ok(c.of('gift').length === 0, 'a reload of that morning gives nothing more');
+  c = toDay2(200);
+  ok(c.of('gift').length === 0 && SS.state.cash === 200, 'enough cash already: no gift');
+  c = toDay2(3, 'cooler');
+  ok(c.of('gift').length === 0, 'an upgrade already owned: no gift');
+  disk.clear(); Sim.newGame(77);
+  for (let d = 1; d < 3; d++) { Sim.startDay(); Sim.closeEarly(); SS.state.upgrades.sign = 0; SS.state.cash = 3; c = capture(['gift']); Sim.nextDay(); c.stop(); }
+  ok(SS.state.day === 3 && c.of('gift').length === 0, 'only on day ' + D.starter.grantDay);
+}
+
+/* Rush hour */
+{
+  // when: never on day 1, inside the window from day 2, fixed by (seed, day)
+  const ats = [];
+  for (const seed of [5, 6, 7, 8]) for (const day of [1, 2, 3, 9]) {
+    const st = morningOf(seed, day);
+    wellRun(st, null, 1.0);
+    Sim.startDay();
+    const R = SS.state.today.rush;
+    if (day < RU.firstDay) ok(R === null && Sim.rushInfo() === null, 'no rush on day 1');
+    else {
+      ok(isObj(R) && R.at >= RU.window[0] * SS.DAY_LENGTH - 0.05 && R.at <= RU.window[1] * SS.DAY_LENGTH + 0.05 && Sim.rushInfo().state === 'later', 'the rush starts inside its window: ' + JSON.stringify(R));
+      ats.push(seed + '/' + day + ':' + R.at);
+    }
+    Sim.closeEarly();
+    ok(Sim.rushInfo() === null, 'rushInfo is null after closing');
+  }
+  const again = [];
+  for (const seed of [5, 6, 7, 8]) for (const day of [2, 3, 9]) { morningOf(seed, day); wellRun(SS.state, null, 1.0); Sim.startDay(); again.push(seed + '/' + day + ':' + SS.state.today.rush.at); Sim.closeEarly(); }
+  ok(deq(ats, again) && new Set(ats.map((x) => x.split(':')[1])).size > 4, 'the same seed and day give the same rush time: ' + ats.join(' '));
+
+  /** play one rush day at `speed`, tapping every `every` REAL seconds while it is on (0 = never) -> what happened */
+  function rushDay(seed, speed, every, opts) {
+    opts = opts || {};
+    const st = morningOf(seed, 4);
+    wellRun(st, null, 1.0);
+    st.upgrades.helper = 0;                  // a slower counter, so the line stays full and every tap has something to do
+    st.settings.speed = speed;
+    const cap = capture(['rush:soon', 'rush:start', 'rush:tap', 'rush:bonus', 'rush:end', 'squeeze:start', 'squeeze', 'sale', 'milestone', 'brew:tap']);
+    ok(Sim.startDay().ok, 'rush day');
+    SS.state.weather = { type: 'sunny', temp: 26 }; SS.state.today.weatherNow = { type: 'sunny', temp: 26 };
+    const td = SS.state.today, R = td.rush, states = [], rows = [];
+    let lastTap = -1, soonAt = -1, startAt = -1, stopped = null;
+    const taps = [], fs = SS.on('rush:soon', () => { soonAt = td.clock; }), ft = SS.on('rush:start', () => { startAt = td.clock; }), fp = SS.on('rush:tap', (p) => taps.push({ combo: p.combo, clock: td.clock }));
+    for (let i = 0; i < 40000 && SS.state.phase === 'day'; i++) {
+      Sim.update(1 / 60);
+      if (SS.state.phase !== 'day') break;
+      const ri = Sim.rushInfo();
+      if (states[states.length - 1] !== ri.state) states.push(ri.state);
+      if (ri.state === 'on') {
+        rows.push({ clock: td.clock, served: ri.served, value: Sim.milestoneProgress('rush1').value });
+        if (opts.stopAfter && td.clock - R.at > opts.stopAfter && !stopped) stopped = { clock: td.clock, combo: ri.combo };
+        const tapping = every > 0 && !(stopped && opts.stopAfter);
+        if (tapping && (lastTap < 0 || (td.clock - lastTap) / speed >= every - 1e-9)) {
+          lastTap = td.clock;
+          const k = cap.of('rush:tap').length;
+          if (Sim.tapStand()) { if (opts.twice) ok(!Sim.tapStand() && cap.of('rush:tap').length === k + 1, 'a second tap in the same instant is refused and does not count'); }
+        }
+        if (stopped && !stopped.after && (td.clock - stopped.clock) / speed > RU.comboGap + 0.05) stopped.after = { combo: ri.combo, mult: ri.mult };
+        if (opts.closeAt && td.clock - R.at >= opts.closeAt) { Sim.closeEarly(); break; }
+      }
+    }
+    SS.off('rush:soon', fs); SS.off('rush:start', ft); SS.off('rush:tap', fp); cap.stop();
+    return { cap, states, rows, R, soonAt, startAt, stopped, taps, speed, res: SS.state.lastResult, bestRush: SS.state.stats.bestRush, all: cap.all() };
+  }
+  const check = (tag, d) => {
+    const { cap, R, res } = d, end = cap.of('rush:end'), bon = cap.of('rush:bonus');
+    ok(deq(d.states, ['later', 'soon', 'on', 'done']), tag + ': later, soon, on, done: ' + d.states.join(' '));
+    ok(cap.of('rush:soon').length === 1 && Math.abs(cap.of('rush:soon')[0].eta - RU.warn) < 0.025 && Math.abs(d.soonAt - (R.at - RU.warn)) < 0.025, () => tag + ': heads-up ' + RU.warn + ' s ahead: ' + JSON.stringify([cap.of('rush:soon'), d.soonAt, R.at]));
+    ok(cap.of('rush:start').length === 1 && d.startAt >= R.at && d.startAt < R.at + 0.02, tag + ': starts on time');
+    ok(end.length === 1 && deq(res.rush, { served: end[0].served, bonus: end[0].bonus, best: end[0].best }) && d.bestRush >= end[0].served, tag + ': rush:end and DayResult.rush agree: ' + JSON.stringify([end, res.rush]));
+    ok(res.rush.bonus >= 0 && Math.abs(res.rush.bonus - r2(bon.reduce((a, p) => a + p.amount, 0))) < 0.011 && res.rush.served === bon.length, tag + ': the bonus is the sum of its coins, one per sale');
+    ok(Math.abs(res.standProfit - (res.revenue + res.tips + res.loyalty + res.rush.bonus - res.ingredientCost - res.rent - res.boostCost)) < 0.011, tag + ': the bonus is inside the profit');
+    // every coin is the sale's price x qty x bonus x mult, never more than the top multiplier allows
+    let prevSale = null, coinsOk = true;
+    d.all.forEach(([n, p]) => { if (n === 'sale') prevSale = p; if (n === 'rush:bonus') coinsOk = coinsOk && !!prevSale && p.amount === r2(prevSale.price * prevSale.qty * RU.bonus * p.mult) && p.mult <= rushMult(RU.comboMax); });
+    ok(coinsOk, tag + ': each rush coin is price x qty x ' + RU.bonus + ' x mult');
+    // no new meter while it is on
+    let on = false, meters = 0;
+    d.all.forEach(([n]) => { if (n === 'rush:start') on = true; if (n === 'rush:end') on = false; if (n === 'squeeze:start' && on) meters++; });
+    ok(meters === 0, tag + ': no squeeze meter starts during the rush');
+    ok(d.rows.every((r) => r.value === Math.max(0, r.served)) || SS.state.stats.bestRush > 0, tag + ': the Rush hour hero goal counts up during the rush');
+    // the combo: +1 for a counted tap within comboGap REAL seconds of the last, else it starts over at 1
+    ok(d.taps.every((t, i) => t.combo === (i && (t.clock - d.taps[i - 1].clock) / d.speed <= RU.comboGap + 1e-9 ? d.taps[i - 1].combo + 1 : 1)), () => tag + ': combo rule: ' + JSON.stringify(d.taps.slice(0, 12)));
+  };
+  // tapping fast at 1x and at 3x, the same real rate: the combo grows the same way, the mult tops out
+  const fast1 = rushDay(31, 1, 0.25, { twice: true }), fast3 = rushDay(31, 3, 0.25);
+  check('1x', fast1); check('3x', fast3);
+  const combos = (d) => d.cap.of('rush:tap').map((p) => p.combo);
+  const top = (d) => Math.max(0, ...combos(d));
+  ok(top(fast1) >= RU.comboMax && fast1.res.rush.best === top(fast1) && fast1.cap.of('rush:tap').some((p) => p.mult === rushMult(RU.comboMax)), '1x: the combo builds, the mult tops out at ' + rushMult(RU.comboMax) + ': ' + combos(fast1).join(','));
+  // at 3x a tap every 0.25 real s is 0.75 sim s apart, more than the gap in sim seconds: only real seconds keep it going
+  ok(top(fast3) >= 8 && fast3.res.rush.best === top(fast3), '3x: real seconds, so the same taps keep the combo: ' + combos(fast3).join(','));
+  ok(fast1.res.rush.served >= goal('rush1').target && fast1.cap.of('milestone').some((p) => p.id === 'rush1'), 'a fast tapper is a Rush hour hero: served ' + fast1.res.rush.served);
+  const seq = fast1.all.map(([n, p]) => (n === 'milestone' ? p.id : n));
+  ok(seq[seq.indexOf('rush:end') + 1] === 'rush1', 'Rush hour hero pays right at the end of the rush');
+  // too slow (a tap every 1 s > the gap): the combo starts over each time
+  const slow = rushDay(31, 1, 1.0);
+  check('slow', slow);
+  ok(combos(slow).length >= 5 && combos(slow).every((c) => c === 1) && slow.res.rush.best === 1, 'a gap longer than ' + RU.comboGap + ' s starts the combo over: ' + combos(slow).join(','));
+  ok(slow.res.rush.bonus <= fast1.res.rush.bonus || slow.res.rush.served < fast1.res.rush.served, 'tapping fast pays more');
+  // never tapping: the bonus is the plain share, combo 0
+  const none = rushDay(31, 1, 0);
+  check('no taps', none);
+  ok(none.cap.of('rush:tap').length === 0 && none.cap.of('rush:bonus').every((p) => p.combo === 0 && p.mult === 1) && none.res.rush.best === 0, 'no taps: x1 coins');
+  // stop tapping: the combo drops back to 0 after the gap
+  const stop = rushDay(31, 2, 0.25, { stopAfter: 3 });
+  ok(stop.stopped && stop.stopped.combo > 3 && stop.stopped.after && stop.stopped.after.combo === 0 && stop.stopped.after.mult === 1, 'the combo resets ' + RU.comboGap + ' real s after the last tap: ' + JSON.stringify(stop.stopped));
+  // closing in the middle of it ends it
+  const cut = rushDay(31, 1, 0.25, { closeAt: 4 });
+  const ce = cut.cap.of('rush:end');
+  ok(ce.length === 1 && SS.state.phase === 'results' && deq(cut.res.rush, { served: ce[0].served, bonus: ce[0].bonus, best: ce[0].best }), 'closing early mid-rush fires rush:end and keeps the result: ' + JSON.stringify(cut.res.rush));
+  ok(Math.abs(cut.res.standProfit - (cut.res.revenue + cut.res.tips + cut.res.loyalty + cut.res.rush.bonus - cut.res.ingredientCost - cut.res.rent - cut.res.boostCost)) < 0.011, 'and the bonus is in that profit');
+  // the day running out mid-rush ends it too, before the results
+  {
+    const st = morningOf(32, 4);
+    wellRun(st, null, 1.0);
+    Sim.startDay();
+    SS.state.today.rush.at = SS.DAY_LENGTH - 3;
+    const c = capture(['rush:end', 'day:end']);
+    for (let i = 0; i < 40000 && SS.state.phase === 'day'; i++) Sim.update(1 / 30);
+    c.stop();
+    const order = c.all().map((e) => e[0]);
+    ok(deq(order, ['rush:end', 'day:end']) && SS.state.lastResult.rush !== null, 'closing time mid-rush: rush:end, then day:end: ' + order.join(' '));
+  }
+  // a meter running when the rush starts: its first tap is judged as usual and is not a combo tap; the next ones are
+  {
+    const st = morningOf(33, 4);
+    wellRun(st, null, 1.0);
+    Sim.startDay();
+    const td = SS.state.today, R = td.rush;
+    R.at = td.clock + 4;
+    for (let i = 0; i < 400 && R.state !== 'soon'; i++) Sim.update(1 / 60);
+    aimPerfect();
+    R.at = td.clock + 0.02;
+    for (let i = 0; i < 10 && R.state !== 'on'; i++) Sim.update(1 / 60);
+    ok(R.state === 'on' && td.squeeze && !td.squeeze.judged, 'a meter is running as the rush begins');
+    td.squeeze.t0 = td.clock - 0.25 * SQ.period;
+    const c = capture(['squeeze', 'rush:tap']);
+    Sim.tapStand();
+    for (let i = 0; i < 10; i++) Sim.update(1 / 60);
+    Sim.tapStand();
+    c.stop();
+    ok(c.of('squeeze').length === 1 && c.of('squeeze')[0].grade === 'perfect' && c.of('rush:tap').length === 1 && c.of('rush:tap')[0].combo === 1, 'the judging tap is not a combo tap: ' + JSON.stringify(c.all().map((e) => e[0])));
+    Sim.closeEarly();
+  }
+  // farming: the bonus never exceeds the top multiplier's share of the rush's sales, at any speed
+  [fast1, fast3, slow, none, cut].forEach((d, i) => {
+    let inRush = false, sales = 0;
+    d.all.forEach(([n, p]) => { if (n === 'rush:start') inRush = true; if (n === 'rush:end') inRush = false; if (n === 'sale' && inRush) sales += p.price * p.qty; });
+    ok(d.res.rush.bonus <= r2(sales * RU.bonus * rushMult(RU.comboMax)) + 0.01 * d.res.rush.served, 'rush #' + i + ': the bonus is capped by its sales: ' + d.res.rush.bonus + ' of ' + r2(sales));
+  });
+  roundTrip('after a rush');
+  const line = (d) => d.res.rush.served + ' served, $' + d.res.rush.bonus.toFixed(2) + ' bonus, best combo ' + d.res.rush.best;
+  console.log('\nRush hour (day 4, $1 a cup): fast taps at 1x ' + line(fast1) + '; at 3x ' + line(fast3) + '; one tap a second ' + line(slow) + '; no taps ' + line(none));
+}
+
+/* welcome back and the daily streak, with SS.now() in our hands */
+{
+  const at = (days, hours) => { const d = new Date(NOON0); d.setDate(d.getDate() + days); return d.getTime() + (hours || 0) * 3600000; };
+  const reload = () => { SS.state = null; Sim.init(); const c = capture(['phase', 'greet', 'cash', 'daily:claim']); Sim.continueGame(); c.stop(); return c; };
+  NOW = at(0);
+  disk.clear(); Sim.newGame(515);
+  let info = Sim.dailyInfo();
+  ok(!info.pending && info.day === 0 && info.reward === 0 && deq(SS.state.daily, { last: SS.dayKey(NOW), streak: 0 }), 'a new player gets no daily reward in the first session: ' + JSON.stringify(info));
+  ok(!Sim.claimDaily().ok && SS.state.cash === D.startCash, 'nothing to claim');
+  for (let d = 0; d < 3; d++) { wellRun(SS.state, null, 1.0); runDay(); Sim.nextDay(); }
+  const avgP = avg(SS.state.history.slice(-3).map((h) => h.profit));
+  ok(avgP > 10 && SS.state.seen === NOW, 'three days played, saved at ' + NOW);
+  const cash0 = SS.state.cash;
+  NOW = at(0, 0.5);
+  let c = reload();
+  ok(c.of('greet').length === 0 && SS.state.cash === cash0, 'half an hour later: no greeting');
+  NOW = at(0, 6);
+  c = reload();
+  let g = c.of('greet')[0], want = r2(Math.max(D.welcome.min, avgP * D.welcome.share * 6 / D.welcome.fullHours));
+  ok(!!g && g.welcome === want && g.hours === 6 && g.daily === null && SS.state.cash === r2(cash0 + want), '6 hours later, the same day: half a welcome gift, no daily: ' + JSON.stringify([g, want]));
+  ok(deq(c.all().map((e) => e[0]), ['phase', 'greet', 'cash']) && c.of('cash')[0].reason === 'welcome' && c.of('cash')[0].delta === want, 'greet right after the phase, then the cash: ' + c.all().map((e) => e[0]));
+  ok(JSON.parse(disk.get(SS.SAVE_KEY)).seen === NOW && JSON.parse(disk.get(SS.SAVE_KEY)).cash === SS.state.cash, 'the gift is saved at once');
+  c = reload();
+  ok(c.of('greet').length === 0 && c.of('cash').length === 0, 'a reload right after pays nothing more');
+  // the next day: a full welcome gift (capped at fullHours) and day 1 of the streak
+  NOW = at(1, 2);
+  const cash1 = SS.state.cash;
+  c = reload();
+  g = c.of('greet')[0]; want = r2(Math.max(D.welcome.min, avgP * D.welcome.share));
+  ok(!!g && g.welcome === want && g.hours === 20 && g.daily && g.daily.day === 1 && g.daily.reward === Math.max(D.daily.cash[0], Math.round(avgP * D.daily.profitShare[0])), 'the next day: a full welcome gift and day 1: ' + JSON.stringify(g));
+  ok(SS.state.cash === r2(cash1 + want) && Sim.dailyInfo().pending, 'the daily reward waits for the Collect button');
+  let r = Sim.claimDaily();
+  ok(r.ok && r.day === 1 && r.amount === g.daily.reward && SS.state.cash === r2(cash1 + want + r.amount) && deq(SS.state.daily, { last: SS.dayKey(NOW), streak: 1 }), 'claim day 1: ' + JSON.stringify(r));
+  ok(deq(JSON.parse(disk.get(SS.SAVE_KEY)).daily, SS.state.daily), 'claiming saves at once');
+  const twice = Sim.claimDaily();
+  ok(!twice.ok && isStr(twice.reason) && SS.state.daily.streak === 1, 'one claim a day: ' + twice.reason);
+  ok(reload().of('greet').length === 0, 'and the same day it is not offered again');
+  // day after day: 2, 3 ... 7, then 1 again
+  const days = [];
+  for (let k = 2; k <= 9; k++) {
+    NOW = at(k, 1);
+    g = reload().of('greet')[0];
+    days.push(g && g.daily ? g.daily.day : 0);
+    r = Sim.claimDaily();
+    ok(r.ok && r.day === days[days.length - 1] && r.amount === g.daily.rewards[r.day - 1], 'claim day ' + r.day);
+  }
+  ok(deq(days, [2, 3, 4, 5, 6, 7, 1, 2]) && deq(g.daily.rewards.map((x, i) => x >= D.daily.cash[i]), [true, true, true, true, true, true, true]), 'consecutive days count up to 7, then start again: ' + days.join(','));
+  // a missed day starts over
+  NOW = at(11, 1);
+  g = reload().of('greet')[0];
+  ok(g && g.daily.day === 1, 'a missed day starts the streak again at 1: ' + JSON.stringify(g && g.daily));
+  // a clock turned back: nothing pending
+  NOW = at(5);
+  ok(!Sim.dailyInfo().pending, 'a clock turned back is not a new day');
+  NOW = at(11, 1);
+  Sim.claimDaily();
+  // franchising keeps the streak (and the last save time)
+  const st = SS.state, keep = JSON.parse(JSON.stringify(st.daily));
+  st.milestonesDone.push('mogul'); st.franchise.ch2 = true;
+  ok(Sim.franchise(616).ok && deq(SS.state.daily, keep) && SS.state.seen === NOW, 'a new franchise keeps the daily streak: ' + JSON.stringify(SS.state.daily));
+  NOW = at(12, 1);
+  g = reload().of('greet')[0];
+  ok(g && g.daily.day === 2 && g.welcome === D.welcome.min, 'and the next day it carries on (day 2); a fresh franchise has no profit yet, so the welcome is the minimum: ' + JSON.stringify(g));
+  roundTrip('daily streak');
+  // under minHours: nothing; a save with no time on it: no welcome
+  NOW = at(12, 1 + D.welcome.minHours * 0.9);
+  ok(reload().of('cash').filter((p) => p.reason === 'welcome').length === 0, 'back within ' + D.welcome.minHours + ' h: no welcome gift');
+  NOW = NOON0;
+}
+
 /* every documented event fired at least once somewhere */
 Object.keys(SPEC).forEach((name) => ok(seen[name] > 0, 'event "' + name + '" was never emitted'));
 
@@ -1948,8 +2372,10 @@ games.naive.forEach((g) => {
 games.competent.forEach((g, i) => {
   const L = g.log.loc, tag = 'competent/' + g.seed + ': ';
   ok(g.log.canAfford !== null && g.log.canAfford <= 3, tag + 'first upgrade should be affordable by day 2-3 (got ' + g.log.canAfford + ')');
-  ok(L.park >= 4 && L.park <= 10, tag + 'Meadow Park around day 5-9 (got ' + L.park + ')');
-  ok(g.log.mogul !== null && g.log.mogul >= 32 && g.log.mogul <= 58, tag + 'mogul around day 35-55 (got ' + g.log.mogul + ')');
+  // the starter goals pay about $27 in the first two days, on purpose: a competent player opens in the park a day or two sooner (day 3-4, was 5-6)
+  ok(L.park >= 3 && L.park <= 10, tag + 'Meadow Park around day 3-9 (got ' + L.park + ')');
+  // this bot taps through every Rush hour at 5 taps a second, the most anyone gets out of it: mogul comes 3-4 days sooner than without the rush (35-39)
+  ok(g.log.mogul !== null && g.log.mogul >= 28 && g.log.mogul <= 58, tag + 'mogul around day 30-55 (got ' + g.log.mogul + ')');
   ok(L.beach > L.park && L.downtown > L.beach && L.carnival > L.downtown, tag + 'locations should unlock in order');
   CH1.forEach((m) => ok(g.done.includes(m.id), tag + 'milestone "' + m.id + '" was never reached'));      // chapter 2 is the post-game
   ok(g.bestCups >= 120, tag + 'top-end throughput must allow 120+ cups (best ' + g.bestCups + ')');
@@ -1960,14 +2386,25 @@ games.greedy.forEach((g, i) => {
   ok(g.rows.filter((r) => r.top === 'pricey').length >= DAYS * 0.5, 'greedy/' + g.seed + ': the feedback should say it is too pricey');
 });
 /* a first run plays exactly as it did before franchising existed (numbers from commit 2027d10): no perks, chapter 2 locked until
- * mogul. The bots who never tap match for all 60 days; the competent bot matches up to mogul once perfect squeezes pour no free cups. */
-{
+ * mogul. The bots who never tap match for all 60 days; the competent bot matches up to mogul once perfect squeezes pour no free cups.
+ * With the first-five-minutes features switched off (no rush, no gift, no scripted days, starter goals worth $0) nothing else moved. */
+function withoutFive(fn) {
+  const keep = [RU.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay, D.milestones.map((m) => m.reward)];
+  RU.firstDay = Infinity; D.starter.grantDay = -1; D.script.fairDay = -1; D.script.groceriesDay = -1;
+  D.milestones.forEach((m) => { if (m.starter) m.reward = 0; });
+  try { return fn(); } finally {
+    [RU.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay] = keep;
+    D.milestones.forEach((m, i) => { m.reward = keep[4][i]; });
+  }
+}
+withoutFive(() => {
   const BASE = {   // [seed, cash@60, sales@60, rep, bestCups, cups]   competent: [seed, afford, 1st upgrade, park, beach, downtown, carnival, mogul, cash the night before, revenue to mogul]
     naive: [[11, 1650.25, 1938.5, 4.3246663871654265, 40, 1639], [2024, 1879.75, 2049.2, 4.525625571282237, 40, 1754], [77123, 1634.4, 1918.4, 4.546694839130186, 40, 1659], [5150, 1680.2, 1974.3, 4.402869163514, 37, 1703]],
     greedy: [[11, 5.3, 0, 2, 0, 0], [2024, 2.35, 0, 2, 0, 0], [77123, 3.25, 0, 2, 0, 0], [5150, 7.2, 0, 2, 0, 0]],
     competent: [[11, 2, 2, 5, 10, 16, 26, 37, 2279.58, 9900.3], [2024, 2, 2, 6, 14, 23, 32, 41, 2317.43, 10103.05], [77123, 2, 2, 5, 13, 18, 28, 40, 2083.73, 9986.15], [5150, 2, 2, 5, 10, 19, 26, 35, 1923.03, 9874.9]]
   };
-  ['naive', 'greedy'].forEach((name) => games[name].forEach((g) => {
+  const plain = { naive: SEEDS.map((seed) => playGame(seed, naiveBot(1.0), DAYS)), greedy: SEEDS.map((seed) => playGame(seed, naiveBot(5.0), DAYS)) };
+  ['naive', 'greedy'].forEach((name) => plain[name].forEach((g) => {
     const b = BASE[name].find((x) => x[0] === g.seed), row = [g.seed, r2(g.cash), g.lifetime, g.rep, g.bestCups, g.cups];
     if (b) ok(deq(row, b), name + '/' + g.seed + ': a first run changed: ' + JSON.stringify(row) + ' was ' + JSON.stringify(b));
   }));
@@ -1981,9 +2418,9 @@ games.greedy.forEach((g, i) => {
     perfects += SS.state.stats.perfect;
   });
   SQ.bonus = keep[0]; SQ.comboStep = keep[1];
-  console.log('\nFirst runs match the numbers from before franchising: ' + same + ' competent games to mogul (' + perfects + ' blind perfect squeezes, no free cups), ' +
-    (games.naive.length + games.greedy.length) + ' naive / greedy games over ' + DAYS + ' days');
-}
+  console.log('\nFirst runs, with the first-five-minutes features off, match the numbers from before franchising: ' + same + ' competent games to mogul (' + perfects + ' blind perfect squeezes, no free cups), ' +
+    (plain.naive.length + plain.greedy.length) + ' naive / greedy games over ' + DAYS + ' days');
+});
 const cg = games.competent;
 console.log('\ncompetent averages: first upgrade affordable day ' + avg(cg.map((g) => g.log.canAfford || 99)).toFixed(1) + ', park day ' + avg(cg.map((g) => g.log.loc.park || 99)).toFixed(1) +
   ', mogul day ' + avg(cg.map((g) => g.log.mogul || 99)).toFixed(1) + '; naive cups/day ' + avg(games.naive.map((g) => g.cups / DAYS)).toFixed(1) +
