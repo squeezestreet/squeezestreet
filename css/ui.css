@@ -755,3 +755,47 @@
 #game.reduced .title-badge, #game.reduced .win-ch2, #game.reduced .legend-twinkle, #game.reduced .ch2-title { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .title-badge, .win-ch2, .legend-twinkle, .ch2-title { animation: none !important; } }
 @media (max-height: 520px) { .title-badge { margin-top: -4px; padding: 2px 12px 2px 6px; font-size: var(--fs-xs); } }
+
+/* ====================================================================== *
+ * The first five minutes: Rush hour, Squeezy's gift (core.js contract)
+ * ====================================================================== */
+/* Rush hour: "Rush hour in 3" (dark), then the hot pill with a draining bar and the seconds left. It takes the mixing hint's spot. */
+.daybar-rush { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 1; display: flex; width: max-content; align-items: center; gap: 8px; padding: 4px 5px 4px 4px; white-space: nowrap; color: #fff; background: linear-gradient(180deg, #ff8a5c, var(--coral) 55%, var(--coral-deep)); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); transform: translateX(-50%); pointer-events: none; animation: rush-in .45s var(--spring) backwards; }
+.daybar-panel.has-goal .daybar-rush { bottom: calc(100% + 20px); }
+.daybar-rush.is-soon { background: var(--night); }
+.daybar-rush.is-on { animation: rush-in .45s var(--spring) backwards, rush-glow .9s ease-in-out .45s infinite; }
+.daybar-rush-ico { flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
+.daybar-rush-ico .ico { width: 30px; height: 30px; vertical-align: 0; }
+.daybar-rush.is-on .daybar-rush-ico .ico { animation: ss-wiggle .35s ease-in-out infinite; }
+.daybar-rush-main { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 112px; }
+.daybar-rush-l { font-size: var(--fs-lg); line-height: 1; letter-spacing: .01em; text-shadow: 0 2px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink); }
+.daybar-rush.is-soon .daybar-rush-main { min-width: 0; padding: 0 2px; }
+.daybar-rush.is-soon .daybar-rush-track { display: none; }
+.daybar-rush-track { position: relative; height: 12px; overflow: hidden; background: rgba(19, 26, 58, .45); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-rush-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v, 1) * 100%); background: repeating-linear-gradient(-45deg, var(--lemon) 0 7px, #ffb000 7px 14px); background-size: 200% 100%; border-radius: 999px; transition: width .15s linear; animation: daybar-stripes .45s linear infinite; }
+.daybar-rush-n { flex: 0 0 auto; display: grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; font-size: var(--fs-xl); line-height: 1; color: var(--ink); background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-rush.is-last .daybar-rush-n { color: var(--coral-deep); background: #fff; }
+@keyframes rush-in { 0% { opacity: 0; transform: translateX(-50%) translateY(14px) scale(.6); } 100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+@keyframes rush-glow { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 159, 67, .7); } 50% { box-shadow: var(--drop), 0 0 0 8px rgba(255, 159, 67, 0), 0 0 22px 6px rgba(255, 120, 60, .55); } }
+@media (max-width: 479px), (max-height: 480px) {
+  .daybar-rush { gap: 6px; }
+  .daybar-rush-ico, .daybar-rush-n { width: 34px; min-width: 34px; height: 34px; }
+  .daybar-rush-ico .ico { width: 26px; height: 26px; }
+  .daybar-rush-l { font-size: var(--fs-md); }
+  .daybar-rush-main { min-width: 92px; }
+  .daybar-rush-n { font-size: var(--fs-lg); }
+}
+/* the whole screen runs hot while it is on: a warm glow around the edges */
+#ui::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 14vmin 2vmin rgba(255, 98, 60, .5); transition: opacity .5s; }
+#game.is-rush #ui::before { opacity: 1; animation: rush-edge 1.1s ease-in-out infinite; }
+@keyframes rush-edge { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
+
+.banner--rush { background: #ffeee2; }
+.banner--rush .banner-ico { background: var(--paper); }
+.banner--rush .banner-ico .ico { animation: ss-wiggle .4s ease-in-out .2s 3; }
+.banner--gift { background: var(--lemon-pale); }
+.banner--gift .banner-ico { background: #ffd9e6; }
+.banner--gift .banner-ico .ico { animation: ss-wiggle .5s ease-in-out .2s 3; }
+
+#game.reduced .daybar-rush, #game.reduced .daybar-rush .ico, #game.reduced #ui::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .daybar-rush, .daybar-rush .ico, #ui::before { animation: none !important; } }

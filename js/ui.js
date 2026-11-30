@@ -13,6 +13,10 @@
     sunny: 'Clear skies again.', heatwave: 'Thirsty crowds, and they want ice.', cloudy: 'Fewer people feel thirsty.',
     rainy: 'The street is emptying out.', storm: 'Hardly anyone is about.'
   };
+  // starter goals (core.js contract): an icon per kind, and a short how-to for the next-goal chip
+  var GOAL_ICON = { bells: 'bell', tipsTaken: 'tipjar', perfectRun: 'squeeze', rushServed: 'rush', upgrades: 'shop', regulars: 'regular', cups: 'cup', dayCups: 'cup' };
+  var GOAL_HOW = { tipsTaken: 'Tap a coin for a tip', perfectRun: 'Squeeze in the gold zone' };
+  function goalIcon(m) { return (m && m.starter && GOAL_ICON[m.kind]) || ''; }
   var BUMP = [{ transform: 'scale(1)' }, { transform: 'scale(1.28)', offset: 0.4 }, { transform: 'scale(1)' }];
   var SHAKE = [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }];
 
@@ -322,10 +326,19 @@
     bar.floatMeter = h('div', { class: 'meter daybar-float-meter' }, h('i'));
     bar.closeBtn = btn('btn btn--sm btn--primary', 'Close up early', onCloseEarly);
     bar.float = h('div', { class: 'daybar-float', role: 'status', hidden: true }, bar.floatIco, bar.floatMeter, bar.floatText, bar.closeBtn);
+    // Rush hour: "Rush hour in 3" while it is coming, then a draining bar and the seconds left (the numbers stay out of the live region)
+    bar.rushL = h('span', { class: 'daybar-rush-l display' });
+    bar.rushN = h('b', { class: 'daybar-rush-n display num', 'aria-hidden': 'true' });
+    bar.rushFill = h('i', { class: 'daybar-rush-fill' });
+    bar.rushSr = h('span', { class: 'hud-sr' });
+    bar.rush = h('div', { class: 'daybar-rush', role: 'status', hidden: true },
+      h('span', { class: 'daybar-rush-ico' }, ico('rush')),
+      h('span', { class: 'daybar-rush-main', 'aria-hidden': 'true' }, bar.rushL, h('span', { class: 'daybar-rush-track' }, bar.rushFill)),
+      bar.rushN, bar.rushSr);
     bar.goalText = h('span', { class: 'daybar-goal-text' });
     bar.goalIco = h('span', { class: 'hud-ico' });
     bar.goal = h('div', { class: 'chip daybar-goal', hidden: true }, bar.goalIco, bar.goalText);
-    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.goal, ctl, stats);
+    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.rush, bar.goal, ctl, stats);
     R.daybar.replaceChildren(bar.panel);
   }
 
@@ -344,9 +357,14 @@
     if (!m) return;
     var gold = m.chapter === 2, lead = gold ? 'Empire: ' : 'Next: ';
     bar.goal.classList.toggle('is-gold', gold);
-    setIcon(bar.goalIco, gold ? 'crown' : 'trophy');
+    setIcon(bar.goalIco, gold ? 'crown' : goalIcon(m) || 'trophy');
+    if (m.kind === 'rushServed') {                           // counts the rush on now, and says what it is before the first one
+      var ri = sim('rushInfo'), v = Math.max(p.value, ri && ri.state === 'on' ? Number(ri.served) || 0 : 0);
+      put(bar.goalText, lead + (v > 0 ? m.title + ' ' + Math.floor(v) + '/' + p.target : 'Serve ' + p.target + ' in one Rush hour'));
+      return;
+    }
     // a count shows when it means something now: best-day profit only moves at closing, and a yes/no goal ('Fresh air') needs its how
-    if (p.target <= 1 || m.kind === 'dayProfit' || m.kind === 'franchises') { put(bar.goalText, lead + String(m.desc || m.title).replace(/\.$/, '')); return; }
+    if (p.target <= 1 || m.kind === 'dayProfit' || m.kind === 'franchises') { put(bar.goalText, lead + (p.target <= 1 && GOAL_HOW[m.kind] || String(m.desc || m.title).replace(/\.$/, ''))); return; }
     var cur = m.kind === 'lifetime' || m.kind === 'career' || m.kind === 'truckProfit' ? SS.CURRENCY : '';
     var f = function (v) { return m.kind === 'rep' ? stars1(v) : cur + SS.fmtInt(Math.floor(Math.max(0, v))); };
     put(bar.goalText, lead + m.title + ' ' + f(p.value) + '/' + f(p.target));
@@ -458,9 +476,38 @@
     dv.wet = dv.wet || ((wx === 'rainy' || wx === 'storm') && t > 0.4 && !(td.queue && td.queue.length));
     var wet = dv.wet && t < 1;
     // (the mixing hint waits while the stand coach tip says the same thing)
-    var out = td.soldOut || (wet ? wx : ''), mode = td.soldOut ? 2 : wet ? 3 : brewing && dv.brewLong && !tutOn('stand') ? 1 : 0;
+    // Rush hour takes the hint's spot (sold out still wins: nobody can buy, so the rush is moot)
+    var rm = td.soldOut ? 0 : refreshRush(td);
+    var out = td.soldOut || (wet ? wx : ''), mode = td.soldOut ? 2 : rm ? 0 : wet ? 3 : brewing && dv.brewLong && !tutOn('stand') ? 1 : 0;
     var sq = mode === 1 && squeezeOn() ? sim('squeezeInfo') : null, sqz = sq && !sq.judged ? 1 : 0;     // the first tap of a batch is judged on the meter
     if (dv.fm !== mode || dv.out !== out || dv.sqz !== sqz) setFloat(mode, out, sqz);
+    if (!rm && dv.rm) setRush(0);
+  }
+  /** the Rush hour pill above the day bar, from SS.Sim.rushInfo() every frame. -> 1 coming, 2 on, 0 neither */
+  function refreshRush(td) {
+    var ri = sim('rushInfo'), mode = ri && ri.state === 'soon' ? 1 : ri && ri.state === 'on' ? 2 : 0, n, len;
+    if (dv.rm !== mode) setRush(mode);
+    if (mode === 1) {
+      n = Math.max(1, Math.ceil((Number(ri.at) || 0) - (td.clock || 0) - 1e-6));
+      if (dv.rn !== n) { dv.rn = n; bar.rushN.textContent = n; anim(bar.rushN, BUMP, 260); SS.sfx('count', { pitch: n === 1 ? 1.5 : 1 }); }
+    } else if (mode === 2) {
+      len = Number(ri.len) || 1;
+      n = Math.max(0, Math.ceil(Number(ri.left) - 1e-6));
+      if (dv.rn !== n) { dv.rn = n; bar.rushN.textContent = n; bar.rush.classList.toggle('is-last', n <= 3); if (n <= 3 && n > 0) anim(bar.rushN, BUMP, 260); }
+      n = Math.round(clamp(Number(ri.left) / len, 0, 1) * 200) / 200;
+      if (dv.rf !== n) { dv.rf = n; bar.rushFill.style.setProperty('--v', n); }
+    }
+    return mode;
+  }
+  function setRush(mode) {
+    dv.rm = mode; dv.rn = -1;
+    bar.rush.hidden = !mode;
+    bar.rush.classList.toggle('is-soon', mode === 1);
+    bar.rush.classList.toggle('is-on', mode === 2);
+    bar.rush.classList.remove('is-last');
+    R.game.classList.toggle('is-rush', mode === 2);
+    put(bar.rushL, mode === 1 ? 'Rush hour in' : 'Rush hour!');
+    put(bar.rushSr, mode === 1 ? 'Rush hour is coming. Get ready!' : mode === 2 ? 'Rush hour! Tap the stand fast for bonus coins.' : '');
   }
 
   /* ------------------------------------------------------------------ *
@@ -839,11 +886,25 @@
    * Banners: one on screen at a time, the rest wait their turn (and wait for open modals)
    * ------------------------------------------------------------------ */
   var bannerQ = [], bannersLive = 0, bannerGen = 0;
-  function banner(o) {
+  /** first: jump the queue (Squeezy's gift explains the Shop tip, so it goes before the morning news) */
+  function banner(o, first) {
     if (!R.banner || phase === 'title' || !o || !o.title) return;
     if (bannerQ.length >= 6) bannerQ.shift();
-    bannerQ.push(o);
+    if (first) bannerQ.unshift(o); else bannerQ.push(o);
     pumpBanners();
+  }
+  /** the centre of an element in #fx canvas pixels */
+  function fxAt(el) {
+    var cv = $('fx'), r = el && el.getBoundingClientRect(), c = cv && cv.getBoundingClientRect();
+    return r && c && r.width > 0 ? { x: r.left + r.width / 2 - c.left, y: r.top + r.height / 2 - c.top } : null;
+  }
+  /** coins pop out of a banner and fly to the cash pill, once it has landed */
+  function bannerCoins(el, n) {
+    setTimeout(function () {
+      var FX = SS.FX, p = el.isConnected && fxAt(el.querySelector('.banner-reward, .sq') || el);
+      if (!FX || !FX.coinsTo || !p || R.banner.classList.contains('is-held')) return;
+      try { FX.coinsTo(p.x, p.y, null, n); if (FX.burst) FX.burst('twinkle', p.x, p.y, { count: 6 }); } catch (e) { warn('FX.coinsTo', e); }
+    }, SS.reduced() ? 0 : 380);
   }
   function pumpBanners() {
     while (bannersLive < 1 && bannerQ.length && !layers.length && !ceremonyOn) showBanner(bannerQ.shift());
@@ -863,6 +924,7 @@
     if (o.sq) el.classList.add('has-sq');
     bannersLive++;
     R.banner.append(el);
+    if (o.coins) bannerCoins(el, o.coins);
     setTimeout(function () {
       el.classList.add('is-out');
       setTimeout(function () {
@@ -880,7 +942,9 @@
 
   function onEvent(p) {
     if (!p || !p.title) return;
-    banner({ icon: p.icon || 'newspaper', label: phase === 'prep' ? 'Morning news' : 'News flash', title: p.title, desc: p.desc, kind: 'news' });
+    var o = { icon: p.icon || 'newspaper', label: phase === 'prep' ? 'Morning news' : 'News flash', title: p.title, desc: p.desc, kind: 'news' };
+    if (phase === 'prep') setTimeout(function () { if (phase === 'prep') banner(o); }, 0);    // a 'gift' in the same breath goes first
+    else banner(o);
   }
   function onWeather(p) {
     refreshWeather();
@@ -912,7 +976,32 @@
       banner({ icon: 'crown', label: 'Empire goal', title: p.title || m.title, pill: pill || null, kind: 'gold', goal: true });
       return;
     }
-    banner({ icon: 'trophy', label: 'Goal complete', title: p.title || 'Nicely done', reward: cash, kind: 'goal', goal: true, sq: 'cheer' });
+    // two goals at once (a starter goal often lands with First sale): one banner for both, not a queue
+    for (var i = 0; i < bannerQ.length; i++) {
+      var q = bannerQ[i];
+      if (!q.ch1) continue;
+      q.n++; q.reward += cash; q.label = q.n + ' goals complete'; q.desc = (q.desc ? q.desc + ', ' : 'And ') + (p.title || m && m.title || 'one more');
+      q.coins = Math.min(12, q.coins + 3); if (q.ms) q.ms = Math.max(q.ms, 3200);
+      return;
+    }
+    // a starter goal is a quick reward: a short banner, coins flying to the cash pill
+    banner({ icon: goalIcon(m) || 'trophy', label: 'Goal complete', title: p.title || 'Nicely done', reward: cash, kind: 'goal', goal: true, sq: 'cheer',
+      ch1: true, n: 1, coins: cash > 0 ? Math.min(10, 4 + Math.round(cash)) : 0, ms: m && m.starter ? 2600 : 0 });
+  }
+  /* Squeezy tops the cash up so the first upgrade is a sure thing (DATA.starter) */
+  function onGift(p) {
+    var amt = Number(p && p.amount) || 0;
+    if (!(amt > 0)) return;
+    banner({ icon: 'gift', label: 'A gift from Squeezy', title: 'Squeezy chipped in ' + SS.fmtMoney(amt).replace(/\.00$/, '') + ' for your first upgrade!', kind: 'gift', sq: 'cheer', coins: 6, ms: 4200 }, true);
+  }
+  function onRushEnd(p) {
+    var b = Math.max(0, Number(p && p.bonus) || 0), best = Math.floor(Number(p && p.best) || 0), served = Math.floor(Number(p && p.served) || 0);
+    if (phase !== 'day') return;                               // ended by closing: the results card has the line
+    if (tutOn('rush')) tutNext();
+    banner({ icon: 'rush', label: b > 0.004 ? 'Rush hour bonus' : 'Rush hour', title: 'Rush hour over!', kind: 'rush', ms: 4200,
+      desc: b > 0.004 ? (best > 1 ? 'Best combo x' + best + '. ' : '') + served + (served === 1 ? ' customer' : ' customers') + ' served.'
+        : 'Tap the stand fast next time for bonus coins.',
+      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null });
   }
   /* 'franchise:ready' comes right after the win: its banner waits until the win card is closed with Keep playing */
   var readyP = null;
@@ -967,7 +1056,8 @@
   /* Dex visits some mornings and sets up in the scene first ('dealer:setup' steps). His tip, banner and hello
    * wait for 'ready' so they never cover the show, and never longer than DEX_WAIT after the morning began, counted on
    * the scene's clock: it stops with the frames (hidden tab, slow phone) just as his show does. */
-  var DEX_WAIT = 6000, dexDay = 0, dexTimer = 0;
+  var DEX_WAIT = 6000, dexDay = 0, dexTimer = 0, dexHeld = false;
+  function greetOpen() { return layers.some(function (L) { return L.id === 'greet'; }); }
   function sceneMs() { return SS.env ? SS.env.t * 1000 : Date.now(); }
   function dexSetUp() {
     var A = SS.Actors;
@@ -985,6 +1075,7 @@
   function onDexReady() {
     var s = SS.state, t = s && s.tutorial;
     clearTimeout(dexTimer);
+    if (greetOpen()) { dexHeld = true; return; }            // after the Welcome back card (its close calls this again)
     if (!s || phase !== 'prep' || dexDay === s.seed + '/' + s.day || !dexHere()) return;
     dexDay = s.seed + '/' + s.day;                         // per game and day: a new game meets him afresh
     var first = !!t && !t.dex;
@@ -1016,12 +1107,20 @@
       { at: 'stand', act: true, once: 'squeeze', text: 'Tap the stand to squeeze faster.', sq: SQ_TIP },
       { at: 'coin', act: true, ms: 8000, text: 'Tap coins for tips.' }
     ],
+    // with Dex's first-visit tip at most three on this morning: the Shop one only while the first upgrade is waiting
     prep2: [
-      { at: 'market', text: 'We filled your cart from yesterday\'s sales. Change anything you like.' },
-      { at: 'recipe', text: 'Reviews tell you what to tweak in the recipe and price.' }
+      { at: 'shop', when: firstUpgrade, text: 'You can afford your first upgrade. Tap Shop!' },
+      { at: 'market', text: 'We filled your cart from yesterday\'s sales. Change anything you like.' }
     ]
   };
   var SQUEEZE_TIP = [{ at: 'stand', act: true, once: 'squeeze', text: SQ_TIP }];
+  var RUSH_TIP = [{ at: 'rush', act: true, once: 'rush', ms: 6000, text: 'Tap the stand fast for bonus coins!' }];
+  /** nothing bought in the Shop yet, and the cheapest upgrade is affordable */
+  function firstUpgrade() {
+    var s = SS.state;
+    if (!s || D.upgrades.some(function (u) { return (s.upgrades && s.upgrades[u.id]) > 0; })) return false;
+    return D.upgrades.some(function (u) { var i = sim('upgradeInfo', u.id); return !!(i && i.canAfford); });
+  }
   var DEX_TIP = [
     { at: 'deals', once: 'dex', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
   ];
@@ -1069,6 +1168,7 @@
     coach.timer = setTimeout(tutStep, ms);
   }
   function tutAnchor(name) {
+    if (name === 'rush') name = 'stand';                      // the first Rush hour's tip points at the stand
     if (name === 'stand' || name === 'coin') return SS.view && SS.view.w > 1 && phase === 'day' ? name : null;
     var el = document.querySelector('[data-tut="' + name + '"]');
     return el && el.getClientRects().length ? el : null;
@@ -1087,6 +1187,8 @@
     tutDrop();
     var steps = coach.steps, step = steps && steps[coach.i];
     if (!steps) return;
+    // judged when it is due, not when the morning began (Squeezy's gift lands just after)
+    while (step && step.when && !step.when()) { steps.splice(coach.i, 1); step = steps[coach.i]; }
     if (!step) {                                             // this phase is done; after the day-2 morning the lesson is over
       if (SS.state && SS.state.day > 1) tutFinish();
       return;
@@ -1183,6 +1285,14 @@
         else covered = true;
       }
     }
+    // a banner right over a morning tip (short screens put them at the bottom too): the bubble steps out until a beat after
+    // the last one has gone, so back-to-back news does not make it blink
+    var bn = !covered && !(step && step.act) && R.banner.firstElementChild, now = Date.now();
+    if (bn) {
+      var br = bn.getBoundingClientRect(), oc = R.coach.getBoundingClientRect();
+      if (x < br.right - oc.left && x + bw > br.left - oc.left && y < br.bottom - oc.top && y + bh > br.top - oc.top) coach.coverT = now;
+    }
+    if (now - (coach.coverT || 0) < 600) covered = true;
     // no room under it (short screens): the bubble steps out while the banner is up (the ring stays), and gets its full time after
     if (covered && step.ms) { clearTimeout(coach.timer); coach.timer = setTimeout(tutNext, step.ms); }
     if (coach.el.hidden !== covered) coach.el.hidden = covered;
@@ -1312,6 +1422,7 @@
     // the results card lists the day's goals and news itself: a banner left over from the last seconds would sit on its title
     if (to === 'title' || to === 'results' || (p && p.from === 'results')) clearBanners();
     if (to === 'day') resetDay();
+    else if (bar.rush) setRush(0);
     refreshHud();
     refreshDeals();
     layoutToasts();
@@ -1387,6 +1498,17 @@
       SS.on(e, function () { if (phase === 'day' && !coach.el && (tutOn('stand') || tutOn('coin'))) tutStep(); });
     });
     SS.on('sale', refreshGoal);
+    // the first five minutes: Squeezy's gift, Rush hour, the Welcome back card
+    SS.on('gift', onGift);
+    SS.on('rush:start', function () {
+      var t = SS.state && SS.state.tutorial;
+      if (phase === 'day' && t && !t.rush && !coach.steps) tutBegin('day', RUSH_TIP, 1300);     // once the stamp has cleared
+    });
+    SS.on('rush:tap', function () { if (tutOn('rush')) tutNext(); });
+    SS.on('rush:bonus', refreshGoal);
+    SS.on('rush:end', onRushEnd);
+    SS.on('ui:open', function (p) { if (p && p.name === 'shop' && tutOn('shop')) tutNext(); });
+    SS.on('ui:close', function (p) { if (p && p.name === 'greet' && dexHeld) { dexHeld = false; setTimeout(onDexReady, 400); } });
 
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', function (e) {
@@ -1406,6 +1528,8 @@
     confirm: confirmBox,
     openSettings: openSettings,
     openHowTo: openHowTo,
-    squeezy: squeezy
+    squeezy: squeezy,
+    goalIcon: goalIcon,                                     // a starter goal's icon by its kind ('' for the others)
+    firstUpgrade: firstUpgrade                              // nothing bought in the Shop yet, and the cheapest upgrade is affordable
   };
 })();

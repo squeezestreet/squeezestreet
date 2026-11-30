@@ -12,6 +12,7 @@
  *                              groceries mom horn truckbuy travel paint equip rent (truck, customising, Mom's groceries)
  *                              perfect nice nope (the squeeze meter; perfect climbs with opts.combo)
  *                              franchise perk legend chapter (franchising, Golden Zest perks, Chapter 2)
+ *                              count whistle combo (Rush hour: the 3-2-1, the whistle, each combo tap climbing with opts.combo)
  * }
  * Listens to the bus by itself (sales, bells, weather, phases, settings, pause) and runs the
  * generative music and the location / weather ambience on a lookahead scheduler.
@@ -466,11 +467,29 @@
     hiss(m, d, 'highpass', 6000, t + 1.34, 1.6, 0.11, { a: 0.02 });
     sparkle(m, d, t + 1.4, 18, 1.8);
   };
+  /* Rush hour */
+  SFX.count = function (m, d, t, v) {                   // the 3-2-1 heads-up: a bright square beep
+    tone(m, d, 'square', 880 * v, t, 0.1, 0.12, { flt: ['lowpass', 2600, 0.7], a: 0.004 });
+    tone(m, d, 'sine', 1760 * v, t, 0.06, 0.06);
+  };
+  SFX.whistle = function (m, d, t, v) {                 // a referee's pea whistle: a short blast, then a long one
+    [[0, 0.16], [0.24, 0.5]].forEach(function (b) {
+      tone(m, d, 'sine', 2650 * v, t + b[0], b[1], 0.2, { a: 0.012, hold: b[1] * 0.7, vib: [31, 150] });
+      tone(m, d, 'sine', 5300 * v, t + b[0], b[1], 0.04, { a: 0.012, hold: b[1] * 0.7, vib: [31, 300] });
+      hiss(m, d, 'bandpass', 2700 * v, t + b[0], b[1], 0.1, { q: 4, a: 0.01, hold: b[1] * 0.6 });
+    });
+  };
+  SFX.combo = function (m, d, t, v, o) {                // each counted tap: a pluck one step up the pentatonic, an octave higher at x10
+    var n = clamp(Math.floor(o.combo) || 1, 1, 30), j = Math.min(14, n - 1);
+    pluck(m, d, mtof(KEY + 24 + 12 * Math.floor(j / 5) + PENTA[j % 5]) * v, t, 0.16, 0.16);
+    tone(m, d, 'sine', 380 * v, t, 0.06, 0.12, { to: 760 * v, glide: 0.04 });
+    if (n >= 10) hiss(m, d, 'highpass', 7000, t, 0.04, 0.05);
+  };
   var LEVEL = { latch: 2.2, tada: 0.8, neon: 0.85, welcome: 0.7, farewell: 0.6, pour: 0.7, error: 0.6, bell: 0.7, ding: 0.85, trombone: 0.62, fanfare: 0.7, win: 0.7, chaching: 0.9, chime: 0.75, thunder: 0.75, grumble: 0.8, low: 0.75, hm: 0.6 };                                                                  // per-effect trim, tuned from the offline loudness table
   var VAR = { plink: 0, tada: 0, neon: 0.02, streak: 0, welcome: 0.02, trombone: 0, fanfare: 0, win: 0, chaching: 0, jingle: 0, chime: 0, bell: 0, thunder: 0, coin: 0.02, tally: 0.02, pop: 0.14, hm: 0.16, grumble: 0.14 };   // random pitch spread (default 0.05)
-  var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
+  var GAP = { combo: 0.05, count: 0.3, tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
   var ECHO = { tada: 1, neon: 1, welcome: 1, streak: 1, shield: 1, bell: 1, chime: 1, fanfare: 1, win: 1, ding: 1, chaching: 1, jingle: 1, tip: 1, ting: 1 };
-  var DUCK = { tada: 0.6, fanfare: 1.3, win: 3.4, jingle: 0.9, chime: 1.1, trombone: 1.5, chaching: 0.5 };   // seconds the music steps back
+  var DUCK = { whistle: 0.6, tada: 0.6, fanfare: 1.3, win: 3.4, jingle: 0.9, chime: 1.1, trombone: 1.5, chaching: 0.5 };   // seconds the music steps back
   LEVEL.groceries = 0.8; LEVEL.truckbuy = 0.7; LEVEL.travel = 0.6; LEVEL.paint = 0.45; LEVEL.horn = 0.85; LEVEL.rent = 1.6;   // paint is frequent and rent routine: kept under the coin
   VAR.groceries = 0; VAR.truckbuy = 0; VAR.horn = 0.02; VAR.mom = 0.02;
   GAP.paint = 0.25; GAP.equip = 0.08; GAP.rent = 0.2; GAP.mom = 1; GAP.horn = 0.6; GAP.travel = 1;
@@ -586,7 +605,8 @@
   function shaker(m, d, t, g) { hiss(m, d, 'highpass', 6000, t, 0.05, g); }
   function musicStep(mu, t) {
     var m = mu.m, M = MOODS[mu.mood], P = mu.part, s = mu.step, r = mu.rnd, i, n;
-    var want = M.bpm * (mu.mood === 'day' ? 1 + 0.07 * (speed() - 1) : 1);
+    var hot = rushOn && mu.mood === 'day';                   // Rush hour: the band speeds up and the drums double
+    var want = M.bpm * (mu.mood === 'day' ? 1 + 0.07 * (speed() - 1) : 1) * (hot ? 1.3 : 1);
     mu.bpm = mu.bpm ? mu.bpm + (want - mu.bpm) * 0.12 : want;
     var sd = 15 / mu.bpm, at = t + (s & 1 ? sd * M.swing : 0), bar = sd * 16, vel = 0.85 + 0.3 * r();
     if (s === 0) {
@@ -611,8 +631,9 @@
       if (mu.whistle) tone(m, P.lead, 'sine', mtof(n), at, i, 0.22 * vel, { a: 0.03, hold: i * 0.45, vib: [5.5, mtof(n) * 0.006] });
       else pluck(m, P.lead, mtof(n), at, i, 0.27 * vel);
     }
-    if (M.busy && !mu.thin) {
-      if (s === 0 || s === 8 || (s === 10 && mu.kx)) kick(m, P.drum, at, 0.3);
+    if (M.busy && (!mu.thin || hot)) {
+      if (s === 0 || s === 8 || (s === 10 && mu.kx) || (hot && s % 4 === 0)) kick(m, P.drum, at, 0.3);
+      if (hot && s & 1) shaker(m, P.drum, at, 0.05);
       if (s === 4 || s === 12) { hiss(m, P.drum, 'bandpass', 1900, at, 0.1, 0.22, { q: 1.2 }); tone(m, P.drum, 'triangle', 330, at, 0.05, 0.1, { to: 200 }); }
       if (!(s & 1)) shaker(m, P.drum, at, s % 4 === 2 ? 0.1 : 0.055);
       else if ((mu.fill && s > 11) || r() < 0.2) shaker(m, P.drum, at, 0.035);
@@ -764,6 +785,7 @@
    * Live engine
    * ------------------------------------------------------------------ */
   var ctx = null, mix = null, mus = null, amb = null;
+  var rushOn = false;
   var mood = 'title', lastAt = {}, combo = 0, lastSale = -9, lastDeal = -9, ticks = 0, warned = false;
 
   function levels() {
@@ -910,10 +932,22 @@
   on('truck:arrive', function () { play('horn'); });
   on('custom:buy', function () { lastPaint = ctx ? ctx.currentTime : 0; play('paint'); });
   on('custom:set', function () { play('equip', { delay: ctx && ctx.currentTime - lastPaint < 0.2 ? 0.3 : 0 }); });   // after the spray when bought and put on at once
+  // Rush hour, Squeezy's gift, the Welcome back card
+  on('rush:start', function () { rushOn = true; play('whistle'); });
+  on('rush:tap', function (p) {
+    var n = Math.floor(p.combo) || 1;
+    play('combo', { combo: n });
+    if (n === 5 || n === 10 || n === 20) play('powerup', { pitch: n === 20 ? 1.5 : n === 10 ? 1.25 : 1 });   // the combo heats up
+  });
+  on('rush:end', function (p) { rushOn = false; play(p.bonus > 0 ? 'chaching' : 'chime'); });
+  say('gift', 'loyal');
+  say('greet', 'welcome', { delay: 0.2 });
+  say('daily:claim', 'chaching');
   say('groceries:incoming', 'mom');
   say('groceries', 'groceries');
   on('toast', function (p) { play('blip', { kind: p.kind }); });
   on('phase', function (p) {
+    if (p.to !== 'day') rushOn = false;
     if (!MOODS[p.to] || p.to === mood) return;
     mood = p.to;
     play('whoosh');
