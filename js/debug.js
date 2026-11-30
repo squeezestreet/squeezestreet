@@ -31,8 +31,13 @@
  *   zest:30          set unspent Golden Zest       perk:brand=3   set a perk level (brand premium seed fame crew tips scout wholesale)
  *   ch2              open Chapter 2 (the Empire goals)
  *   perfect          land a perfect squeeze on the batch being mixed (starts one if none is); put it after 'start'
+ *   rush             Rush hour starts about 1 s from now (its heads-up fires at once); put it after 'start'
+ *   away:20          pretend the last save was 20 hours ago, so the next Continue pays a welcome gift (edits the save on disk)
+ *   daily:3          make day 3 of the daily streak pending now (edits the save on disk too)
+ *   greet            run the Continue path again, so 'greet' fires (put it after away / daily)
  * e.g. index.html#debug=new,truck,city:neon,stock,start,groceries   or   #debug=new,ownall,look:stand.paint=squeezy
  *      #debug=new,franchise,franchise,zest:40,open:franchise   or   #debug=new,ch2,stock,start,perfect
+ *      #debug=new,stock,start,rush   or   #debug=new,away:20,daily:3,greet
  */
 (function () {
   'use strict';
@@ -88,6 +93,21 @@
     if (!td.squeeze || td.squeeze.judged) { console.warn('[SS.Debug] perfect: no batch to squeeze'); return; }
     td.squeeze.t0 = td.clock - SS.DATA.squeeze.period * 0.25 * ((st.settings && st.settings.speed) || 1);   // the lemon in the middle of the meter
     Sim.tapStand();
+  }
+  // same shape as sim.js rollRush()
+  function rushIn1s(st) {
+    var td = st.today;
+    if (st.phase !== 'day' || !td || SS.debugNoSim) { console.warn('[SS.Debug] rush: open the stand first (start)'); return; }
+    td.rush = { at: td.clock + 1, len: SS.DATA.rush.len, state: 'later', combo: 0, mult: 1, served: 0, bonus: 0, best: 0, tap: -1 };
+  }
+  /** Edit the save on disk (and the game in memory, in the morning or after closing), so the next Continue sees it. */
+  function patchSave(fn) {
+    var st = SS.state, raw = null;
+    try { raw = JSON.parse(localStorage.getItem(SS.SAVE_KEY)); } catch (e) { raw = null; }
+    if (!raw || typeof raw !== 'object') { console.warn('[SS.Debug] no save to change: start a game first (new)'); return; }
+    fn(raw);
+    if (st && (st.phase === 'prep' || st.phase === 'results')) fn(st);
+    try { localStorage.setItem(SS.SAVE_KEY, JSON.stringify(raw)); } catch (e) { console.warn('[SS.Debug] could not write the save', e); }
   }
   function own(st, target, slot, id) {
     var list = SS.DATA.custom[target] && SS.DATA.custom[target][slot], d = Array.isArray(list) ? SS.DATA.byId(list, id) : null, key = target + '.' + slot + '.' + id;
@@ -198,6 +218,15 @@
         if (!fr(st).ch2) { st.franchise.ch2 = true; setTimeout(function () { SS.emit('chapter', { n: 2 }); }, 60); }
         break;
       case 'perfect': perfectSqueeze(st, Sim); break;
+      case 'rush': rushIn1s(st); break;
+      case 'away': kv = SS.now() - (Number(a) || 0) * 3600000; patchSave(function (o) { o.seen = kv; }); break;
+      case 'daily':
+        i = Math.max(1, Math.min(7, Math.floor(Number(a)) || 1));
+        kv = new Date(SS.now()); kv.setDate(kv.getDate() - 1);
+        kv = { last: SS.dayKey(kv.getTime()), streak: i - 1 };      // yesterday was day N-1, so day N is waiting today
+        patchSave(function (o) { o.daily = { last: kv.last, streak: kv.streak }; });
+        break;
+      case 'greet': if (!Sim.continueGame()) console.warn('[SS.Debug] greet: no save to continue'); break;
       case 'rep': st.reputation = Number(a); break;
       case 'day': st.day = Number(a); break;
       case 'loc':
