@@ -346,7 +346,12 @@
    *  Chapter 2 goals wait until Chapter 2 is open; once Chapter 1 is done they come next, in gold. */
   function refreshGoal() {
     if (!bar.goal) return;
-    var m = null, p = null, i, ch2 = frCh2();
+    var m = null, p = null, i, ch2 = frCh2(), ri = sim('rushInfo');
+    if (ri && ri.state === 'on') {                             // in a rush its goal is the one to chase (no squeeze meter starts then)
+      m = D.milestones.filter(function (x) { return x.kind === 'rushServed'; })[0] || null;
+      p = m && sim('milestoneProgress', m.id);
+      if (!p || p.done) m = null;                            // 5/5 stays up until it pays at the rush's end
+    }
     for (i = 0; i < D.milestones.length && !m; i++) {
       if (D.milestones[i].chapter === 2 && !ch2) continue;
       p = sim('milestoneProgress', D.milestones[i].id);
@@ -359,7 +364,7 @@
     bar.goal.classList.toggle('is-gold', gold);
     setIcon(bar.goalIco, gold ? 'crown' : goalIcon(m) || 'trophy');
     if (m.kind === 'rushServed') {                           // counts the rush on now, and says what it is before the first one
-      var ri = sim('rushInfo'), v = Math.max(p.value, ri && ri.state === 'on' ? Number(ri.served) || 0 : 0);
+      var v = Math.min(p.target, Math.max(p.value, ri && ri.state === 'on' ? Number(ri.served) || 0 : 0));
       put(bar.goalText, lead + (v > 0 ? m.title + ' ' + Math.floor(v) + '/' + p.target : 'Serve ' + p.target + ' in one Rush hour'));
       return;
     }
@@ -996,6 +1001,7 @@
   }
   function onRushEnd(p) {
     var b = Math.max(0, Number(p && p.bonus) || 0), best = Math.floor(Number(p && p.best) || 0), served = Math.floor(Number(p && p.served) || 0);
+    refreshGoal();
     if (phase !== 'day') return;                               // ended by closing: the results card has the line
     if (tutOn('rush')) tutNext();
     banner({ icon: 'rush', label: b > 0.004 ? 'Rush hour bonus' : 'Rush hour', title: 'Rush hour over!', kind: 'rush', ms: 4200,
@@ -1115,11 +1121,12 @@
   };
   var SQUEEZE_TIP = [{ at: 'stand', act: true, once: 'squeeze', text: SQ_TIP }];
   var RUSH_TIP = [{ at: 'rush', act: true, once: 'rush', ms: 6000, text: 'Tap the stand fast for bonus coins!' }];
-  /** nothing bought in the Shop yet, and the cheapest upgrade is affordable */
+  /** nothing bought in the Shop yet, and the cheapest upgrade fits beside the morning's cart (from Squeezy's gift day on:
+   *  on day 1 the $20 is the supplies money, and an upgrade would shrink the cart) */
   function firstUpgrade() {
-    var s = SS.state;
-    if (!s || D.upgrades.some(function (u) { return (s.upgrades && s.upgrades[u.id]) > 0; })) return false;
-    return D.upgrades.some(function (u) { var i = sim('upgradeInfo', u.id); return !!(i && i.canAfford); });
+    var s = SS.state, pi = s && s.phase === 'prep' ? sim('prepInfo') : null, spare = pi ? Number(pi.cashAfter) || 0 : s && s.cash;
+    if (!s || s.day < ((D.starter && D.starter.grantDay) || 1) || D.upgrades.some(function (u) { return (s.upgrades && s.upgrades[u.id]) > 0; })) return false;
+    return D.upgrades.some(function (u) { return u.levels[0] && u.levels[0].cost <= spare + 1e-9; });
   }
   var DEX_TIP = [
     { at: 'deals', once: 'dex', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
@@ -1502,6 +1509,7 @@
     SS.on('gift', onGift);
     SS.on('rush:start', function () {
       var t = SS.state && SS.state.tutorial;
+      refreshGoal();
       if (phase === 'day' && t && !t.rush && !coach.steps) tutBegin('day', RUSH_TIP, 1300);     // once the stamp has cleared
     });
     SS.on('rush:tap', function () { if (tutOn('rush')) tutNext(); });

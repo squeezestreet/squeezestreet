@@ -2204,7 +2204,7 @@ function eventLike(e) { return isEvent(e) && e !== null; }
     // the rush crowd that finds the line full walks on without counting as a missed sale (else 'slow' tops most results)
     const walks = cap.of('customer:balk').filter((p) => p.reason === 'wait');
     ok(res.people.wait === walks.filter((p) => !p.c._rush).length, () => tag + ': walk-offs counted ' + res.people.wait + ' of ' + walks.length);
-    ok(d.rows.every((r) => r.value === Math.max(0, r.served)) || SS.state.stats.bestRush > 0, tag + ': the Rush hour hero goal counts up during the rush');
+    ok(d.rows.length > 0 && d.rows.every((r) => r.value === r.served), () => tag + ': the Rush hour hero goal counts up during the rush: ' + JSON.stringify(d.rows.slice(-3)));   // a fresh game: no best rush before this one
     // the combo: +1 for a counted tap within comboGap REAL seconds of the last, else it starts over at 1
     ok(d.taps.every((t, i) => t.combo === (i && (t.clock - d.taps[i - 1].clock) / d.speed <= RU.comboGap + 1e-9 ? d.taps[i - 1].combo + 1 : 1)), () => tag + ': combo rule: ' + JSON.stringify(d.taps.slice(0, 12)));
   };

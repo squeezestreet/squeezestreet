@@ -1332,9 +1332,9 @@
 .greet-bag .ico { width: 100%; height: 100%; vertical-align: 0; }
 .greet-coin { position: absolute; z-index: 2; width: 26px; height: 26px; animation: greet-coin 2.4s ease-in-out calc(.5s + var(--i) * .3s) infinite; }
 .greet-coin .ico { width: 100%; height: 100%; vertical-align: 0; }
-.greet-coin:nth-of-type(1) { left: 2px; top: 22px; }
-.greet-coin:nth-of-type(2) { left: 20px; top: -6px; width: 22px; height: 22px; }
-.greet-coin:nth-of-type(3) { right: 6px; top: 4px; }
+.greet-coin:nth-last-child(3) { left: 2px; top: 22px; }
+.greet-coin:nth-last-child(2) { left: 20px; top: -6px; width: 22px; height: 22px; }
+.greet-coin:nth-last-child(1) { right: 6px; top: 4px; }
 @keyframes greet-bag { 0% { opacity: 0; transform: translateY(26px) rotate(-20deg) scale(.5); } 100% { opacity: 1; transform: rotate(12deg); } }
 @keyframes greet-coin { 0%, 100% { transform: translateY(0) rotate(-8deg); } 50% { transform: translateY(-7px) rotate(8deg); } }
 .greet-say { position: relative; width: 100%; padding: 10px 14px 11px; font-weight: 700; background: var(--paper-2); border: 2px solid var(--ink); border-radius: var(--r-md); }
@@ -1374,9 +1374,13 @@
 @media (max-height: 480px) {
   .greet { gap: var(--s2); }
   .greet-top { flex-direction: row; text-align: left; }
-  .greet-hero { width: 104px; height: 84px; }
-  .greet-hero > .sq { width: 70px; height: 70px; }
-  .greet-bag { width: 44px; height: 44px; }
+  .greet-hero { width: 84px; height: 66px; }
+  .greet-hero > .sq { width: 58px; height: 58px; }
+  .greet-bag { width: 36px; height: 36px; }
+  .greet-coin { width: 20px; height: 20px; }
+  .greet-day.is-big .greet-day-ico { width: 26px; height: 26px; }
+  /* a landscape phone still scrolls a little: Collect stays in view */
+  .greet-go { position: sticky; bottom: 0; z-index: 2; }
   .greet-say::before { left: -9px; top: 50%; margin: -7px 0 0; transform: rotate(-45deg); }
   .greet-amt { font-size: var(--fs-xl); }
   .greet-streak { padding: var(--s2) var(--s3); }
