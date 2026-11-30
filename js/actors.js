@@ -418,6 +418,38 @@
     glyph(ctx, b.type); ctx.restore();
   }
 
+  /* Rush hour (core.js contract 4): the street hurries. hurry eases 0..1 while it runs; alert is the 3 second heads-up.
+     Walkers lean in, take quicker steps, leave speed lines and sweat; people on their way to the stand (and everyone
+     during the heads-up) get a little "!" */
+  var hurry = 0, alert = 0;
+  function rushStep(dt) {
+    var ri = SS.Sim && SS.Sim.rushInfo ? SS.Sim.rushInfo() : null, on = ri && ri.state === 'on' ? 1 : 0;
+    alert = ri && ri.state === 'soon' ? 1 : 0;
+    hurry += (on - hurry) * Math.min(1, dt * 4);
+    if (hurry < 0.01 && !on) hurry = 0;
+  }
+  function bang(ctx, x, y, env, c) {                        // a "!" on a lemon disc, bobbing
+    var b = Math.abs(Math.sin(env.t * 9 + c.id)) * 3;
+    ctx.save(); ctx.translate(x, y - b); ctx.rotate(Math.sin(env.t * 6 + c.id) * 0.12);
+    dot(ctx, 0, 0, 11.5, '#ffd83d', 2.6);
+    ctx.fillStyle = INK; rr(ctx, -2.2, -8, 4.4, 9.5, 2.2); ctx.fill(); ctx.beginPath(); ctx.arc(0, 5.5, 2.3, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  function hurryMarks(ctx, env, c, top, walking) {
+    var k, i, ph;
+    if (walking && hurry > 0.05) {
+      ctx.save(); ctx.globalAlpha = hurry; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(27,31,59,.38)'; ctx.lineWidth = 3;
+      for (i = 0; i < 3; i++) {                               // speed lines behind (facing is +x here)
+        ph = (env.t * 3 + c.id * 0.37 + i * 0.33) % 1;
+        ctx.globalAlpha = hurry * (1 - ph);
+        ctx.beginPath(); ctx.moveTo(-22 - ph * 16, -top * (0.3 + i * 0.2)); ctx.lineTo(-40 - ph * 16 - i * 4, -top * (0.3 + i * 0.2)); ctx.stroke();
+      }
+      k = (env.t * 1.7 + c.id * 0.29) % 1;                    // a sweat drop flicks off the back of the head and falls
+      ctx.globalAlpha = hurry * (1 - k * k);
+      droplet(ctx, -16 - k * 10, -top * 0.82 + k * k * 22, 3.6, '#8fd8ff');
+      ctx.restore();
+    }
+  }
   function drawCustomer(ctx, view, env, c, flavorCol) {
     var s = view.laneScale(c.lane), x = view.toX(c.x), y = view.laneY(c.lane), l = lookOf(c);
     var standing = c.state === 'queue' || c.state === 'order' || !(c.speed > 1);
@@ -426,8 +458,10 @@
     var wave = c.regularId && c.streak >= 5 && !c.hasDrink && (c.state === 'approach' || (c.state === 'queue' && c.stateT < 1.4));
     shadow(ctx, x, y, 22 * l.s, s);
     ctx.save(); ctx.translate(x, y); ctx.scale(s * face, s);
+    var hr = standing || env.reduced ? 0 : hurry;
+    if (hr) ctx.rotate(0.1 * hr);                            // leaning into the hurry (about the feet, forward whichever way they face)
     var top = person(ctx, l, {
-      kind: c.kind, phase: standing ? null : c.x * 0.11, breath: env.t * 2 + c.id, mood: c.mood || 0,
+      kind: c.kind, phase: standing ? null : c.x * 0.11 * (1 + 0.7 * hr), breath: env.t * 2 + c.id, mood: c.mood || 0,
       drink: c.hasDrink ? flavorCol : null, armUp: c.state === 'order' ? 0.7 : wave ? 0.78 + 0.22 * Math.sin(env.t * 15 + c.id) : 0,
       bob: c.state === 'queue' && c.patience < 0.4 ? Math.abs(Math.sin(env.t * 9 + c.id)) * 2 : 0
     });
@@ -437,6 +471,8 @@
       ctx.beginPath(); ctx.arc(8, -top - 22, 34, Math.PI, 0); ctx.closePath(); ctx.fillStyle = l.shirt; ctx.fill(); ctx.stroke();
     }
     if (c.kind === 'vip') star(ctx, 0, -top - 14 + Math.sin(env.t * 4) * 2, 7, '#ffd83d');
+    if (hr) hurryMarks(ctx, env, c, top, true);
+    if ((alert && c.state !== 'leave') || (hurry > 0.5 && c.state === 'approach')) bang(ctx, 6, -top - (l.brolly ? 64 : c.kind === 'vip' ? 36 : 22), env, c);
     ctx.restore();
   }
 
@@ -2337,6 +2373,7 @@
       dealT = Math.max(0, dealT - dt); lookT = Math.max(0, lookT - dt); lookCD -= dt;
       for (var id in glowT) if (glowT[id] > 0) glowT[id] = Math.max(0, glowT[id] - dt);
       if (view && view.toX && env) showStep(dt, view, env);
+      rushStep(dt);
       if (show.mode === SET) limT = dex.on && dex.lim ? limT + dt : 0;
     },
     draw: function (ctx, view, env) {

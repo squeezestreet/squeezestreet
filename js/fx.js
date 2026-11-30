@@ -499,6 +499,48 @@
     emit(R.fall, ci === 1 ? 22 : 9, x, y);                // gold bursts leave a willow of glitter drifting down
   }
 
+  /* Rush hour --------------------------------------------------------- */
+  var CHEAT = ['#ffffff', '#ffd83d', '#ff9f43', 'gold'], combo = null, flameT = 0;
+  function heatOf(n) { return n >= 20 ? 3 : n >= 10 ? 2 : n >= 5 ? 1 : 0; }
+  /** where the combo sits: above the stand, clear of its sign, kept on screen */
+  function comboAt() {
+    var V = SS.view, q = stand(70, 236);
+    P.x = clamp(q.x, 70, V.w - 70); P.y = clamp(q.y, V.h * 0.2, V.h * 0.62);
+    return P;
+  }
+  function speedLines() {
+    var V = SS.view, n = Math.round(clamp(V.h / 22, 16, 34)), lines = [], i, r;
+    for (i = 0; i < n; i++) {
+      r = rnd();
+      lines.push({ y: V.h * (0.06 + 0.88 * rnd()), len: (90 + rnd() * 260) * U, w: (1.5 + rnd() * 4.5) * U, d: rnd() * 0.32, life: 0.34 + rnd() * 0.3,
+        col: r < 0.6 ? '#ffffff' : r < 0.85 ? '#ffd83d' : INK, a: r < 0.85 ? 0.85 : 0.45 });
+    }
+    act({ type: 'speed', z: 0, t: 0, max: 0.95, lines: lines });
+  }
+  function comboTap(n) {
+    var V = SS.view, q = comboAt(), x = q.x, y = q.y, heat = heatOf(n), was = combo ? combo.heat : -1;
+    var size = stampSize([0.5, 0.58, 0.68, 0.8][heat]), spr = textSprite('x' + n, size, CHEAT[heat]), lab = textSprite('COMBO', Math.round(size * 0.36), heat === 3 ? 'gold' : '#ffffff');
+    if (!combo || acts.indexOf(combo) < 0) combo = act({ type: 'combo', z: 1, t: 0, max: 1, tap: 0, n: 0, heat: 0, x: x, y: y, rot: -0.06 });
+    combo.n = n; combo.heat = heat; combo.spr = spr; combo.lab = lab; combo.x = x; combo.y = y;
+    combo.tap = combo.t; combo.max = combo.t + 1.25;          // fades a beat after the combo's real-time gap runs out
+    combo.rot = lowMo ? 0 : (n % 2 ? -0.07 : 0.05);
+    emit(R.spark, 3 + heat * 2, x, y, null, 0.8 + heat * 0.25);
+    if (heat >= 1) emit(R.flame, 1 + heat, x, y + spr.h * 0.3);
+    if (heat > was && was >= 0 && heat >= 1) {                 // a new heat level: a flare, and words at hot and on fire
+      emit(R.boom, 1, x, y, null, 1, S.glows[heat === 3 ? 1 : 0]); emit(R.flame, 6 + heat * 3, x, y + spr.h * 0.2);
+      ring(x, y, 10, (60 + heat * 24) * U, 0.45, heat === 3 ? '#ffd83d' : '#ff9f43', 5);
+      if (heat === 2) FX.floatText('HOT!', x, y - spr.h * 0.6, { color: '#ff9f43', size: 26 });
+      if (heat === 3) { stamp('ON FIRE!', x, Math.max(40, y - spr.h * 1.05), { color: 'gold', size: stampSize(0.42), framed: true, slam: 1, rot: 0.06, max: 1.1, hit: lowMo ? 0 : 3 }); flash('#ffd83d', 0.16, 0.35); }
+    }
+  }
+  function comboEnd(best) {
+    if (!combo || acts.indexOf(combo) < 0) { combo = null; return; }
+    var x = combo.x, y = combo.y;
+    combo.max = Math.min(combo.max, combo.t + 0.35);
+    if (best >= 10) starBurst(x, y, 0.8); else emit(R.spark, 8, x, y);
+    combo = null;
+  }
+
   /* ------------------------------------------------------------------ *
    * Update
    * ------------------------------------------------------------------ */
@@ -525,6 +567,11 @@
       if (a.t >= a.max) { acts.splice(i, 1); continue; }
       if (a.t < 0) continue;
       if (a.hit && a.t >= a.hitAt) { k = a.hit; a.hit = 0; impact(a, k); }
+      if (a.type === 'combo' && a.heat >= 2 && a.t - a.tap < 0.7 && (flameT -= dt) <= 0) {   // a hot combo keeps burning while the taps come
+        flameT = a.heat === 3 ? 0.05 : 0.11;
+        emit(R.flame, 1, a.x + (rnd() - 0.5) * a.spr.w * 0.8, a.y + a.spr.h * 0.25);
+        if (a.heat === 3 && rnd() < 0.5) emit(R.spark, 1, a.x + (rnd() - 0.5) * a.spr.w, a.y, -HALF, 0.6);
+      }
       if (a.type === 'show' && (a.next -= dt) <= 0) {
         launch(a.cols);
         a.next = a.t > a.max - 1.3 ? 0.1 + rnd() * 0.1 : 0.24 + rnd() * 0.36;
@@ -638,7 +685,30 @@
         blit(ctx, a.spr, dpr, a.x, y, sx, sy, rot, al);
         break;
       case 'wipe': drawWipe(ctx, a, V); break;
+      case 'speed': drawSpeed(ctx, a, V); break;
+      case 'combo': drawCombo(ctx, a, V); break;
     }
+  }
+  /** Rush hour's speed lines: streaks whooshing across the screen behind the stamp */
+  function drawSpeed(ctx, a, V) {
+    var dpr = V.dpr, i, L, k, x, al;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineCap = 'round';
+    for (i = 0; i < a.lines.length; i++) {
+      L = a.lines[i]; k = (a.t - L.d) / L.life;
+      if (k <= 0 || k >= 1) continue;
+      x = V.w + L.len - (V.w + L.len * 2) * SS.ease.outCubic(k);
+      al = Math.sin(Math.PI * k);
+      ctx.globalAlpha = al * L.a; ctx.strokeStyle = L.col; ctx.lineWidth = L.w;
+      ctx.beginPath(); ctx.moveTo(x, L.y); ctx.lineTo(x + L.len, L.y); ctx.stroke();
+    }
+  }
+  /** the Rush hour combo over the stand: pulses on each tap, heats up from white to warm, hot and gold on fire */
+  function drawCombo(ctx, a, V) {
+    var since = a.t - a.tap, out = Math.min(1, (a.max - a.t) / 0.35), s = 1 + (lowMo ? 0 : 0.45 * Math.exp(-since * 13)), jx = 0, jy = 0;
+    if (!lowMo && a.heat >= 2) { jx = Math.sin(a.t * 61) * a.heat * 0.7; jy = Math.cos(a.t * 53) * a.heat * 0.5; }   // hot numbers shiver
+    var dpr = V.dpr, spr = a.spr, lab = a.lab;
+    blit(ctx, spr, dpr, a.x + jx, a.y + jy, s, s, a.rot, out);
+    blit(ctx, lab, dpr, a.x, a.y + spr.h * 0.42 + lab.h * 0.32, 1, 1, a.rot * 0.5, out);
   }
   function drawActs(ctx, V, z) {
     for (var i = 0; i < acts.length; i++) if (acts[i].z === z && acts[i].t >= 0) drawAct(ctx, acts[i], V);
@@ -773,6 +843,8 @@
   });
   on('milestone', function (p, V) {
     if (SS.state && SS.state.phase === 'results') return; // #fx sits above the UI: confetti would bury the results card (its banner still shows)
+    var md = SS.DATA && SS.DATA.byId(SS.DATA.milestones, p.id);
+    if (md && md.starter) return;                         // a starter goal is a quick reward: ui.js flies its coins from the banner
     if (now() - lastMilestone < 400) return;              // several goals at once share one cannon volley
     lastMilestone = now();
     var pw = clamp(V.h / 720, 0.75, 1.35);
@@ -814,6 +886,7 @@
   on('phase', function (p) {
     // the results card opens at once and #fx draws above it: the day's stamps, coins and floaters go with the day (the wipe hides the cut)
     if (p.to === 'results') { acts.length = 0; live = 0; }
+    if (p.to !== 'day') combo = null;
     if (!seenPhase || p.from === null) { seenPhase = true; return; }     // boot: nothing to cover yet
     if (lowMo) return;
     for (var i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'wipe') acts.splice(i, 1);
@@ -1022,6 +1095,24 @@
     if (!lowMo) { emit(R.cannon, 80, -6, V.h + 6, -1.05, clamp(V.h / 720, 0.75, 1.35) / U); emit(R.cannon, 80, V.w + 6, V.h + 6, -Math.PI + 1.05, clamp(V.h / 720, 0.75, 1.35) / U); FX.shake(6, 0.4); }
   });
   on('chapter', function () { goldShower(110); });
+
+  /* Rush hour: a slammed stamp with speed lines, the combo over the stand, a bonus coin from the stand per sale ---- */
+  on('rush:start', function (p, V) {
+    var q = stage(), x = q.x, y = q.y;
+    combo = null;
+    if (!lowMo) { speedLines(); flash('#ff9f43', 0.22, 0.4); }
+    stamp('RUSH HOUR!', x, y, { color: '#ff6257', size: stampSize(0.78), framed: true, slam: 1, rot: -0.07, max: 1.5, hit: lowMo ? 0 : 2 });
+    var s = stand(0, 90);
+    emit(R.flame, 10, s.x, s.y); emit(R.spark, 12, s.x, s.y, null, 1.4);
+    ring(s.x, s.y, 10, 140 * V.scale, 0.55, '#ff9f43', 6);
+  });
+  on('rush:tap', function (p) { comboTap(Math.max(1, Math.floor(num(p.combo) ? p.combo : 1))); });
+  on('rush:bonus', function (p, V) {
+    var q = stand(num(p.x) ? p.x - W.STAND_X : 0, COUNTER_UP + 40), x = q.x, y = q.y, amt = num(p.amount) ? p.amount : 0;
+    FX.coinsTo(x, y, null, amt >= 1 ? 2 : 1);
+    if (amt > 0) FX.floatText('+' + SS.fmtMoney(amt), x - 34 * U, y - 26 * U, { size: 20, color: '#ffb36b' });
+  });
+  on('rush:end', function (p) { comboEnd(num(p.best) ? p.best : 0); });
 
   /* "Mom Got Groceries!": the bags land at the stand and everything inside flies to its stock count -------- */
   var GS = null;                                          // grocery sprites, painted on first use
