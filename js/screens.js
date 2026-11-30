@@ -587,7 +587,7 @@
       ['tipjar', 'Tips', signed(r.tips), r.tips > 0 ? 'good' : ''],
       r.loyalty > 0.004 ? ['regular', 'Loyalty bonus', signed(r.loyalty), 'good'] : null,
       r.rush && (r.rush.bonus > 0.004 || r.rush.served > 0) ? ['rush', 'Rush hour bonus', signed(r.rush.bonus), r.rush.bonus > 0.004 ? 'good' : '', null,
-        r.rush.best > 1 ? 'best combo x' + int(r.rush.best) : int(r.rush.served) + ' served'] : null,
+        r.rush.best > 1 ? 'best x' + int(r.rush.best) : int(r.rush.served) + ' served'] : null,
       ['lemon', 'Ingredients', r.ingredientCost > 0 ? '-' + money(r.ingredientCost) : money(0), r.ingredientCost > 0 ? 'bad' : ''],
       ['locStreet', 'Rent', r.rent > 0 ? '-' + money(r.rent) : 'Free', r.rent > 0 ? 'bad' : ''],
       r.boostCost > 0.004 ? ['dealer', 'Dex\'s deals', '-' + money(r.boostCost), 'bad', r.boosts] : null
@@ -2609,9 +2609,10 @@
    * ------------------------------------------------------------------ */
   var greetP = null;
   function onGreet(p) {
-    greetP = p || {};
-    if (!(num(greetP.welcome) > 0.004 || greetP.daily)) return;
-    open('greet');
+    var g = p || {}, ph = SS.state && SS.state.phase;
+    if (!(num(g.welcome) > 0.004 || g.daily)) return;
+    // after everything else hears this morning's 'phase' (a phase change closes every modal)
+    setTimeout(function () { if (SS.state && SS.state.phase === ph) { greetP = g; open('greet'); } }, 0);
   }
   /** coins out of a spot on the card (screen px) to the cash pill */
   function coinsFrom(r, n) {

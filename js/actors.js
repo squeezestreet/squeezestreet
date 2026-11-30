@@ -438,7 +438,7 @@
   function hurryMarks(ctx, env, c, top, walking) {
     var k, i, ph;
     if (walking && hurry > 0.05) {
-      ctx.save(); ctx.globalAlpha = hurry; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(27,31,59,.38)'; ctx.lineWidth = 3;
+      ctx.save(); ctx.globalAlpha = hurry; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(27,31,59,.6)'; ctx.lineWidth = 4;
       for (i = 0; i < 3; i++) {                               // speed lines behind (facing is +x here)
         ph = (env.t * 3 + c.id * 0.37 + i * 0.33) % 1;
         ctx.globalAlpha = hurry * (1 - ph);
@@ -446,7 +446,7 @@
       }
       k = (env.t * 1.7 + c.id * 0.29) % 1;                    // a sweat drop flicks off the back of the head and falls
       ctx.globalAlpha = hurry * (1 - k * k);
-      droplet(ctx, -16 - k * 10, -top * 0.82 + k * k * 22, 3.6, '#8fd8ff');
+      droplet(ctx, -17 - k * 12, -top * 0.8 + k * k * 24, 5.2, '#8fd8ff');
       ctx.restore();
     }
   }

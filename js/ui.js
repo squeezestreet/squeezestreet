@@ -980,7 +980,7 @@
     for (var i = 0; i < bannerQ.length; i++) {
       var q = bannerQ[i];
       if (!q.ch1) continue;
-      q.n++; q.reward += cash; q.label = q.n + ' goals complete'; q.title += ' + ' + (p.title || m && m.title || 'a goal');
+      q.n++; q.reward += cash; q.label = q.n + ' goals complete'; q.desc = (q.desc ? q.desc + ', ' : 'And ') + (p.title || m && m.title || 'one more');
       q.coins = Math.min(12, q.coins + 3); if (q.ms) q.ms = Math.max(q.ms, 3200);
       return;
     }
@@ -1285,6 +1285,14 @@
         else covered = true;
       }
     }
+    // a banner right over a morning tip (short screens put them at the bottom too): the bubble steps out until a beat after
+    // the last one has gone, so back-to-back news does not make it blink
+    var bn = !covered && !(step && step.act) && R.banner.firstElementChild, now = Date.now();
+    if (bn) {
+      var br = bn.getBoundingClientRect(), oc = R.coach.getBoundingClientRect();
+      if (x < br.right - oc.left && x + bw > br.left - oc.left && y < br.bottom - oc.top && y + bh > br.top - oc.top) coach.coverT = now;
+    }
+    if (now - (coach.coverT || 0) < 600) covered = true;
     // no room under it (short screens): the bubble steps out while the banner is up (the ring stays), and gets its full time after
     if (covered && step.ms) { clearTimeout(coach.timer); coach.timer = setTimeout(tutNext, step.ms); }
     if (coach.el.hidden !== covered) coach.el.hidden = covered;
@@ -1494,7 +1502,7 @@
     SS.on('gift', onGift);
     SS.on('rush:start', function () {
       var t = SS.state && SS.state.tutorial;
-      if (phase === 'day' && t && !t.rush && !coach.steps) tutBegin('day', RUSH_TIP, 500);
+      if (phase === 'day' && t && !t.rush && !coach.steps) tutBegin('day', RUSH_TIP, 1300);     // once the stamp has cleared
     });
     SS.on('rush:tap', function () { if (tutOn('rush')) tutNext(); });
     SS.on('rush:bonus', refreshGoal);

@@ -760,7 +760,7 @@
  * The first five minutes: Rush hour, Squeezy's gift (core.js contract)
  * ====================================================================== */
 /* Rush hour: "Rush hour in 3" (dark), then the hot pill with a draining bar and the seconds left. It takes the mixing hint's spot. */
-.daybar-rush { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 1; display: flex; align-items: center; gap: 8px; padding: 4px 5px 4px 4px; white-space: nowrap; color: #fff; background: linear-gradient(180deg, #ff8a5c, var(--coral) 55%, var(--coral-deep)); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); transform: translateX(-50%); pointer-events: none; animation: rush-in .45s var(--spring) backwards; }
+.daybar-rush { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 1; display: flex; width: max-content; align-items: center; gap: 8px; padding: 4px 5px 4px 4px; white-space: nowrap; color: #fff; background: linear-gradient(180deg, #ff8a5c, var(--coral) 55%, var(--coral-deep)); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); transform: translateX(-50%); pointer-events: none; animation: rush-in .45s var(--spring) backwards; }
 .daybar-panel.has-goal .daybar-rush { bottom: calc(100% + 20px); }
 .daybar-rush.is-soon { background: var(--night); }
 .daybar-rush.is-on { animation: rush-in .45s var(--spring) backwards, rush-glow .9s ease-in-out .45s infinite; }
