@@ -920,13 +920,15 @@
   }
   function balk(c, reason) {
     var td = rt.today;
-    td.missed[reason]++;
+    if (reason !== 'wait' || !c._rush) td.missed[reason]++;      // the Rush hour crowd that finds the line full just walks on: not a missed sale
     c.mood = Math.min(c.mood, -0.3);
     setBubble(c, reason, 1.9);
     if (c.state !== 'walk') sendAway(c);
     if (c.kind === 'vip') rt.vipSeen = true;
     emit('customer:balk', { c: c, reason: reason });
-    if (c.regularId) regularBad(c, reason);
+    var R = td.rush;
+    if (c.regularId && reason === 'wait' && R && (R.state === 'on' || R.state === 'done')) openVisit(c);   // put off by the rush's line: no strike
+    else if (c.regularId) regularBad(c, reason);
   }
 
   function linePerPerson() { return serveTime() * 1.15 + brewTime() / cupsPerPitcher(); }
@@ -934,6 +936,7 @@
     var st = SS.state, td = rt.today, rng = rt.rng, k = D.kinds[c.kind] || D.kinds.parent;
     var wx = D.weather[td.weatherNow.type] || D.weather.sunny, fl = flavorDef(st.flavor);
     c._decided = true;
+    if (rushOn(td)) c._rush = true;
     var p = TUNE.interest * wx.thirst * k.thirst * (1 + upVal('stand')) * (1 + upVal('sign')) *
       (0.75 + 0.1 * st.reputation) * (1 + 0.4 * fl.wtp) * rt.ev.interest * (belled ? TUNE.bellBoost : 1) * (rushOn(td) ? D.rush.interest : 1);
     // regulars came for you, and the opening-time crowd was already on its way: they skip the "am I thirsty" roll

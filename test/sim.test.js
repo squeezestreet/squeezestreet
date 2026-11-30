@@ -48,6 +48,7 @@ const SQ = D.squeeze, RU = D.rush;
 const RUSH_STATES = ['later', 'soon', 'on', 'done'];
 const rushMult = (combo) => r2(1 + RU.comboStep * Math.min(combo, RU.comboMax));
 const rushNow = () => !!SS.state.today && !!SS.state.today.rush && SS.state.today.rush.state === 'on';
+const rushBegun = () => !!SS.state.today && !!SS.state.today.rush && (SS.state.today.rush.state === 'on' || SS.state.today.rush.state === 'done');
 
 /* ---------------------------------------------------------------- *
  * Shape checks
@@ -160,7 +161,8 @@ const SPEC = {
   'regular:new': (p) => isRegular(p.regular, true) && isCustomer(p.c) && p.c.regularId === p.regular.id && p.regular.streak === 1 && p.c.seed === p.regular.seed,
   'regular:visit': (p) => isRegular(p.regular, true) && isCustomer(p.c) && p.c.regularId === p.regular.id && p.c.kind === p.regular.kind && p.c.seed === p.regular.seed,
   'regular:streak': (p) => isRegular(p.regular, true) && isCustomer(p.c) && p.streak >= 1 && p.streak === p.regular.streak && p.mult === SS.loyaltyMult(p.streak),
-  'regular:broken': (p) => isRegular(p.regular, false) && isCustomer(p.c) && BREAKS.includes(p.reason) && typeof p.shielded === 'boolean' && (p.shielded || p.regular.streak === 0),
+  'regular:broken': (p) => isRegular(p.regular, false) && isCustomer(p.c) && BREAKS.includes(p.reason) && typeof p.shielded === 'boolean' && (p.shielded || p.regular.streak === 0) &&
+    !(p.reason === 'wait' && rushBegun()),        // the line a rush leaves never costs a regular their streak
   'regular:lost': (p) => isRegular(p.regular, false) && p.regular.strikes === 2,
   'loyalty': (p) => isCustomer(p.c) && isStr(p.c.regularId) && isNum(p.amount) && p.amount > 0 && p.mult > 1 && p.mult === p.c.mult,
   'dealer:buy': (p) => (p.kind === 'boost' ? !!D.byId(D.boosts, p.id) : p.kind === 'limited' && !!(D.byId(D.flavors, p.id) || {}).limited) && isNum(p.cost) && p.cost > 0 &&
@@ -2156,7 +2158,7 @@ function eventLike(e) { return isEvent(e) && e !== null; }
     wellRun(st, null, 1.0);
     st.upgrades.helper = 0;                  // a slower counter, so the line stays full and every tap has something to do
     st.settings.speed = speed;
-    const cap = capture(['rush:soon', 'rush:start', 'rush:tap', 'rush:bonus', 'rush:end', 'squeeze:start', 'squeeze', 'sale', 'milestone', 'brew:tap']);
+    const cap = capture(['rush:soon', 'rush:start', 'rush:tap', 'rush:bonus', 'rush:end', 'squeeze:start', 'squeeze', 'sale', 'milestone', 'brew:tap', 'customer:balk']);
     ok(Sim.startDay().ok, 'rush day');
     SS.state.weather = { type: 'sunny', temp: 26 }; SS.state.today.weatherNow = { type: 'sunny', temp: 26 };
     const td = SS.state.today, R = td.rush, states = [], rows = [];
@@ -2199,6 +2201,9 @@ function eventLike(e) { return isEvent(e) && e !== null; }
     let on = false, meters = 0;
     d.all.forEach(([n]) => { if (n === 'rush:start') on = true; if (n === 'rush:end') on = false; if (n === 'squeeze:start' && on) meters++; });
     ok(meters === 0, tag + ': no squeeze meter starts during the rush');
+    // the rush crowd that finds the line full walks on without counting as a missed sale (else 'slow' tops most results)
+    const walks = cap.of('customer:balk').filter((p) => p.reason === 'wait');
+    ok(res.people.wait === walks.filter((p) => !p.c._rush).length, () => tag + ': walk-offs counted ' + res.people.wait + ' of ' + walks.length);
     ok(d.rows.every((r) => r.value === Math.max(0, r.served)) || SS.state.stats.bestRush > 0, tag + ': the Rush hour hero goal counts up during the rush');
     // the combo: +1 for a counted tap within comboGap REAL seconds of the last, else it starts over at 1
     ok(d.taps.every((t, i) => t.combo === (i && (t.clock - d.taps[i - 1].clock) / d.speed <= RU.comboGap + 1e-9 ? d.taps[i - 1].combo + 1 : 1)), () => tag + ': combo rule: ' + JSON.stringify(d.taps.slice(0, 12)));
@@ -2223,6 +2228,7 @@ function eventLike(e) { return isEvent(e) && e !== null; }
   const none = rushDay(31, 1, 0);
   check('no taps', none);
   ok(none.cap.of('rush:tap').length === 0 && none.cap.of('rush:bonus').every((p) => p.combo === 0 && p.mult === 1) && none.res.rush.best === 0, 'no taps: x1 coins');
+  ok([fast1, slow, none].some((d) => d.cap.of('customer:balk').some((p) => p.reason === 'wait' && p.c._rush)), 'some of the rush crowd found the line full');
   // stop tapping: the combo drops back to 0 after the gap
   const stop = rushDay(31, 2, 0.25, { stopAfter: 3 });
   ok(stop.stopped && stop.stopped.combo > 3 && stop.stopped.after && stop.stopped.after.combo === 0 && stop.stopped.after.mult === 1, 'the combo resets ' + RU.comboGap + ' real s after the last tap: ' + JSON.stringify(stop.stopped));
