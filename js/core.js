@@ -767,7 +767,7 @@
    *    row with today's reward and a Collect button). Closing the card collects too, so a reward is never lost.
    * ------------------------------------------------------------------ */
   DATA.starter = { grantDay: 2 };
-  DATA.script = { fairDay: 2, groceriesDay: 3, groceriesAt: 0.4 };
+  DATA.script = { fairDay: 2, groceriesDay: 3, groceriesAt: 0.2 };
   DATA.rush = {
     firstDay: 2,
     window: [0.3, 0.6],          // it starts somewhere in this share of the day

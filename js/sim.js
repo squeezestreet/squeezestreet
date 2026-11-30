@@ -155,6 +155,8 @@
     return !d || !F || !F.perks ? 0 : clamp(F.perks[id] | 0, 0, d.max);
   }
   function perkVal(id) { var d = perkDef(id); return d && d.per ? d.per * perkLevel(id) : 0; }
+  /** The very first run (no franchise yet): its first days are scripted (DATA.script). */
+  function firstRun(st) { return !(st.franchise && st.franchise.level > 0); }
 
   function cupsPerPitcher() { return upVal('pitcher') || 8; }
   function brewTime() { return (upVal('juicer') || 6) * (boostOn('turbo') ? 0.5 : 1) / (1 + perkVal('crew')); }
@@ -191,11 +193,12 @@
       price: D.price.start,
       market: baseMarket(), forecast: { type: 'sunny', temp: 26, confidence: 0.9 }, weather: { type: 'sunny', temp: 26 },
       event: null, milestonesDone: [],
-      stats: { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0 },
+      stats: { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0, bells: 0, tipsTaken: 0, bestRush: 0 },
       history: [], today: null, lastResult: null,
       settings: cleanSettings(settings), tutorial: { done: false }, won: false,
       regulars: [], nextRegular: 1, boosts: [], boostCost: 0, dealer: null,
-      truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise()
+      truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise(),
+      seen: 0, daily: { last: '', streak: 0 }
     };
   }
   function freshFranchise() {
@@ -236,6 +239,7 @@
     var st = SS.state, blob, k;
     if (!st) return false;
     if (st.phase === 'prep' || st.phase === 'results') {
+      st.seen = SS.now();
       blob = {};
       for (k in st) if (k !== 'today') blob[k] = st[k];
       blob.today = null;
@@ -289,6 +293,7 @@
       recipe: raw.recipe && typeof raw.recipe === 'object' ? { lemons: fin(raw.recipe.lemons, 0), sugar: fin(raw.recipe.sugar, 0), ice: fin(raw.recipe.ice, 0) } : null,
       standProfit: fin(raw.standProfit, fin(raw.profit, 0)), truck: cleanTruckDay(raw.truck), groceries: cleanBags(raw.groceries),
       loyalty: Math.max(0, fin(raw.loyalty, 0)), boostCost: Math.max(0, fin(raw.boostCost, 0)),
+      rush: raw.rush && typeof raw.rush === 'object' ? { served: cnt(raw.rush.served, 1e6), bonus: r2(Math.max(0, fin(raw.rush.bonus, 0))), best: cnt(raw.rush.best, 1e6) } : null,
       boosts: (Array.isArray(raw.boosts) ? raw.boosts : []).filter(function (id, i, a) { return !!boostDef(id) && a.indexOf(id) === i; }),
       regulars: (Array.isArray(raw.regulars) ? raw.regulars : []).filter(function (r) {
         return r && typeof r === 'object' && typeof r.id === 'string' && !!D.regularNames[r.kind] && OUTCOMES.indexOf(r.outcome) >= 0;
@@ -455,7 +460,7 @@
       st.stats.bestStreak = Math.max(st.stats.bestStreak, g.best);
     });
     st.stats.bestStreak = Math.floor(st.stats.bestStreak);
-    st.stats.perfect = Math.floor(st.stats.perfect);
+    ['perfect', 'bells', 'tipsTaken', 'bestRush'].forEach(function (s) { st.stats[s] = Math.floor(st.stats[s]); });
     st.franchise = cleanFranchise(raw.franchise, st.milestonesDone);
     addIds(st.boosts, raw.boosts, D.boosts);
     st.boostCost = st.boosts.length ? r2(Math.max(0, fin(raw.boostCost, 0))) : 0;
@@ -463,6 +468,9 @@
     st.truck = cleanTruck(raw.truck);
     st.custom = cleanCustom(raw.custom);
     st.groceriesLast = clamp(Math.floor(fin(raw.groceriesLast, 0)), 0, st.day);
+    st.seen = Math.max(0, fin(raw.seen, 0));
+    var dl = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
+    st.daily = { last: typeof dl.last === 'string' && /^\d{4}-\d\d-\d\d$/.test(dl.last) ? dl.last : '', streak: cnt(dl.streak, 7) };
     return st;
   }
 
@@ -533,6 +541,7 @@
       var at = pickRoll * total;
       for (i = 0; i < pool.length; i++) { at -= pool[i][1]; if (at < 0) { event = cleanEvent(pool[i][0]); break; } }
     }
+    if (st.day === D.script.fairDay && firstRun(st)) event = cleanEvent(D.byId(D.events, 'fair'));   // a sure busy day 2 for a new player
     if (event) {
       if (event.id === 'lemonSale') market.lemons *= 0.5;
       if (event.id === 'sugarShort') market.sugar *= 1.9;
@@ -663,7 +672,20 @@
     var cash0 = st.cash;
     grandma(st, true);
     if (st.cash > cash0) { prefillCart(st); emit('cart', {}); }    // Grandma's money goes into the cart too, so the stand can open
+    starterGift(st);
     persist(true);
+  }
+  /** A sure first upgrade: on day DATA.starter.grantDay of a run with no upgrade yet, Squeezy tops the cash up so the cheapest
+   *  upgrade fits beside this morning's cart (and the rent, so buying it never trims the cart). */
+  function starterGift(st) {
+    if (!D.starter || st.day !== D.starter.grantDay || milestoneValue({ kind: 'upgrades' }, st) > 0) return;
+    var cheap = Infinity;
+    D.upgrades.forEach(function (u) { cheap = Math.min(cheap, u.levels[0].cost); });
+    var amount = r2(cheap - (st.cash - cartCost() - rent()));
+    if (!(amount > 0)) return;
+    st.cash = r2(st.cash + amount);
+    emit('gift', { amount: amount, why: 'upgrade' });
+    emit('cash', { amount: st.cash, delta: amount, reason: 'gift' });
   }
 
   function setCart(item, packs) {
@@ -794,7 +816,7 @@
       bell: { cd: 0, max: TUNE.bellCd, active: 0 },
       soldOut: null, weatherNow: { type: st.weather.type, temp: st.weather.temp },
       missed: { pricey: 0, wait: 0, soldout: 0, quit: 0 },
-      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null
+      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null, rush: rollRush(st)
     };
     var rng = dayRng(st.seed, st.day, 777), ev = eventMods(st.event ? st.event.id : null);
     var mix = [], total = 0, k;
@@ -913,7 +935,7 @@
     var wx = D.weather[td.weatherNow.type] || D.weather.sunny, fl = flavorDef(st.flavor);
     c._decided = true;
     var p = TUNE.interest * wx.thirst * k.thirst * (1 + upVal('stand')) * (1 + upVal('sign')) *
-      (0.75 + 0.1 * st.reputation) * (1 + 0.4 * fl.wtp) * rt.ev.interest * (belled ? TUNE.bellBoost : 1);
+      (0.75 + 0.1 * st.reputation) * (1 + 0.4 * fl.wtp) * rt.ev.interest * (belled ? TUNE.bellBoost : 1) * (rushOn(td) ? D.rush.interest : 1);
     // regulars came for you, and the opening-time crowd was already on its way: they skip the "am I thirsty" roll
     if (c.kind !== 'vip' && !c.regularId && !c._eager && rng() >= Math.min(0.95, p)) { c._cold = true; return; }   // not thirsty: walks on
     c._cold = false;
@@ -968,9 +990,10 @@
     }
     rt.batch = batch;
     td.pitcher.brew = 0;
-    td.squeeze = opening ? null : { t0: td.clock, judged: false, grade: null, bonus: 0 };
+    var meter = !opening && !rushOn(td);           // the rush is for tapping fast, not for aiming
+    td.squeeze = meter ? { t0: td.clock, judged: false, grade: null, bonus: 0 } : null;
     emit('brew:start', { duration: brewTime() });
-    if (!opening) emit('squeeze:start', {});
+    if (meter) emit('squeeze:start', {});
   }
 
   /* The perfect squeeze: a lemon slides on a meter while a batch mixes; the first tap of the batch is judged. */
@@ -994,7 +1017,7 @@
       st.stats.perfect = (st.stats.perfect || 0) + 1;
     } else rt.combo = 0;
     emit('squeeze', { grade: grade, bonus: bonus, combo: rt.combo });
-    if (grade === 'perfect') liveMilestones(['perfect']);
+    if (grade === 'perfect') liveMilestones(['perfect', 'perfectRun']);
   }
 
   function idealIce(temp) { return clamp((temp - 8) / 8, 1, 4.5); }
@@ -1061,6 +1084,16 @@
     sendAway(c);
     emit('sale', { c: c, price: price, qty: qty, x: x, lane: lane });
     emit('cash', { amount: st.cash, delta: paid, reason: 'sale' });
+    var R = td.rush;
+    if (R && R.state === 'on') {
+      R.served++;
+      var rb = r2(price * qty * D.rush.bonus * R.mult);
+      if (rb > 0) {
+        st.cash = r2(st.cash + rb); R.bonus = r2(R.bonus + rb);
+        emit('rush:bonus', { amount: rb, combo: R.combo, mult: R.mult, x: W.STAND_X });
+        emit('cash', { amount: st.cash, delta: rb, reason: 'rush' });
+      }
+    }
     if (bonus > 0) {                                  // a regular's loyalty bonus, on top of the price
       c._bonus = bonus;
       st.cash = r2(st.cash + bonus);
@@ -1084,12 +1117,16 @@
     if (Math.abs(rt.repPend) >= 0.02) flushRep();           // batched, so the stars do not flicker on every cup
   }
 
-  function collect(tip, auto) {
+  /** swept = picked up for the player at closing: it does not count as a tip they collected */
+  function collect(tip, auto, swept) {
     var st = SS.state, td = rt.today;
     st.cash = r2(st.cash + tip.amount);
     td.tipsEarned = r2(td.tipsEarned + tip.amount);
     emit('tip:collect', { tip: tip, auto: !!auto });
     emit('cash', { amount: st.cash, delta: tip.amount, reason: 'tip' });
+    if (swept) return;
+    st.stats.tipsTaken = (st.stats.tipsTaken || 0) + 1;
+    liveMilestones(['tipsTaken']);
   }
 
   function deliverReview(c, closing) {
@@ -1114,7 +1151,7 @@
     if (rv.mood > 0.25 && rng() < Math.max(k.tip, TUNE.tipFloor) * (0.6 + rv.mood) * rt.ev.tips * (jar ? 1.25 : 1) * (1 + perkVal('tips'))) {
       var amount = Math.max(0.05, r05(rv.paid * (0.1 + 0.2 * rng()) * (jar >= 2 ? 1.6 : 1) * (vip ? 2 : 1) * (boostOn('lucky') ? TUNE.lucky : 1)));
       var tip = { id: rt.tipId++, x: c.x, lane: c.lane, amount: amount, ttl: TUNE.tipTtl };
-      if (jar || closing) collect(tip, true);
+      if (jar || closing) collect(tip, true, !jar);
       else { td.tips.push(tip); emit('tip:drop', { tip: tip }); }
     }
     if (c.regularId) {
@@ -1184,6 +1221,7 @@
     c.regularId = g.id; c.streak = 1; c.mult = SS.loyaltyMult(1);
     regRow(g, 'new', '', null);
     emit('regular:new', { regular: g, c: c });
+    liveMilestones(['regulars']);
   }
   /** A scheduled regular walks in from the edge of the street. */
   function arriveRegular(e) {
@@ -1213,9 +1251,50 @@
     emit('weather:change', { type: to.type, temp: to.temp });
   }
 
+  /* Rush hour: once a day from DATA.rush.firstDay, at a time fixed by (seed, day), so a reload never moves it. */
+  function rollRush(st) {
+    var Q = D.rush;
+    if (!Q || st.day < Q.firstDay) return null;
+    var at = Math.round(lerp(Q.window[0], Q.window[1], dayRng(st.seed, st.day, 83)()) * SS.DAY_LENGTH * 10) / 10;
+    return { at: at, len: Q.len, state: 'later', combo: 0, mult: 1, served: 0, bonus: 0, best: 0, tap: -1 };
+  }
+  function rushOn(td) { return !!td && !!td.rush && td.rush.state === 'on'; }
+  /** real seconds since the last tap that counted, so the combo is as hard at 3x as at 1x */
+  function rushGap(st, td, R) { return (td.clock - R.tap) / ((st.settings && st.settings.speed) || 1); }
+  function rushStep(st, td) {
+    var R = td.rush, Q = D.rush;
+    if (!R || rt.closing) return;
+    if (R.state === 'later' && td.clock >= R.at - Q.warn) { R.state = 'soon'; emit('rush:soon', { eta: Math.max(0, r2(R.at - td.clock)) }); }
+    if (R.state === 'soon' && td.clock >= R.at) { R.state = 'on'; emit('rush:start', { len: R.len }); }
+    if (R.state !== 'on') return;
+    if (td.clock >= R.at + R.len) endRush(st, R);
+    else if (R.combo && rushGap(st, td, R) > Q.comboGap) { R.combo = 0; R.mult = 1; }
+  }
+  function rushTap(st, td, R) {
+    var Q = D.rush;
+    R.combo = R.combo > 0 && rushGap(st, td, R) <= Q.comboGap ? R.combo + 1 : 1;
+    R.tap = td.clock;
+    R.best = Math.max(R.best, R.combo);
+    R.mult = r2(1 + Q.comboStep * Math.min(R.combo, Q.comboMax));
+    emit('rush:tap', { combo: R.combo, mult: R.mult });
+  }
+  function endRush(st, R) {
+    R.state = 'done';
+    st.stats.bestRush = Math.max(st.stats.bestRush || 0, R.served);
+    emit('rush:end', { served: R.served, bonus: R.bonus, best: R.best });
+    liveMilestones(['rushServed']);
+  }
+  function rushInfo() {
+    var st = SS.state, td = st && st.today, R = td && td.rush;
+    if (!st || st.phase !== 'day' || !R || !rt || rt.today !== td) return null;
+    return { state: R.state, at: R.at, left: R.state === 'on' ? Math.max(0, r2(R.at + R.len - td.clock)) : 0, len: R.len,
+      combo: R.combo, mult: R.mult, served: R.served, bonus: R.bonus, best: R.best };
+  }
+
   function beginClose() {
     var td = rt.today, i, c;
     rt.closing = true; rt.closeT = 0;
+    if (rushOn(td)) endRush(SS.state, td.rush);
     for (i = td.customers.length - 1; i >= 0; i--) {
       c = td.customers[i];
       if (td.serving && td.serving.id === c.id) continue;       // the pour in progress gets finished
@@ -1253,6 +1332,7 @@
         emit('weather:change', { type: td.weatherNow.type, temp: td.weatherNow.temp });
       }
     }
+    rushStep(st, td);
     var bags = td.groceries;
     if (bags && !bags.done && !rt.closing) {
       if (rt.bagsWarned !== bags && td.clock >= bags.at - bags.eta) {
@@ -1274,9 +1354,12 @@
 
     /* arrivals -------------------------------------------------------- */
     if (!rt.closing) {
-      var lam = spawnRate(st, td) * dt;
+      var flood = rushOn(td), lam = spawnRate(st, td) * (flood ? D.rush.flood : 1) * dt;
       while (lam > 0) {
-        if (rng() < lam && list.length < TUNE.cap) { var d0 = rng() < 0.5 ? 1 : -1; spawn(pickKind(), d0 > 0 ? bounds.min : bounds.max, d0); }
+        if (rng() < lam && list.length < TUNE.cap) {
+          var d0 = rng() < 0.5 ? 1 : -1, c0 = spawn(pickKind(), d0 > 0 ? bounds.min : bounds.max, d0);
+          if (flood && d0 > 0) c0._eager = true;          // the rush crowd from the line's side heads straight for the stand
+        }
         lam -= 1;
       }
       if (rt.ev.school && td.t > 0.3 && td.t < 0.42 && rng() < 1.7 * dt && list.length < TUNE.cap) {
@@ -1292,14 +1375,14 @@
       P.brew += dt / brewTime();
       if (P.brew >= 1) {
         var sq = td.squeeze, extra = sq && sq.grade === 'perfect' ? sq.bonus : 0;     // a perfect squeeze tops the pitcher up past its size
-        if (!sq || !sq.judged) rt.combo = 0;                                         // a batch left alone breaks the run of perfects
+        if (sq && !sq.judged) rt.combo = 0;                                          // a batch left alone breaks the run of perfects (a rush batch has no meter)
         P.brew = null; td.squeeze = null; P.cups = rt.batch + extra;
         emit('brew:done', { cups: P.cups });
       }
     } else if (P.cups < 1 && !td.soldOut && !rt.closing) startBrew();
 
     /* everyone on the sidewalk ---------------------------------------- */
-    var belled = td.bell.active > 0, reach = TUNE.notice * (1 + upVal('sign')) * (belled ? TUNE.bellReach : 1);
+    var belled = td.bell.active > 0 || rushOn(td), reach = TUNE.notice * (1 + upVal('sign')) * (belled ? TUNE.bellReach : 1);
     var laneStep = dt * 0.75, endX = W.SERVE_X - td.queue.length * W.QUEUE_GAP, approaching = 0;
     for (i = list.length - 1; i >= 0; i--) {
       c = list[i];
@@ -1436,6 +1519,11 @@
       case 'cities': return st.truck ? st.truck.visited.filter(function (id) { return id !== 'home'; }).length : 0;
       case 'truckProfit': return st.truck ? st.truck.total.profit : 0;
       case 'looks': return st.custom && Array.isArray(st.custom.owned) ? st.custom.owned.length : 0;
+      // starter goals, this run
+      case 'bells': return st.stats.bells || 0;
+      case 'tipsTaken': return st.stats.tipsTaken || 0;
+      case 'perfectRun': return st.stats.perfect || 0;
+      case 'rushServed': var R = st.today && st.today.rush; return Math.max(st.stats.bestRush || 0, R && R.state === 'on' ? R.served : 0);   // counts up during the rush, pays at its end
     }
     return 0;
   }
@@ -1577,13 +1665,16 @@
       nudgeRep(-0.1);
       toast('The food critic left without a drink.', 'bad', 'newspaper');
     }
-    while (td.tips.length) collect(td.tips.pop(), true);
+    while (td.tips.length) collect(td.tips.pop(), true, true);
     flushRep();
+    var R = td.rush;
+    if (rushOn(td)) endRush(st, R);                            // closed early in the middle of it
+    var rush = R && R.state === 'done' ? { served: R.served, bonus: r2(R.bonus), best: R.best } : null;
 
     var m = td.missed, considered = rt.served + m.pricey + m.wait + m.soldout + m.quit;
     var revenue = r2(td.revenue), tips = r2(td.tipsEarned), cost = r2(rt.cost + rt.flavorCost);
     var loyalty = r2(td.loyalty), boostCost = r2(st.boostCost || 0);
-    var standProfit = r2(revenue + tips + loyalty - cost - rt.rent - boostCost);
+    var standProfit = r2(revenue + tips + loyalty + (rush ? rush.bonus : 0) - cost - rt.rent - boostCost);
     var truckRes = truckEnd(st);
     var profit = r2(standProfit + (truckRes ? truckRes.profit : 0));
     var bags = td.groceries && td.groceries.done ? cleanBags(td.groceries.items) : null;
@@ -1607,7 +1698,7 @@
       hourly: td.hourly.slice(), spoiled: spoilage(st), milestones: [],
       bestDay: st.stats.days > 0 && standProfit > 0 && standProfit > st.stats.bestProfit, cashAfter: 0, open: r2(td.t), recipe: { lemons: st.recipe.lemons, sugar: st.recipe.sugar, ice: st.recipe.ice },
       standProfit: standProfit, truck: truckRes, groceries: bags,
-      loyalty: loyalty, boostCost: boostCost, boosts: st.boosts.slice(), regulars: rt.regRows
+      loyalty: loyalty, boostCost: boostCost, rush: rush, boosts: st.boosts.slice(), regulars: rt.regRows
     };
     res.advice = adviceFor(top, st, td, res);
     st.boosts = [];
@@ -1651,7 +1742,9 @@
     if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td || rt.closing || td.bell.cd > 0) return false;
     td.bell.cd = td.bell.max = TUNE.bellCd;
     td.bell.active = TUNE.bellActive;
+    st.stats.bells = (st.stats.bells || 0) + 1;
     emit('bell', {});
+    liveMilestones(['bells']);
     return true;
   }
   function tapStand() {
@@ -1659,10 +1752,12 @@
     if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td || (td.pitcher.brew == null && !td.serving)) return false;
     if (rt.tapT >= 0 && td.clock - rt.tapT < TUNE.tapGap) return false;
     rt.tapT = td.clock;
-    if (td.pitcher.brew != null && td.squeeze && !td.squeeze.judged) judgeSqueeze(st, td, td.squeeze);
+    var judging = td.pitcher.brew != null && td.squeeze && !td.squeeze.judged;
+    if (judging) judgeSqueeze(st, td, td.squeeze);
     if (td.pitcher.brew != null) td.pitcher.brew = Math.min(1, td.pitcher.brew + TUNE.tapBoost);
     else td.serving.p = Math.min(1, td.serving.p + TUNE.tapPour);      // nothing to mix: help pour instead, so a tap always does something
     emit('brew:tap', {});
+    if (!judging && rushOn(td)) rushTap(st, td, td.rush);              // the tap that judges a meter left from before the rush does not count
     return true;
   }
   function collectTip(id) {
@@ -2179,10 +2274,11 @@
    * "Mom Got Groceries!": rolled with the day, delivered on the sim clock
    * ------------------------------------------------------------------ */
   function rollGroceries(st) {
-    var G = D.groceries, r = dayRng(st.seed, st.day, 61), last = fin(st.groceriesLast, 0);
-    if (!G || st.day < G.firstDay || (last > 0 && st.day - last < G.gap) || r() >= G.chance) return null;
+    var G = D.groceries, r = dayRng(st.seed, st.day, 61), last = fin(st.groceriesLast, 0), sure = st.day === D.script.groceriesDay && firstRun(st);
+    if (!G || st.day < G.firstDay || (last > 0 && st.day - last < G.gap) || (r() >= G.chance && !sure)) return null;
     var keys = ITEMS.filter(function (it) { return !!G.items[it]; }), kept = [], items = zeros();
     var at = Math.round(lerp(0.2, 0.7, r()) * SS.DAY_LENGTH * 10) / 10;
+    if (sure) at = Math.round(D.script.groceriesAt * SS.DAY_LENGTH * 10) / 10;
     keys.forEach(function (it) { if (r() < G.keep) kept.push(it); });
     while (kept.length < Math.min(2, keys.length)) { var k = keys[Math.floor(r() * keys.length) % keys.length]; if (kept.indexOf(k) < 0) kept.push(k); }
     kept.forEach(function (it) { var g = G.items[it]; items[it] = Math.min(g[1], Math.floor(g[0] + (g[1] - g[0] + 1) * r())); });
@@ -2232,7 +2328,7 @@
     if (F.history.length > D.franchise.historyMax) F.history.splice(0, F.history.length - D.franchise.historyMax);
     F.level++; F.zest += z; F.zestTotal += z;
     var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);
-    ns.franchise = F; ns.custom = st.custom;
+    ns.franchise = F; ns.custom = st.custom; ns.daily = st.daily; ns.seen = st.seen;
     ns.tutorial = st.tutorial; ns.tutorial.done = true;
     ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && m.chapter === 2; });
     ns.phase = from;                                    // so the 'phase' event reports where we came from
@@ -2306,6 +2402,39 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Welcome back and the daily streak. Real time comes from SS.now() (tests replace it).
+   * ------------------------------------------------------------------ */
+  var HOUR = 3600000;
+  function avgDayProfit(st) {
+    var h = st.history.slice(-3);
+    return h.length ? h.reduce(function (a, x) { return a + x.profit; }, 0) / h.length : 0;
+  }
+  function dayKeyBefore(ms) { var d = new Date(ms); d.setDate(d.getDate() - 1); return SS.dayKey(d.getTime()); }   // calendar days, safe across clock changes
+  function dailyReward(st, day) { var Q = D.daily; return Math.max(Q.cash[day - 1], Math.round(avgDayProfit(st) * Q.profitShare[day - 1])); }
+  function dailyInfo() {
+    var st = SS.state, dl = st && st.daily, live = !!dl && st.phase !== 'title', now = SS.now(), rewards = [], i;
+    for (i = 1; i <= 7; i++) rewards.push(live ? dailyReward(st, i) : D.daily.cash[i - 1]);
+    if (!live) return { pending: false, day: 0, reward: 0, rewards: rewards, streak: 0 };
+    var pending = dl.last < SS.dayKey(now), day = !pending ? dl.streak : dl.last === dayKeyBefore(now) ? dl.streak % 7 + 1 : 1;
+    return { pending: pending, day: day, reward: day ? rewards[day - 1] : 0, rewards: rewards, streak: dl.streak };
+  }
+  function claimDaily() {
+    var st = SS.state, info = dailyInfo();
+    if (!info.pending) return { ok: false, reason: st && st.phase !== 'title' ? 'You already collected today\'s reward. Come back tomorrow!' : 'Start or continue a game first.', day: info.day, amount: 0 };
+    st.cash = r2(st.cash + info.reward);
+    st.daily = { last: SS.dayKey(SS.now()), streak: info.day };
+    emit('daily:claim', { day: info.day, amount: info.reward });
+    emit('cash', { amount: st.cash, delta: info.reward, reason: 'daily' });
+    persist(true);
+    return { ok: true, reason: '', day: info.day, amount: info.reward };
+  }
+  /** What Squeezy kept the stand earning while the player was away (0 under DATA.welcome.minHours, or with no save time). */
+  function welcomeGift(st, hours) {
+    var Q = D.welcome;
+    return st.seen > 0 && hours >= Q.minHours ? r2(Math.max(Q.min, avgDayProfit(st) * Q.share * Math.min(hours, Q.fullHours) / Q.fullHours)) : 0;
+  }
+
+  /* ------------------------------------------------------------------ *
    * Game lifecycle and settings
    * ------------------------------------------------------------------ */
   function init() {
@@ -2323,6 +2452,7 @@
     rt = null; pendingMilestones = [];
     SS.state = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), old ? old.settings : null);
     SS.state.phase = from === 'day' ? 'title' : from;      // so the 'phase' event reports where we came from
+    SS.state.daily = { last: SS.dayKey(SS.now()), streak: 0 };   // no daily reward in a player's first session
     startPrep();
   }
   function continueGame() {
@@ -2342,7 +2472,14 @@
       if (!(raw.v >= 2) && cartCost() === 0) { var cash0 = st.cash; prefillCart(st); grandma(st, true); if (st.cash > cash0) prefillCart(st); }    // a morning saved before the filled cart gets one; a newer empty cart was the player's choice
       trimCart(st); rollDealer(st);       // older saves have no dealer yet
     }
+    var hours = st.seen > 0 ? Math.max(0, (SS.now() - st.seen) / HOUR) : 0, gift = welcomeGift(st, hours);
+    if (gift > 0) { st.cash = r2(st.cash + gift); persist(false); }    // saved at once, so a reload never pays it twice
     emit('phase', { from: from, to: st.phase });
+    var daily = dailyInfo();
+    if (gift > 0 || daily.pending) {
+      emit('greet', { welcome: gift, hours: Math.round(hours * 10) / 10, daily: daily.pending ? { day: daily.day, reward: daily.reward, rewards: daily.rewards } : null });
+    }
+    if (gift > 0) emit('cash', { amount: st.cash, delta: gift, reason: 'welcome' });
     return true;
   }
   function wipeSave() {
@@ -2381,6 +2518,7 @@
     customOwned: customOwned, customBuy: customBuy, customSet: customSet, customAppeal: customAppeal,
     franchiseInfo: franchiseInfo, franchise: franchise, perkInfo: perkInfo, buyPerk: buyPerk, perkLevel: perkLevel,
     careerEarnings: careerEarnings, squeezeInfo: squeezeInfo, checkGoals: checkGoals,
+    rushInfo: rushInfo, dailyInfo: dailyInfo, claimDaily: claimDaily,
     TUNE: TUNE
   };
 })();
