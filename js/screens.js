@@ -288,8 +288,10 @@
     prep.deals.setAttribute('data-tut', 'deals');
     prep.deals.hidden = true;
     prep.deals.append(h('i', { class: 'prep-deals-badge', 'aria-hidden': 'true' }));
+    prep.shop = navBtn('shop', 'Shop', 'shop');
+    prep.shop.setAttribute('data-tut', 'shop');
     prep.foot = h('div', { class: 'prep-foot' }, h('div', { class: 'prep-foot-in' }, prep.reason,
-      h('div', { class: 'prep-foot-row' }, navBtn('shop', 'Shop', 'shop'), navBtn('map', 'Map', 'map'), navBtn('custom', 'Style', 'brush'), prep.deals, prep.go)));
+      h('div', { class: 'prep-foot-row' }, prep.shop, navBtn('map', 'Map', 'map'), navBtn('custom', 'Style', 'brush'), prep.deals, prep.go)));
     foot.append(prep.foot);
 
     patchPrep();
@@ -393,8 +395,12 @@
     cls(prep.reason, 'is-ok', ok && !low);
     cls(prep.reason, 'is-warn', low || (!ok && !none));
     patchPrepDex(st);
+    shopGlow(prep.shop);
     if (prep.truck) safe('truck card', prep.truck.refresh);
   }
+  /** the Shop button glows gently until the first upgrade is bought (while one is affordable) */
+  function firstUp() { var U = SS.UI; return !!(U && U.firstUpgrade && safe('firstUpgrade', U.firstUpgrade)); }
+  function shopGlow(b) { if (b) { var on = firstUp(); cls(b, 'is-glow', on); b.setAttribute('aria-label', on ? 'Shop. You can afford your first upgrade' : 'Shop'); } }
 
   /** how many buyers a spot draws in that weather, relative (the sim's crowd scales with traffic, and buying with thirst) */
   function pull(wx, loc) { var w = D.weather[wx], l = D.byId(D.locations, loc); return w && l ? w.traffic * w.thirst * l.traffic : 0; }
@@ -448,6 +454,7 @@
       reviews: Array.isArray(r.reviews) ? r.reviews.filter(Boolean).slice(0, 6) : [], advice: r.advice || '',
       hourly: hourly, spoiled: { lemons: num(sp.lemons), ice: num(sp.ice) }, milestones: Array.isArray(r.milestones) ? r.milestones : [],
       bestDay: !!r.bestDay,
+      rush: r.rush && typeof r.rush === 'object' ? { served: Math.max(0, Math.floor(num(r.rush.served))), bonus: Math.max(0, num(r.rush.bonus)), best: Math.max(0, Math.floor(num(r.rush.best))) } : null,
       loyalty: Math.max(0, num(r.loyalty)), boostCost: Math.max(0, num(r.boostCost)),
       boosts: (Array.isArray(r.boosts) ? r.boosts : []).filter(boostDef),
       regulars: (Array.isArray(r.regulars) ? r.regulars : []).filter(function (g) { return g && REG_OUT[g.outcome]; }).map(function (g) {
@@ -579,12 +586,15 @@
       ['coin', 'Sales', signed(r.revenue), r.revenue > 0 ? 'good' : ''],
       ['tipjar', 'Tips', signed(r.tips), r.tips > 0 ? 'good' : ''],
       r.loyalty > 0.004 ? ['regular', 'Loyalty bonus', signed(r.loyalty), 'good'] : null,
+      r.rush && (r.rush.bonus > 0.004 || r.rush.served > 0) ? ['rush', 'Rush hour bonus', signed(r.rush.bonus), r.rush.bonus > 0.004 ? 'good' : '', null,
+        r.rush.best > 1 ? 'best combo x' + int(r.rush.best) : int(r.rush.served) + ' served'] : null,
       ['lemon', 'Ingredients', r.ingredientCost > 0 ? '-' + money(r.ingredientCost) : money(0), r.ingredientCost > 0 ? 'bad' : ''],
       ['locStreet', 'Rent', r.rent > 0 ? '-' + money(r.rent) : 'Free', r.rent > 0 ? 'bad' : ''],
       r.boostCost > 0.004 ? ['dealer', 'Dex\'s deals', '-' + money(r.boostCost), 'bad', r.boosts] : null
     ].filter(Boolean).map(function (d) {
       var dots = d[4] && d[4].length ? h('span', { class: 'res-row-dots', 'aria-hidden': 'true' }, d[4].map(function (id) { return boostDot(boostDef(id)); })) : null;
-      return h('div', { class: 'res-row' }, h('dt', null, I(d[0]), d[1], dots), h('dd', { class: 'num ' + d[3] }, d[2]));
+      var note = d[5] ? h('span', { class: 'chip res-row-note num' }, d[5]) : null;
+      return h('div', { class: 'res-row' + (d[5] ? ' res-row--rush' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
     });
     var totalRow = h('div', { class: 'res-row res-row--total' }, h('dt', null, tone === 'bad' ? 'Loss' : 'Profit'), h('dd', { class: 'num ' + tone }, money(profit)));
     var truckRows = safe('truck results', function () { return truckResultRows(raw, st); }) || [];
@@ -724,7 +734,8 @@
 
     /* footer: the skip hint lives here, off the card, until the reveal ends */
     res.skip = h('button', { class: 'res-skip', type: 'button', onclick: finishReveal }, 'Tap to skip');
-    foot.append(res.skip, h('div', { class: 'res-foot' }, navBtn('shop', 'Shop', 'shop'), navBtn('map', 'Map', 'map'), navBtn('goals', 'Goals', 'trophy'),
+    res.shop = navBtn('shop', 'Shop', 'shop');
+    foot.append(res.skip, h('div', { class: 'res-foot' }, res.shop, navBtn('map', 'Map', 'map'), navBtn('goals', 'Goals', 'trophy'),
       h('button', { class: 'btn btn--go btn--lg res-next', type: 'button', 'data-tut': 'next', onclick: function () { if (S && S.nextDay) S.nextDay(); } }, 'Next day', I('arrowRight'))));
 
     patchResults();
@@ -741,6 +752,7 @@
     if (show) txt(res.frT, 'Hand it over for +' + int(f.zestNow) + ' Golden Zest.');
     var sp = (st.lastResult && st.lastResult.spoiled) || res.r.spoiled;      // a cooler bought tonight changes this
     txt(res.spoil, spoilText({ lemons: num(sp.lemons), ice: num(sp.ice) }, st));
+    shopGlow(res.shop);
   }
 
   /* ------------------------------------------------------------------ *
@@ -810,7 +822,8 @@
     var why = h('p', { class: 'shop-why', role: 'alert', hidden: true }), cost = h('span', { class: 'num' });
     var btn = h('button', { class: 'btn btn--primary shop-buy', type: 'button', onclick: buy }, I('coin'), cost);
     var maxed = h('span', { class: 'chip chip--good shop-maxed' }, I('check'), 'Maxed');
-    var card = h('article', { class: 'panel shop-card' },
+    var start = h('span', { class: 'shop-start display', hidden: true }, I('sparkle'), 'Start here');
+    var card = h('article', { class: 'panel shop-card' }, start,
       h('div', { class: 'shop-art', html: SS.icon(u.icon) }),
       h('div', { class: 'shop-main' }, h('div', { class: 'shop-top' }, h('h4', { class: 'display shop-name' }, u.name), pips), h('p', { class: 'shop-desc' }, u.desc), now, next),
       h('div', { class: 'shop-act' }, btn, maxed, why), stampEl());
@@ -841,7 +854,9 @@
       seen = lvl;
     }
     refresh();
-    return { el: card, refresh: refresh };
+    // the cheapest upgrade while nothing is bought yet: first in the grid, with a ribbon
+    function setStart(on) { start.hidden = !on; cls(card, 'is-start', on); card.style.order = on ? '-1' : ''; }
+    return { el: card, refresh: refresh, setStart: setStart, cost: u.levels[0] ? u.levels[0].cost : 1e9, id: u.id };
   }
 
   function flavorCard(f) {
@@ -913,11 +928,14 @@
       if (!st) return;
       strip.refresh();
       cards.forEach(function (c) { c.refresh(); });
-      var got = 0, all = 0;
+      var got = 0, all = 0, first = null;
       D.upgrades.forEach(function (u) { all += u.levels.length; got += SS.clamp(num(st.upgrades && st.upgrades[u.id]), 0, u.levels.length); });
+      cards.forEach(function (c) { if (c.setStart && !got && (!first || c.cost < first.cost)) first = c; });
+      cards.forEach(function (c) { if (c.setStart) c.setStart(c === first); });
       txt(counts.upgrades, got + '/' + all);
       txt(counts.flavors, (st.flavors ? st.flavors.length : 1) + '/' + D.flavors.length);
     }
+    if (firstUp()) shopTab = 'upgrades';                   // the first upgrade is what the Shop glow was about
     setTab(shopTab);
     refresh();
     return { el: el, refresh: refresh };
@@ -1028,6 +1046,8 @@
     if (SWATCH[l.slot]) return l.o.label + ' ' + (l.target === 'truck' ? 'truck ' : '') + SLOT[l.slot][0].toLowerCase();
     return l.o.label + (l.target === 'truck' ? ' for the truck' : '');
   }
+  /** a starter goal's mark shows what to do (ui.js holds the icons by kind) */
+  function starterIcon(m) { var U = SS.UI; return U && U.goalIcon ? U.goalIcon(m) : ''; }
   function zestChip(n, c) { return h('span', { class: 'chip chip--gold num ' + (c || '') }, I('zest'), '+' + int(n) + ' Zest'); }
   function goalRow(m, i) {
     var mark = h('span', { class: 'goal-mark' }), val = h('span', { class: 'num goal-val' });
@@ -1040,7 +1060,7 @@
     if (m.legend) extra.push(h('span', { class: 'chip chip--gold' }, I('crown'), 'Legend'));
     if (m.zest > 0) extra.push(zestChip(m.zest));
     looksFor(m.id).forEach(function (l) { extra.push(h('span', { class: 'chip goal-look' }, I(SLOT[l.slot] ? SLOT[l.slot][1] : 'brush'), lookName(l))); });
-    var li = h('li', { class: 'goal-item' + (m.legend ? ' goal-item--legend' : ''), style: '--i:' + i }, mark,
+    var li = h('li', { class: 'goal-item' + (m.legend ? ' goal-item--legend' : '') + (m.starter ? ' goal-item--starter' : ''), style: '--i:' + i }, mark,
       h('div', { class: 'goal-main' },
         h('div', { class: 'goal-top' }, h('strong', { class: 'goal-title' }, m.title), up, reward),
         h('p', { class: 'goal-desc' }, m.desc),
@@ -1048,7 +1068,7 @@
         extra.length ? h('div', { class: 'goal-extra' }, extra) : null));
     return { el: li, refresh: function (S, isNext) {
       var pr = (S && S.milestoneProgress && safe('milestoneProgress', function () { return S.milestoneProgress(m.id); })) || { value: 0, target: 1, pct: 0, done: false };
-      var key = pr.done ? 'check' : m.final ? 'trophy' : m.legend ? 'crown' : 'medal';
+      var key = pr.done ? 'check' : m.final ? 'trophy' : m.legend ? 'crown' : starterIcon(m) || 'medal';
       if (li._k !== key) { li._k = key; mark.innerHTML = SS.icon(key); }
       cls(li, 'is-done', pr.done); cls(li, 'is-next', isNext);
       up.hidden = !isNext;
@@ -2584,6 +2604,71 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * WELCOME BACK (the 'greet' event, core.js contract 5): Squeezy's takings while the player was away (already paid),
+   * then the 7-day treat row. Collect claims today's treat (SS.Sim.claimDaily); closing the card any other way claims it too.
+   * ------------------------------------------------------------------ */
+  var greetP = null;
+  function onGreet(p) {
+    greetP = p || {};
+    if (!(num(greetP.welcome) > 0.004 || greetP.daily)) return;
+    open('greet');
+  }
+  /** coins out of a spot on the card (screen px) to the cash pill */
+  function coinsFrom(r, n) {
+    var FX = SS.FX, cv = document.getElementById('fx'), c = cv && cv.getBoundingClientRect();
+    if (!FX || !FX.coinsTo || !r || !r.width || !c) return;
+    safe('greet coins', function () {
+      var x = r.left + r.width / 2 - c.left, y = r.top + r.height / 2 - c.top;
+      FX.coinsTo(x, y, null, n);
+      if (FX.burst) { FX.burst('twinkle', x, y, { count: 8 }); FX.burst('spark', x, y, { count: 10, power: 1.3 }); }
+    });
+  }
+  function buildGreet() {
+    var p = greetP || {}, info = call('dailyInfo') || {}, d = p.daily && typeof p.daily === 'object' ? p.daily : null;
+    var welcome = Math.max(0, num(p.welcome)), rewards = (d && d.rewards) || info.rewards || D.daily.cash;
+    var today = d ? SS.clamp(Math.floor(num(d.day)) || 1, 1, 7) : 0, streak = today ? today - 1 : SS.clamp(Math.floor(num(info.streak)), 0, 7);
+    var next = today ? 0 : streak % 7 + 1, done = !d, close = null, todayEl = null, i;
+    var hero = h('div', { class: 'greet-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), squeezy('cheer'),
+      h('span', { class: 'greet-bag' }, I('moneybag')),
+      [0, 1, 2].map(function (k) { return h('span', { class: 'greet-coin', style: '--i:' + k }, I('coin')); }));
+    var say = h('div', { class: 'greet-say' },
+      welcome > 0.004 ? [h('p', null, 'I kept the stand going while you were away:'), h('b', { class: 'greet-amt display num' }, '+' + money(welcome))]
+        : h('p', null, d ? 'You came back! Your treat for today is ready.' : 'Good to see you again!'));
+    var row = h('ol', { class: 'greet-days' });
+    for (i = 0; i < 7; i++) {
+      var n = i + 1, got = n <= streak, now = n === today, nx = n === next, big = n === 7;
+      var li = h('li', { class: 'greet-day' + (got ? ' is-got' : now ? ' is-today' : nx ? ' is-next' : ' is-later') + (big ? ' is-big' : '') },
+        h('span', { class: 'greet-day-k' }, now ? 'Today' : nx ? 'Next' : 'Day ' + n),
+        h('span', { class: 'greet-day-ico' }, I(got ? 'check' : big ? 'moneybag' : 'coin')),
+        h('b', { class: 'greet-day-v num' }, moneyShort(num(rewards[i]))),
+        h('span', { class: 'hud-sr' }, got ? ', collected' : now ? ', ready today' : nx ? ', next time' : ''));
+      if (now) todayEl = li;
+      row.append(li);
+    }
+    var later = today ? (today < 7 ? 'Come back tomorrow for ' + moneyShort(num(rewards[today])) + '.' : 'Day 7, the big one! Tomorrow a new week starts.')
+      : 'Come back tomorrow for ' + moneyShort(num(rewards[next - 1])) + '.';
+    var streakBox = h('section', { class: 'greet-streak well' },
+      h('div', { class: 'greet-streak-head' }, h('span', { class: 'label' }, 'Daily treats'), h('b', { class: 'num' }, today ? 'Day ' + today + ' of 7' : int(streak) + ' of 7 collected')),
+      row, h('p', { class: 'greet-later' }, I('calendar'), later));
+    var go = h('button', { class: 'btn btn--go btn--lg btn--block greet-go', type: 'button', 'data-autofocus': '', onclick: function () {
+      SS.sfx('click');
+      var r = (todayEl || go).getBoundingClientRect(), amt = claim();
+      if (close) close();
+      setTimeout(function () { coinsFrom(r, SS.clamp(Math.round(5 + (amt || welcome) / 3), 6, 16)); }, SS.reduced() ? 0 : 120);
+    } }, I(d ? 'coin' : 'heart'), d ? 'Collect ' + moneyShort(num(d.reward)) : 'Thanks, Squeezy!');
+    function claim() {
+      if (done) return 0;
+      done = true;
+      var r = call('claimDaily');
+      return r && r.ok ? num(r.amount) : 0;
+    }
+    var el = h('div', { class: 'greet' + (d ? '' : ' greet--away') }, h('div', { class: 'greet-top' }, hero, say), streakBox, go);
+    return { el: el, refresh: function () {}, setClose: function (c) { close = c; },
+      // closed with the X, the backdrop or Escape: the treat is still collected (quietly when swept away by a phase change)
+      onClose: function (quiet) { if (done) return; var r = (todayEl || el).getBoundingClientRect(), amt = claim(); if (!quiet && amt > 0) coinsFrom(r, SS.clamp(Math.round(5 + amt / 3), 6, 16)); } };
+  }
+
+  /* ------------------------------------------------------------------ *
    * Opening and closing
    * ------------------------------------------------------------------ */
   var MODALS = {
@@ -2594,6 +2679,7 @@
     campaign: { title: 'Food truck', icon: 'truck', build: buildCampaign },
     custom: { title: 'Customise', icon: 'brush', build: buildCustom },
     franchise: { title: 'Franchise HQ', icon: 'franchise', build: buildFranchise },
+    greet: { title: 'Welcome back!', icon: 'gift', build: buildGreet, narrow: true },
     legal: { title: 'Privacy & Terms', icon: 'info', build: buildLegal, any: true }   // any: works on the title screen too, with no game loaded
   };
   /** used only when ui.js is not there: a plain panel in #modal-root */
@@ -2634,16 +2720,17 @@
     if (name === 'goals' && opt && (opt.chapter === 1 || opt.chapter === 2)) { goalsTab = 'goals'; goalsCh = opt.chapter; }
     closeModal();
     var view = def.build(), m = { name: name, refresh: view.refresh, close: null };
-    function onClose() { if (modal === m) modal = null; }
+    function onClose(quiet) { if (modal === m) modal = null; if (view.onClose) safe('close ' + name, function () { view.onClose(quiet === true); }); }
     var UI = SS.UI, viaUI = false;
     if (UI && UI.openModal) {
       try {
-        var c = UI.openModal({ id: name, title: def.title, icon: def.icon, body: view.el, wide: true, onClose: onClose });
+        var c = UI.openModal({ id: name, title: def.title, icon: def.icon, body: view.el, wide: !def.narrow, onClose: onClose });
         viaUI = true;
         m.close = typeof c === 'function' ? c : function () { if (UI.closeModal) UI.closeModal(); };
       } catch (e) { if (window.console) console.error('[SS.Screens] SS.UI.openModal failed, using the plain panel', e); }
     }
     if (!viaUI) m.close = fallbackModal(name, def, view.el, onClose);
+    if (view.setClose) view.setClose(m.close);
     modal = m;
     return true;
   }
@@ -2655,11 +2742,12 @@
       body = sheet.querySelector('.sheet-body') || sheet.appendChild(h('div', { class: 'sheet-body' }));
       foot = sheet.querySelector('.sheet-foot') || sheet.appendChild(h('div', { class: 'sheet-foot' }));
       SS.on('phase', onPhase);
-      ['cart', 'recipe', 'price', 'cash', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
+      ['cart', 'recipe', 'price', 'cash', 'gift', 'daily:claim', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
         'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend']
         .forEach(function (e) { SS.on(e, onChange); });
       SS.on('dealer:setup', function (p) { if (p && p.step === 'ready') onChange(); });
       SS.on('franchise', function (p) { safe('franchise ceremony', function () { ceremony(p); }); });
+      SS.on('greet', function (p) { safe('welcome back', function () { onGreet(p); }); });
       var legal = document.getElementById('legal-link');
       if (legal) legal.addEventListener('click', function () { open('legal'); });
       onPhase();
