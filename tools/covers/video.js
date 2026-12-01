@@ -2,9 +2,10 @@
 /* Squeeze Street — the two CrazyGames preview videos: landscape 1920x1080 and portrait 1080x1620, 30 fps, silent H.264.
  *   node tools/covers/video.js [workdir] [outdir]      defaults: $TMPDIR/ss-covers (make.js's workdir), dist/crazygames
  * Run tools/covers/make.js first: its cover is frame 0 and the end card (portrait: work/frame0-portrait-1080x1620.png).
- * 1. record: tools/record.js plays Day 5 of a set-up save at 1x game time (no speed-up). Take A: the midday rush, with a
- *            tip tapped; take B: the late-afternoon rush, before closing -> work/rec-<fmt>/A, B
- * 2. cut:    cover 0.4 s | last 9.5 s of A | first 5.5 s of B | cover 1.6 s, hard cuts only (17 s; the video loops on the
+ * 1. record: tools/record.js plays Day 5 of a set-up save at 1x game time (no speed-up). Take A: the midday crowd, with a
+ *            tip tapped; take B: Rush hour (moved to 50 s into the day), from its last heads-up second through the stamp
+ *            and 7 s of fast stand taps building the combo -> work/rec-<fmt>/A, B
+ * 2. cut:    cover 0.4 s | last 7 s of A | first 8 s of B | cover 1.6 s, hard cuts only (17 s; the video loops on the
  *            cover) -> work/cut-<fmt>/, frames linked, not re-encoded
  * 3. encode: tools/encode.swift, built into work/encode on first use -> outdir/video-<fmt>-<WxH>.mp4
  * Stages can be run alone: SS_STAGE=record|cut|encode, SS_ONLY=landscape|portrait.
@@ -16,7 +17,7 @@ const WORK = path.resolve(process.argv[2] || path.join(os.tmpdir(), 'ss-covers')
 const OUT = path.resolve(process.argv[3] || path.join(ROOT, 'dist', 'crazygames'));
 const STAGE = process.env.SS_STAGE || 'all';
 const ONLY = (process.env.SS_ONLY || 'landscape,portrait').split(',');
-const FPS = 30, HEAD = 12, A = 285, B = 165, TAIL = 48;  // frames
+const FPS = 30, HEAD = 12, A = 210, B = 240, TAIL = 48;  // frames
 
 /* Portrait is recorded 390 CSS px wide: at 360 the HUD's cash and stats overflow their panels. */
 const FORMATS = {
@@ -27,12 +28,14 @@ const FORMATS = {
 /* A save on its fifth day: tutorial done, sound off, milestones already met (no pop-ups), upgrades bought, the food truck
    parked by the stand, and the same stand and truck looks as the covers. */
 const INIT = `try{localStorage.clear()}catch(e){}
-document.addEventListener('DOMContentLoaded',function(){var r=SS.Debug.run;SS.Debug.run=function(){r.apply(this,arguments);var s=SS.state;s.tutorial={done:true,dex:true};s.settings.sfx=false;s.settings.music=false;
-s.milestonesDone=['first','cups25','profit20','rep3','tinker','regulars5','streak10'];s.lifetimeEarnings=690;s.lifetimeCups=560;s.stats={days:8,bestProfit:58,bestCups:52,tips:14,served:560};};});`;
+document.addEventListener('DOMContentLoaded',function(){var r=SS.Debug.run;SS.Debug.run=function(){r.apply(this,arguments);var s=SS.state;s.tutorial={done:true,dex:true,squeeze:true,rush:true};s.settings.sfx=false;s.settings.music=false;
+s.milestonesDone=['first','bell1','tip1','perfect1','cups25','upgrade1','regular1','rush1','cups50','profit20','rep3','tinker','regulars5','streak10'];s.lifetimeEarnings=690;s.lifetimeCups=560;s.stats={days:8,bestProfit:58,bestCups:52,tips:14,served:560};};});`;
 const LOOKS = ['stand.awning=rainbow', 'stand.sign=squeezy', 'stand.decor=balloons', 'stand.decor=bunting', 'stand.decor=flowers', 'stand.decor=plant',
   'truck.wrap=squeezy', 'truck.topper=squeezy', 'truck.lights=bulbs'].map((l) => 'look:' + l).join(',');
 const NAV = 'index.html#debug=new,day:5,rep:4.1,truck,cash:186.4,regs:5,up:stand=3,up:awning=2,up:sign=1,up:helper=1,up:pitcher=1,up:juicer=1,up:cooler=1,stock,' + LOOKS;
 const TIP = "(function(){var t=SS.state.today.tips[0],v=SS.view,r=document.getElementById('scene').getBoundingClientRect();if(!t)return null;return [r.left+v.toX(t.x),r.top+v.laneY(t.lane)-12*v.laneScale(t.lane)];})()";
+const STAND = "(function(){var v=SS.view,r=document.getElementById('scene').getBoundingClientRect(),L=SS.W.STAND_LANE;return [r.left+v.toX(SS.W.STAND_X),r.top+v.laneY(L)-70*v.laneScale(L)];})()";
+const RUSH_AT = 50;   // sim seconds into the day: after take A, with 10 s of rush left before closing
 const ms = (frames) => frames * 1000 / FPS;
 
 function frames(dir) { return fs.readdirSync(dir).filter((f) => /\.(jpg|png)$/.test(f)).sort().map((f) => path.join(dir, f)); }
@@ -41,10 +44,12 @@ for (const k of ONLY) {
   const f = FORMATS[k], rec = path.join(WORK, 'rec-' + k), cut = path.join(WORK, 'cut-' + k);
   if (STAGE === 'all' || STAGE === 'record') {
     fs.rmSync(rec, { recursive: true, force: true });
-    const steps = [f.view, { init: INIT }, { nav: NAV }, { adv: 3000 }, { click: 'Open for business' }, { adv: 24000 },
+    const taps = Array.from({ length: 42 }, () => ({ rec: 1000 / 6, dir: 'B', tapAt: STAND }));      // six taps a second
+    const steps = [f.view, { init: INIT }, { nav: NAV }, { adv: 3000 }, { click: 'Open for business' },
+      { eval: 'SS.state.today.rush.at=' + RUSH_AT }, { adv: 24000 },
       { rec: 5000, dir: 'A' }, { until: 'SS.state.today.tips.length>0', max: 6000, dir: 'A' }, { rec: 1200, dir: 'A' }, { tapAt: TIP }, { rec: 3500, dir: 'A' },
-      { until: 'SS.state.today.t>=0.9', max: 90000 }, { rec: ms(B), dir: 'B' },
-      { log: "SS.state.phase==='day' ? ['ok', SS.state.today.t, SS.state.today.sold] : 'ERROR the day closed during take B'" }];
+      { until: 'SS.state.today.clock>=' + (RUSH_AT - 1), max: 60000 }, { rec: 1000, dir: 'B' }, ...taps,
+      { log: "SS.state.phase==='day' && SS.Sim.rushInfo().state==='on' ? ['ok', SS.Sim.rushInfo()] : 'ERROR the rush was not on through take B'" }];
     const file = path.join(WORK, 'rec-' + k + '.json');
     fs.writeFileSync(file, JSON.stringify(steps));
     const out = execFileSync('node', [path.join(ROOT, 'tools', 'record.js'), file, rec], { encoding: 'utf8', timeout: 900000 });

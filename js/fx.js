@@ -517,10 +517,12 @@
     }
     act({ type: 'speed', z: 0, t: 0, max: 0.95, lines: lines });
   }
+  function stampLeft(text) { for (var i = 0; i < acts.length; i++) if (acts[i].type === 'stamp' && acts[i].text === text) return Math.max(0, acts[i].max - acts[i].t - 0.25); return 0; }
   function comboTap(n) {
     var V = SS.view, q = comboAt(), x = q.x, y = q.y, heat = heatOf(n), was = combo ? combo.heat : -1;
     var size = Math.round(clamp(Math.min(V.w, V.h) * 0.16, 44, 100) * [0.55, 0.62, 0.7, 0.8][heat]), spr = textSprite('x' + n, size, CHEAT[heat]), lab = textSprite('COMBO', Math.round(size * 0.36), heat === 3 ? 'gold' : '#ffffff');
-    if (!combo || acts.indexOf(combo) < 0) combo = act({ type: 'combo', z: 1, t: 0, max: 1, tap: 0, n: 0, heat: 0, x: x, y: y, rot: -0.06 });
+    // hidden (t < 0) until the RUSH HOUR! stamp is nearly gone, so the count never prints over it
+    if (!combo || acts.indexOf(combo) < 0) combo = act({ type: 'combo', z: 1, t: -stampLeft('RUSH HOUR!'), max: 1, tap: 0, n: 0, heat: 0, x: x, y: y, rot: -0.06 });
     combo.n = n; combo.heat = heat; combo.spr = spr; combo.lab = lab; combo.x = x; combo.y = y;
     combo.tap = combo.t; combo.max = combo.t + 1.25;          // fades a beat after the combo's real-time gap runs out
     combo.rot = lowMo ? 0 : (n % 2 ? -0.07 : 0.05);
