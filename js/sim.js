@@ -329,7 +329,9 @@
       ids.push(o.id);
       offers.push({ id: o.id, kind: o.kind, sold: !!o.sold });
     });
-    return { day: Math.max(1, Math.floor(fin(raw.day, 1))), offers: offers };
+    var out = { day: Math.max(1, Math.floor(fin(raw.day, 1))), offers: offers };
+    if (D.byId(D.locations, raw.paidAt)) out.paidAt = raw.paidAt;
+    return out;
   }
 
   /* Food truck, customisation and Mom's bags, as saved. */
@@ -774,6 +776,7 @@
     var st = SS.state, d = D.recipe[key];
     if (!st || !d || st.phase !== 'prep') return st && d ? st.recipe[key] : 0;
     st.recipe[key] = clamp(Math.round(fin(Number(value), d.start) / d.step) * d.step, d.min, d.max);
+    grandma(st);                                    // a recipe that now needs a supply the player cannot afford gets the morning's help
     emit('recipe', {});
     persist(false);
     return st.recipe[key];
@@ -1857,8 +1860,9 @@
     if (!shopOpen(st)) return { ok: false, reason: 'You can move the stand before you open, not while it is open.' };
     if (st.unlockedLocations.indexOf(id) < 0) return { ok: false, reason: 'Unlock ' + d.name + ' first.' };
     // boosts are priced by spot: moving to a pricier one would be a bargain, moving to a cheaper one (Maple Street) is always fine
-    if (st.location !== id && st.phase === 'prep' && st.boosts && st.boosts.length && dexScale(id) > dexScale(st.location)) {
-      return { ok: false, reason: 'Dex priced your boosts for ' + locDef(st.location).name + ', so you can only move somewhere they cost the same or less.' };
+    var paid = (st.dealer && st.dealer.paidAt) || st.location;     // the priciest spot the boosts were bought at today
+    if (st.location !== id && st.phase === 'prep' && st.boosts && st.boosts.length && dexScale(id) > dexScale(paid)) {
+      return { ok: false, reason: 'Dex priced your boosts for ' + locDef(paid).name + ', so you can only move somewhere they cost the same or less.' };
     }
     if (st.location !== id) {
       st.location = id;
@@ -2008,6 +2012,7 @@
     if (o.kind === 'boost') {
       if (!Array.isArray(st.boosts)) st.boosts = [];
       st.boosts.push(id);
+      if (!st.dealer.paidAt || dexScale(st.location) > dexScale(st.dealer.paidAt)) st.dealer.paidAt = st.location;
       st.boostCost = r2((st.boostCost || 0) + cost);
       if (id === 'hype' && st.phase === 'day') hypeRest(st);
       emit('boost:on', { id: id });

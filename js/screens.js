@@ -276,12 +276,13 @@
     if (prep.truck) (news || forecast).after(prep.truck.el);
 
     /* footer */
-    prep.reasonText = h('span');
+    prep.reasonText = h('span', { class: 'prep-reason-text' });
     prep.reasonIco = h('span', { class: 'prep-reason-ico' });
     // broke at a spot with rent: one tap moves the stand to the free spot the sim names
     prep.move = h('button', { class: 'btn btn--go btn--sm prep-move', type: 'button', hidden: true, onclick: function () {
       var r = S && S.setLocation && prep.moveTo ? safe('setLocation', function () { return S.setLocation(prep.moveTo); }) : null;
-      if (r && r.ok) SS.sfx('click'); else if (r && SS.UI && SS.UI.toast) SS.UI.toast(r.reason, 'bad', 'warning');
+      if (r && r.ok) { SS.sfx('click'); setTimeout(function () { if (!prep.go.disabled) prep.go.focus(); }, 0); }   // the button hides itself: keep focus on the card
+      else if (r && SS.UI && SS.UI.toast) SS.UI.toast(r.reason, 'bad', 'warning');
     } }, I('locStreet'), prep.moveText = h('span'));
     prep.reason = h('p', { class: 'prep-reason', role: 'status' }, prep.reasonIco, prep.reasonText, prep.move);
     prep.go = h('button', { class: 'btn btn--go btn--lg prep-go', type: 'button', 'data-tut': 'open', onclick: function () {
@@ -2698,23 +2699,25 @@
     '<circle cx="240" cy="130" r="22" fill="#1b1f3b"/><circle cx="240" cy="130" r="9" fill="#c9cde0"/></svg>';
   function buildCarWash() {
     var p = washP || {}, amt = Math.max(0, num(p.amount)), left = MUD.length, close = null, el;
-    var say = h('p', { class: 'wash-say' }, 'Out of cash? Mr. Patel next door will pay ' + moneyShort(amt) + ' if you wash his car. Tap the mud off!');
+    var say = h('p', { class: 'wash-say' }, 'Out of cash? Mr. Patel next door paid you ' + moneyShort(amt) + ' up front to wash his car. Tap the mud off!');
     var count = h('b', { class: 'num' }, '0 of ' + MUD.length), car = h('div', { class: 'wash-car', html: CAR });
     var go = h('button', { class: 'btn btn--go btn--lg btn--block wash-go', type: 'button', hidden: true, onclick: function () {
       var r = go.getBoundingClientRect();
       if (close) close();
       setTimeout(function () { coinsFrom(r, 8); }, SS.reduced() ? 0 : 120);
-    } }, I('coin'), 'Collect ' + moneyShort(amt));
+    } }, I('coin'), 'Thanks, Mr. Patel!');
     MUD.forEach(function (xy, i) {
       var b = h('button', { class: 'wash-mud', type: 'button', style: 'left:' + xy[0] + '%;top:' + xy[1] + '%;--r:' + (i * 47 % 90) + 'deg', 'aria-label': 'Scrub a mud spot' });
       b.addEventListener('click', function () {
         if (b.disabled) return;
+        var next = [].filter.call(car.querySelectorAll('.wash-mud'), function (x) { return x !== b && !x.disabled; })[0];
+        if (next && document.activeElement === b) next.focus();       // keyboard players keep scrubbing with Enter
         b.disabled = true; b.classList.add('is-clean'); left--;
         SS.sfx('squish', { pitch: 1 + (MUD.length - left) * 0.06 });
         txt(count, (MUD.length - left) + ' of ' + MUD.length);
         if (left) return;
         el.classList.add('is-done');
-        txt(say, 'Sparkling clean! Mr. Patel paid you ' + moneyShort(amt) + '.');
+        txt(say, 'Sparkling clean! Mr. Patel is thrilled. The ' + moneyShort(amt) + ' is yours.');
         SS.sfx('ding');
         go.hidden = false; go.focus();
       });

@@ -1396,6 +1396,8 @@
 }
 
 /* A one-tap move to the free spot, in the morning card's reason line */
+.prep-reason:has(.prep-move:not([hidden])) { flex-wrap: wrap; }
+.prep-reason-text { flex: 1 1 11em; min-width: 0; }
 .prep-move { flex: 0 0 auto; align-self: center; gap: 5px; margin-left: auto; white-space: nowrap; }
 
 /* Mr. Patel's car wash: tap the mud spots off (a morning rescue) */

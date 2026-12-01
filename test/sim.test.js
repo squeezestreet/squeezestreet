@@ -2470,6 +2470,9 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
   ok(Sim.setLocation('street').ok && st.location === 'street', 'stuck: boosts bought at a pricier spot still let the stand move to Maple Street');
   ok(Sim.canStartDay().ok, 'stuck: on Maple Street the stand opens: ' + Sim.canStartDay().reason);
   ok(!Sim.setLocation('beach').ok, 'stuck: boosts never move to a spot where Dex charges more');
+  ok(Sim.setLocation('park').ok && Sim.setLocation('street').ok, 'stuck: the stand can go back to the spot the boosts were bought at');
+  const saved = JSON.parse(localStorage.getItem(SS.SAVE_KEY));
+  ok(saved.dealer && saved.dealer.paidAt === 'park', 'stuck: the spot the boosts were priced at is saved: ' + JSON.stringify(saved.dealer));
 
   // broke after spending in the morning: a helper steps in each time, the helpers take turns, and Maple Street can always open
   Sim.newGame(4321);
@@ -2481,11 +2484,11 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
     ITEMS.forEach((it) => { s2.stock[it] = 0; s2.cart[it] = 0; });
     s2.cash = 0;
     const cash0 = s2.cash, n0 = kinds.length;
-    if (k === 5) Sim.setLocation('park');                                // a move runs the check too (there, with no rent money, never the supplies)
+    if (k === 5) { s2.rescues = 6; Sim.setLocation('park'); }            // Mrs. Lee's turn, at a spot whose rent is not covered: she is skipped
     else Sim.startPrep();                                                // the morning check
     const p = kinds[n0];
     if (!ok(!!p, 'rescue: someone helps a broke player (' + k + ')')) break;
-    if (k === 5) ok(p.kind !== 'tree', 'rescue: no supplies when the rent is not covered');
+    if (k === 5) ok(p.kind === 'carwash' && s2.rescues === 8, 'rescue: no supplies when the rent is not covered, the next helper comes: ' + p.kind);
     ok(p.kind === 'tree' ? p.amount === 0 && ITEMS.some((it) => p.items[it] > 0) && s2.cash === cash0 : p.amount > 0 && s2.cash === r2(cash0 + p.amount),
       'rescue: ' + p.kind + ' pays as it says: ' + JSON.stringify(p));
     if (s2.location !== 'street') Sim.setLocation('street');
@@ -2495,7 +2498,14 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
   SS.off('rescue', on);
   ok(['grandma', 'cushions', 'tree', 'carwash'].every((k) => kinds.some((p) => p.kind === k)), 'rescue: every helper takes a turn: ' + kinds.map((p) => p.kind));
   ok(kinds.every((p, i) => !i || p.kind !== kinds[i - 1].kind), 'rescue: never the same helper twice in a row: ' + kinds.map((p) => p.kind));
-  ok(kinds.filter((p) => p.kind === 'tree').length > 0 && SS.state.rescues === kinds.length, 'rescue: the turn is saved in state.rescues');
+  ok(kinds.filter((p) => p.kind === 'tree').length > 0 && JSON.parse(localStorage.getItem(SS.SAVE_KEY)).rescues === SS.state.rescues, 'rescue: the turn is saved in state.rescues');
+  // a recipe that now needs a supply the player cannot afford (an ice-free recipe, then ice) gets the morning's help too
+  Sim.newGame(77);
+  const s3 = SS.state;
+  Sim.setRecipe('ice', 0); ITEMS.forEach((it) => { s3.stock[it] = it === 'ice' ? 0 : 200; s3.cart[it] = 0; }); s3.cash = 0.5;
+  Sim.setRecipe('ice', 2);
+  if (Sim.prepInfo().maxCups < 1) Sim.setCart('ice', 1);
+  ok(Sim.canStartDay().ok, 'rescue: raising the recipe while broke still lets the stand open: ' + Sim.canStartDay().reason);
 })();
 
 console.log('\n' + checks + ' checks in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
