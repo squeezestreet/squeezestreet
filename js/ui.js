@@ -994,6 +994,18 @@
       ch1: true, n: 1, coins: cash > 0 ? Math.min(10, 4 + Math.round(cash)) : 0, ms: m && m.starter ? 2600 : 0 });
   }
   /* Squeezy tops the cash up so the first upgrade is a sure thing (DATA.starter) */
+  /** broke in the morning: whoever helped out says so (screens.js runs Mr. Patel's car wash as a little tap game) */
+  function onRescue(p) {
+    var amt = Number(p && p.amount) || 0, m = SS.fmtMoney(amt), got = [];
+    if (p && p.kind === 'carwash' && SS.Screens && SS.Screens.carWash) { SS.Screens.carWash(p); return; }
+    if (p && p.kind === 'cushions') { banner({ icon: 'coin', label: 'Lucky find', title: 'You found ' + m + ' in the couch cushions!', kind: 'gift', sq: 'cheer', coins: 5, ms: 4200 }, true); return; }
+    if (p && p.kind === 'tree') {
+      D.itemOrder.forEach(function (it) { var n = Math.floor(Number(p.items && p.items[it]) || 0); if (n > 0) got.push(n + ' ' + D.items[it].unit + (n === 1 ? '' : 's')); });
+      banner({ icon: 'bag', label: 'A neighbor helps out', title: 'Mrs. Lee next door shared her spare supplies: ' + got.join(', ') + '.', kind: 'gift', sq: 'cheer', ms: 5200 }, true);
+      return;
+    }
+    toast('Grandma slipped you ' + m + ' to keep the stand going.', 'good', 'heart');
+  }
   function onGift(p) {
     var amt = Number(p && p.amount) || 0;
     if (!(amt > 0)) return;
@@ -1507,6 +1519,7 @@
     SS.on('sale', refreshGoal);
     // the first five minutes: Squeezy's gift, Rush hour, the Welcome back card
     SS.on('gift', onGift);
+    SS.on('rescue', onRescue);
     SS.on('rush:start', function () {
       var t = SS.state && SS.state.tutorial;
       refreshGoal();

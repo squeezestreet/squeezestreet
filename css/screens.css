@@ -1394,3 +1394,27 @@
   .greet-day.is-today { animation: none; box-shadow: 0 3px 0 var(--ink), 0 0 0 4px rgba(255, 216, 61, .8); }
   .greet-bag, .greet-coin, .shop-start { animation: none !important; }
 }
+
+/* A one-tap move to the free spot, in the morning card's reason line */
+.prep-move { flex: 0 0 auto; align-self: center; gap: 5px; margin-left: auto; white-space: nowrap; }
+
+/* Mr. Patel's car wash: tap the mud spots off (a morning rescue) */
+.wash { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: 5px; }
+.wash-top { display: flex; align-items: center; gap: var(--s3); }
+.wash-top > .sq { flex: 0 0 auto; width: 64px; height: 64px; }
+.wash-say { flex: 1 1 auto; margin: 0; padding: 10px 14px 11px; font-weight: 700; background: var(--paper-2); border: 2px solid var(--ink); border-radius: var(--r-md); }
+.wash-car { position: relative; width: min(100%, 340px); margin: 0 auto; aspect-ratio: 320 / 170; }
+.wash-car svg { display: block; width: 100%; height: 100%; }
+.wash-mud { position: absolute; width: 17%; aspect-ratio: 1.25; padding: 0; transform: translate(-50%, -50%) rotate(var(--r)); cursor: pointer;
+  background: radial-gradient(circle at 35% 35%, #a87a4f, #7a5232 70%); border: 2px solid rgba(27, 31, 59, .45);
+  border-radius: 48% 52% 42% 58% / 56% 44% 56% 44%; transition: opacity .35s ease-out, transform .35s ease-out; }
+.wash-mud::after { content: ''; position: absolute; left: 62%; top: 58%; width: 26%; height: 26%; border-radius: 50%; background: #8d6440; }
+.wash-mud:focus-visible { outline: 3px solid var(--grape); outline-offset: 3px; }
+.wash-mud.is-clean { opacity: 0; transform: translate(-50%, -50%) rotate(var(--r)) scale(1.5); pointer-events: none; }
+.wash.is-done .wash-car { animation: wash-shine .6s ease-out; }
+@keyframes wash-shine { 0% { filter: brightness(1); } 40% { filter: brightness(1.25) saturate(1.2); } 100% { filter: brightness(1); } }
+.wash-count { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; font-weight: 700; color: var(--ink-soft); }
+.wash-count .ico { width: 1.2em; height: 1.2em; color: var(--gold-deep, #c98a00); }
+#game.reduced .wash-mud { transition: none; }
+#game.reduced .wash.is-done .wash-car { animation: none; }
+@media (prefers-reduced-motion: reduce) { .wash-mud { transition: none; } .wash.is-done .wash-car { animation: none; } }

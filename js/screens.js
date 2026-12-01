@@ -278,7 +278,12 @@
     /* footer */
     prep.reasonText = h('span');
     prep.reasonIco = h('span', { class: 'prep-reason-ico' });
-    prep.reason = h('p', { class: 'prep-reason', role: 'status' }, prep.reasonIco, prep.reasonText);
+    // broke at a spot with rent: one tap moves the stand to the free spot the sim names
+    prep.move = h('button', { class: 'btn btn--go btn--sm prep-move', type: 'button', hidden: true, onclick: function () {
+      var r = S && S.setLocation && prep.moveTo ? safe('setLocation', function () { return S.setLocation(prep.moveTo); }) : null;
+      if (r && r.ok) SS.sfx('click'); else if (r && SS.UI && SS.UI.toast) SS.UI.toast(r.reason, 'bad', 'warning');
+    } }, I('locStreet'), prep.moveText = h('span'));
+    prep.reason = h('p', { class: 'prep-reason', role: 'status' }, prep.reasonIco, prep.reasonText, prep.move);
     prep.go = h('button', { class: 'btn btn--go btn--lg prep-go', type: 'button', 'data-tut': 'open', onclick: function () {
       var r = S && S.startDay ? S.startDay() : null;
       if (r && r.ok === false && prep) { SS.sfx('error'); patchPrep(); prep.reason.classList.add('is-bad'); restart(prep.reason, 'prep-shake'); }
@@ -392,6 +397,9 @@
     if (prep.reasonKey !== ico) { prep.reasonKey = ico; prep.reasonIco.innerHTML = SS.icon(ico); }
     if (prep.reasonText._t !== msg) cls(prep.reason, 'is-bad', false);
     txt(prep.reasonText, msg);
+    var mv = !ok && info.move && info.move !== st.location ? D.byId(D.locations, info.move) : null;
+    prep.moveTo = mv ? mv.id : ''; prep.move.hidden = !mv;
+    if (mv) txt(prep.moveText, 'Move to ' + mv.name);
     cls(prep.reason, 'is-ok', ok && !low);
     cls(prep.reason, 'is-warn', low || (!ok && !none));
     patchPrepDex(st);
@@ -2670,6 +2678,54 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * MR. PATEL'S CAR WASH: one of the morning rescues ('rescue' {kind: 'carwash'}). The sim has already paid; scrubbing the
+   * mud off is the fun part, and closing early loses nothing.
+   * ------------------------------------------------------------------ */
+  var washP = null;
+  function carWash(p) {
+    if (!SS.state || SS.state.phase !== 'prep') return;
+    if (modal || document.querySelector('#modal-root > :not(.is-closing)')) { setTimeout(function () { carWash(p); }, 400); return; }   // after Dex or the Shop closes
+    washP = p || {}; open('carwash');
+  }
+  var MUD = [[20, 44], [36, 62], [47, 30], [62, 58], [78, 46], [28, 80], [55, 80], [72, 76]];   // spots, as % of the picture
+  var CAR = '<svg viewBox="0 0 320 170" aria-hidden="true"><ellipse cx="160" cy="158" rx="138" ry="8" fill="rgba(27,31,59,.16)"/>' +
+    '<path d="M28 122V94q0-12 14-15l50-7 32-34q6-8 18-8h72q12 0 20 10l28 34 22 6q12 4 12 18v22q0 8-8 8H36q-8 0-8-8z" fill="#5ec6e8" stroke="#1b1f3b" stroke-width="6" stroke-linejoin="round"/>' +
+    '<path d="M104 74l28-30q4-4 10-4h34v34z" fill="#e3f6ff" stroke="#1b1f3b" stroke-width="5" stroke-linejoin="round"/>' +
+    '<path d="M188 40h24q8 0 13 6l25 28h-62z" fill="#e3f6ff" stroke="#1b1f3b" stroke-width="5" stroke-linejoin="round"/>' +
+    '<path d="M182 80v44" stroke="#1b1f3b" stroke-width="4"/><rect x="196" y="90" width="18" height="5" rx="2.5" fill="#1b1f3b"/>' +
+    '<rect x="284" y="92" width="12" height="9" rx="3" fill="#ffd83d" stroke="#1b1f3b" stroke-width="3"/>' +
+    '<circle cx="90" cy="130" r="22" fill="#1b1f3b"/><circle cx="90" cy="130" r="9" fill="#c9cde0"/>' +
+    '<circle cx="240" cy="130" r="22" fill="#1b1f3b"/><circle cx="240" cy="130" r="9" fill="#c9cde0"/></svg>';
+  function buildCarWash() {
+    var p = washP || {}, amt = Math.max(0, num(p.amount)), left = MUD.length, close = null, el;
+    var say = h('p', { class: 'wash-say' }, 'Out of cash? Mr. Patel next door will pay ' + moneyShort(amt) + ' if you wash his car. Tap the mud off!');
+    var count = h('b', { class: 'num' }, '0 of ' + MUD.length), car = h('div', { class: 'wash-car', html: CAR });
+    var go = h('button', { class: 'btn btn--go btn--lg btn--block wash-go', type: 'button', hidden: true, onclick: function () {
+      var r = go.getBoundingClientRect();
+      if (close) close();
+      setTimeout(function () { coinsFrom(r, 8); }, SS.reduced() ? 0 : 120);
+    } }, I('coin'), 'Collect ' + moneyShort(amt));
+    MUD.forEach(function (xy, i) {
+      var b = h('button', { class: 'wash-mud', type: 'button', style: 'left:' + xy[0] + '%;top:' + xy[1] + '%;--r:' + (i * 47 % 90) + 'deg', 'aria-label': 'Scrub a mud spot' });
+      b.addEventListener('click', function () {
+        if (b.disabled) return;
+        b.disabled = true; b.classList.add('is-clean'); left--;
+        SS.sfx('squish', { pitch: 1 + (MUD.length - left) * 0.06 });
+        txt(count, (MUD.length - left) + ' of ' + MUD.length);
+        if (left) return;
+        el.classList.add('is-done');
+        txt(say, 'Sparkling clean! Mr. Patel paid you ' + moneyShort(amt) + '.');
+        SS.sfx('ding');
+        go.hidden = false; go.focus();
+      });
+      car.append(b);
+    });
+    el = h('div', { class: 'wash' }, h('div', { class: 'wash-top' }, squeezy('talk'), say), car,
+      h('p', { class: 'wash-count' }, I('sparkle'), count, ' spots clean'), go);
+    return { el: el, refresh: function () {}, setClose: function (c) { close = c; } };
+  }
+
+  /* ------------------------------------------------------------------ *
    * Opening and closing
    * ------------------------------------------------------------------ */
   var MODALS = {
@@ -2681,6 +2737,7 @@
     custom: { title: 'Customise', icon: 'brush', build: buildCustom },
     franchise: { title: 'Franchise HQ', icon: 'franchise', build: buildFranchise },
     greet: { title: 'Welcome back!', icon: 'gift', build: buildGreet, narrow: true },
+    carwash: { title: 'Odd job', icon: 'drop', build: buildCarWash, narrow: true },
     legal: { title: 'Privacy & Terms', icon: 'info', build: buildLegal, any: true }   // any: works on the title screen too, with no game loaded
   };
   /** used only when ui.js is not there: a plain panel in #modal-root */
@@ -2737,13 +2794,14 @@
   }
 
   SS.Screens = {
+    carWash: carWash,
     init: function () {
       sheet = document.getElementById('sheet');
       if (!sheet) return;
       body = sheet.querySelector('.sheet-body') || sheet.appendChild(h('div', { class: 'sheet-body' }));
       foot = sheet.querySelector('.sheet-foot') || sheet.appendChild(h('div', { class: 'sheet-foot' }));
       SS.on('phase', onPhase);
-      ['cart', 'recipe', 'price', 'cash', 'gift', 'daily:claim', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
+      ['cart', 'recipe', 'price', 'cash', 'gift', 'rescue', 'daily:claim', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
         'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend']
         .forEach(function (e) { SS.on(e, onChange); });
       SS.on('dealer:setup', function (p) { if (p && p.step === 'ready') onChange(); });
