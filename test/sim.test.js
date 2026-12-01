@@ -2406,7 +2406,8 @@ function withoutFive(fn) {
 withoutFive(() => {
   const BASE = {   // [seed, cash@60, sales@60, rep, bestCups, cups]   competent: [seed, afford, 1st upgrade, park, beach, downtown, carnival, mogul, cash the night before, revenue to mogul]
     naive: [[11, 1650.25, 1938.5, 4.3246663871654265, 40, 1639], [2024, 1879.75, 2049.2, 4.525625571282237, 40, 1754], [77123, 1634.4, 1918.4, 4.546694839130186, 40, 1659], [5150, 1680.2, 1974.3, 4.402869163514, 37, 1703]],
-    greedy: [[11, 5.3, 0, 2, 0, 0], [2024, 2.35, 0, 2, 0, 0], [77123, 3.25, 0, 2, 0, 0], [5150, 7.2, 0, 2, 0, 0]],
+    // greedy is broke every morning: since the rescues rotate (Grandma, couch cushions, Mrs. Lee's supplies, the car wash) its cash moved
+    greedy: [[11, 6.2, 0, 2, 0, 0], [2024, 2.7, 0, 2, 0, 0], [77123, 0.95, 0, 2, 0, 0], [5150, 0.45, 0, 2, 0, 0]],
     competent: [[11, 2, 2, 5, 10, 16, 26, 37, 2279.58, 9900.3], [2024, 2, 2, 6, 14, 23, 32, 41, 2317.43, 10103.05], [77123, 2, 2, 5, 13, 18, 28, 40, 2083.73, 9986.15], [5150, 2, 2, 5, 10, 19, 26, 35, 1923.03, 9874.9]]
   };
   const plain = { naive: SEEDS.map((seed) => playGame(seed, naiveBot(1.0), DAYS)), greedy: SEEDS.map((seed) => playGame(seed, naiveBot(5.0), DAYS)) };
@@ -2449,6 +2450,53 @@ cg.forEach((g) => {
 console.log('outcomes (all competent games): ' + JSON.stringify(tallyOf(cg)));
 console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regulars@' + DAYS + ' ' + avg(games.naive.map((g) => g.regs)).toFixed(1) +
   ', naive loyalty share ' + (100 * avg(games.naive.map((g) => share(g, 0, DAYS)))).toFixed(1) + '%');
+
+/* Never stuck in the morning (a player's report: Dex boosts bought in Meadow Park, then no money for its rent, and the
+ * boosts would not let the stand move to free Maple Street, so the only way out was a new game). */
+(() => {
+  Sim.newGame(9001);
+  const st = SS.state, park = D.byId(D.locations, 'park');
+  st.day = 4; st.unlockedLocations.push('park', 'beach'); Sim.setLocation('park');
+  ITEMS.forEach((it) => { st.stock[it] = 500; st.cart[it] = 0; });
+  st.dealer = { day: st.day, offers: [{ id: 'flyers', kind: 'boost', sold: false }] };
+  const offer = () => Sim.dealerInfo().offers[0], cost = offer().cost;
+  st.cash = park.rent + cost - 0.5;                                       // the deal would eat the rent
+  ok(!offer().canBuy && /rent/.test(offer().reason), 'stuck: Dex keeps back the rent: ' + offer().reason);
+  st.cash = park.rent + cost + 0.5;
+  ok(offer().canBuy && Sim.buyDeal('flyers').ok, 'stuck: Dex sells when the rent is still covered');
+  st.cash = 1;                                                            // an old save already in the trap
+  const pi = Sim.prepInfo();
+  ok(!pi.canStart && pi.move === 'street', 'stuck: the morning card offers the free spot: ' + JSON.stringify([pi.canStart, pi.move, pi.reason]));
+  ok(Sim.setLocation('street').ok && st.location === 'street', 'stuck: boosts bought at a pricier spot still let the stand move to Maple Street');
+  ok(Sim.canStartDay().ok, 'stuck: on Maple Street the stand opens: ' + Sim.canStartDay().reason);
+  ok(!Sim.setLocation('beach').ok, 'stuck: boosts never move to a spot where Dex charges more');
+
+  // broke after spending in the morning: a helper steps in each time, the helpers take turns, and Maple Street can always open
+  Sim.newGame(4321);
+  const s2 = SS.state, kinds = [];
+  s2.unlockedLocations.push('park');
+  const on = (p) => kinds.push(p);
+  SS.on('rescue', on);
+  for (let k = 0; k < 8; k++) {
+    ITEMS.forEach((it) => { s2.stock[it] = 0; s2.cart[it] = 0; });
+    s2.cash = 0;
+    const cash0 = s2.cash, n0 = kinds.length;
+    if (k === 5) Sim.setLocation('park');                                // a move runs the check too (there, with no rent money, never the supplies)
+    else Sim.startPrep();                                                // the morning check
+    const p = kinds[n0];
+    if (!ok(!!p, 'rescue: someone helps a broke player (' + k + ')')) break;
+    if (k === 5) ok(p.kind !== 'tree', 'rescue: no supplies when the rent is not covered');
+    ok(p.kind === 'tree' ? p.amount === 0 && ITEMS.some((it) => p.items[it] > 0) && s2.cash === cash0 : p.amount > 0 && s2.cash === r2(cash0 + p.amount),
+      'rescue: ' + p.kind + ' pays as it says: ' + JSON.stringify(p));
+    if (s2.location !== 'street') Sim.setLocation('street');
+    if (Sim.prepInfo().maxCups < 1) Sim.setCart(Sim.prepInfo().limiting, 1);
+    ok(Sim.canStartDay().ok, 'rescue: after ' + p.kind + ' the stand can open on Maple Street: ' + Sim.canStartDay().reason);
+  }
+  SS.off('rescue', on);
+  ok(['grandma', 'cushions', 'tree', 'carwash'].every((k) => kinds.some((p) => p.kind === k)), 'rescue: every helper takes a turn: ' + kinds.map((p) => p.kind));
+  ok(kinds.every((p, i) => !i || p.kind !== kinds[i - 1].kind), 'rescue: never the same helper twice in a row: ' + kinds.map((p) => p.kind));
+  ok(kinds.filter((p) => p.kind === 'tree').length > 0 && SS.state.rescues === kinds.length, 'rescue: the turn is saved in state.rescues');
+})();
 
 console.log('\n' + checks + ' checks in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
 if (failures.length) {

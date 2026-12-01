@@ -198,7 +198,7 @@
       settings: cleanSettings(settings), tutorial: { done: false }, won: false,
       regulars: [], nextRegular: 1, boosts: [], boostCost: 0, dealer: null,
       truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise(),
-      seen: 0, daily: { last: '', streak: 0 }
+      seen: 0, daily: { last: '', streak: 0 }, rescues: 0
     };
   }
   function freshFranchise() {
@@ -468,6 +468,7 @@
     st.truck = cleanTruck(raw.truck);
     st.custom = cleanCustom(raw.custom);
     st.groceriesLast = clamp(Math.floor(fin(raw.groceriesLast, 0)), 0, st.day);
+    st.rescues = cnt(raw.rescues, 1e6);
     st.seen = Math.max(0, fin(raw.seen, 0));
     var dl = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
     st.daily = { last: typeof dl.last === 'string' && /^\d{4}-\d\d-\d\d$/.test(dl.last) ? dl.last : '', streak: cnt(dl.streak, 7) };
@@ -564,14 +565,25 @@
   /** Fuel paid for a trip that has not left yet: it comes back if the plan is cancelled. */
   function fuelBack(st) { var R = st.truck && st.truck.route; return R && R.left >= R.total ? fin(R.fuel, 0) : 0; }
   /** At dawn she covers the rent too; after a purchase or a move that would pay out the rent again and again. */
+  /* Broke in the morning (at dawn, or after spending in prep): someone helps out, a different helper each time.
+     tree gives the missing supplies instead of cash, so it only comes when the rent is already covered. */
+  var HELPERS = ['grandma', 'cushions', 'tree', 'carwash'];
   function grandma(st, dawn) {
     if (st.phase !== 'prep' || !st.market) return;
     var need = loanNeed(st), have = st.cash - (dawn ? rent() : 0) + fuelBack(st);       // planned fuel still counts as yours, so cancelling a trip is no gift
     if (need <= 0 || have >= need) return;
-    var loan = Math.ceil(need - have) + 2;
-    st.cash = r2(st.cash + loan);
-    toast('Grandma slipped you ' + money(loan) + ' to keep the stand going.', 'good', 'heart');
-    emit('cash', { amount: st.cash, delta: loan, reason: 'loan' });
+    var loan = Math.ceil(need - have) + 2, n = st.rescues | 0, kind = HELPERS[n % HELPERS.length], items = zeros(), per = perCup(st);
+    if (kind === 'tree' && st.cash + 1e-9 < rent()) kind = HELPERS[++n % HELPERS.length];
+    st.rescues = n + 1;
+    if (kind === 'tree') {
+      ITEMS.forEach(function (it) { if (per[it] > 0 && st.stock[it] < per[it] * TUNE.loanCups) { items[it] = D.items[it].pack; st.stock[it] += items[it]; } });
+      emit('rescue', { kind: kind, amount: 0, items: items });
+      return;
+    }
+    var amount = kind === 'cushions' ? r2(loan + 0.35) : loan;     // couch money comes in odd cents
+    st.cash = r2(st.cash + amount);
+    emit('rescue', { kind: kind, amount: amount, items: items });
+    emit('cash', { amount: st.cash, delta: amount, reason: 'loan' });
   }
 
   function cartCost() {
@@ -722,7 +734,7 @@
     if (st.phase !== 'prep') return { ok: false, reason: st.phase === 'day' ? 'The stand is already open.' : 'Get ready for the day first.' };
     var loc = locDef(st.location), cost = cartCost();
     if (st.cash + 1e-9 < loc.rent) {
-      return { ok: false, reason: 'Rent at ' + loc.name + ' is ' + money(loc.rent) + ' and you have ' + money(st.cash) + '. Set up on ' + D.locations[0].name + ' today, it is free.' };
+      return { ok: false, move: D.locations[0].id, reason: 'Rent at ' + loc.name + ' is ' + money(loc.rent) + ' and you have ' + money(st.cash) + '. Set up on ' + D.locations[0].name + ' today, it is free.' };
     }
     if (st.cash + 1e-9 < loc.rent + cost) return { ok: false, reason: 'Your cart costs more than you have. Take something out.' };
     var can = cupsFrom(st, stockAfter(st));
@@ -730,7 +742,7 @@
       var name = D.items[can.limiting].name.toLowerCase(), per = perCup(st), cup = 0, fuel = fuelBack(st) > 0 ? ' Cancelling the truck\'s trip gives its fuel back.' : '';
       ITEMS.forEach(function (it) { if (st.stock[it] + 1e-9 < per[it]) cup += Math.ceil((per[it] - st.stock[it]) / D.items[it].pack - 1e-9) * st.market[it]; });
       if (loc.rent > 0 && st.cash - loc.rent + 1e-9 < cup) {
-        return { ok: false, reason: 'After the ' + money(loc.rent) + ' rent at ' + loc.name + ', you cannot buy enough for a single cup. Set up on ' + D.locations[0].name + ' today, it is free.' + fuel };
+        return { ok: false, move: D.locations[0].id, reason: 'After the ' + money(loc.rent) + ' rent at ' + loc.name + ', you cannot buy enough for a single cup. Set up on ' + D.locations[0].name + ' today, it is free.' + fuel };
       }
       return { ok: false, reason: 'You do not have enough ' + name + ' for a single cup. Add a pack of ' + name + ' to your cart.' + fuel };
     }
@@ -744,7 +756,7 @@
     var ok = canStartDay(), T = st.truck, c = T && !T.route && T.open ? cityDef(T.at) : null, truckRent = truckRentDue(st);
     var left = r2(st.cash - cost - rent()), truckShut = truckRent > 0 && left + 1e-9 < truckRent;   // truckStart pays it after the cart and the stand's rent
     return { cost: cost, cashAfter: truckShut ? left : r2(left - truckRent), rent: rent(), stockAfter: after, maxCups: can.cups, limiting: can.limiting,
-      costPerCup: r2(cupCost(st)), canStart: ok.ok, reason: ok.reason, truckRent: truckRent, truckShut: truckShut, truckCity: c ? c.name : '' };
+      costPerCup: r2(cupCost(st)), canStart: ok.ok, reason: ok.reason, move: ok.move || '', truckRent: truckRent, truckShut: truckShut, truckCity: c ? c.name : '' };
   }
   /** The rent truckStart takes today: the truck is parked, open, in a town that trades. */
   function truckRentDue(st) {
@@ -1844,8 +1856,9 @@
     if (!st || !d) return { ok: false, reason: 'That place does not exist.' };
     if (!shopOpen(st)) return { ok: false, reason: 'You can move the stand before you open, not while it is open.' };
     if (st.unlockedLocations.indexOf(id) < 0) return { ok: false, reason: 'Unlock ' + d.name + ' first.' };
-    if (st.location !== id && st.phase === 'prep' && st.boosts && st.boosts.length) {
-      return { ok: false, reason: 'Dex priced your boosts for ' + locDef(st.location).name + ', so you open there today.' };
+    // boosts are priced by spot: moving to a pricier one would be a bargain, moving to a cheaper one (Maple Street) is always fine
+    if (st.location !== id && st.phase === 'prep' && st.boosts && st.boosts.length && dexScale(id) > dexScale(st.location)) {
+      return { ok: false, reason: 'Dex priced your boosts for ' + locDef(st.location).name + ', so you can only move somewhere they cost the same or less.' };
     }
     if (st.location !== id) {
       st.location = id;
@@ -1943,9 +1956,10 @@
   function dealerHere(st) {
     return !!st && (st.phase === 'prep' || st.phase === 'day') && st.day >= 2 && !!st.dealer && st.dealer.day === st.day && Array.isArray(st.dealer.offers);
   }
+  function dexScale(locId) { return TUNE.dealerScale[locIndex(locId)] || 1; }
   function dealCost(st, o) {
     if (o.kind === 'limited') return flavorDef(o.id).cost;
-    var s = TUNE.dealerScale[locIndex(st.location)] || 1;
+    var s = dexScale(st.location);
     return Math.max(0.5, Math.round(boostDef(o.id).cost * s * 2) / 2);
   }
   function dealReason(st, o) {
@@ -1957,9 +1971,10 @@
       var why = boostUseless(o.id, st);
       if (why) return why;
     } else if (st.flavors.indexOf(o.id) >= 0) return 'You already have ' + flavorDef(o.id).name + '.';
-    var cost = dealCost(st, o), keep = st.phase === 'prep' && loanNeed(st) > 0 ? loanNeed(st) + rent() : 0;   // so a deal never eats the money for supplies and rent
+    var need = st.phase === 'prep' ? loanNeed(st) : 0, keep = st.phase === 'prep' ? need + rent() : 0;   // so a deal never eats the money for supplies and rent
+    var cost = dealCost(st, o), what = need > 0 && rent() > 0 ? 'supplies and rent' : need > 0 ? 'supplies' : 'rent';
     if (st.cash + 1e-9 < cost) return 'You need ' + money(cost - st.cash) + ' more for that.';
-    return st.cash - cost + 1e-9 < keep ? 'Keep ' + money(keep) + ' for supplies' + (rent() > 0 ? ' and rent' : '') + ' first. You would have ' + money(st.cash - cost) + ' left.' : '';
+    return st.cash - cost + 1e-9 < keep ? 'Keep ' + money(keep) + ' for ' + what + ' first. You would have ' + money(st.cash - cost) + ' left.' : '';
   }
   function dexLine(st) {
     var left = 0, lim = null, pool;
