@@ -377,7 +377,7 @@
     { id: 'cups25', title: 'Lunch rush', desc: 'Sell 20 cups in one day.', kind: 'dayCups', target: 20, reward: 8 },
     { id: 'upgrade1', starter: true, title: 'Spruce it up', desc: 'Buy your first upgrade in the Shop.', kind: 'upgrades', target: 1, reward: 5 },
     { id: 'regular1', starter: true, title: 'A familiar face', desc: 'Win your first regular customer.', kind: 'regulars', target: 1, reward: 5 },
-    { id: 'rush1', starter: true, title: 'Rush hour hero', desc: 'Serve 5 customers in one Rush hour.', kind: 'rushServed', target: 5, reward: 6 },
+    { id: 'rush1', starter: true, title: 'Parade hero', desc: 'Ring the golden bell and serve a parade group.', kind: 'paradeGroups', target: 1, reward: 6 },   // id kept from Rush hour so old saves keep it
     { id: 'cups50', starter: true, title: 'Fifty cups', desc: 'Sell 50 cups in all.', kind: 'cups', target: 50, reward: 5 },
     { id: 'profit20', title: 'In the black', desc: 'Make $12 profit in one day.', kind: 'dayProfit', target: 12, reward: 10 },
     { id: 'rep3', title: 'Neighborhood favorite', desc: 'Reach 3 stars.', kind: 'rep', target: 3, reward: 15 },
@@ -395,6 +395,7 @@
     { id: 'rep5', title: 'Five-star stand', desc: 'Reach 4.8 stars.', kind: 'rep', target: 4.8, reward: 200 },
     { id: 'regulars5', title: 'Familiar faces', desc: 'Have 5 regulars at once.', kind: 'regulars', target: 5, reward: 20 },
     { id: 'streak10', title: 'On a roll', desc: 'Get a regular to a 10-visit streak.', kind: 'streak', target: 10, reward: 60 },
+    { id: 'itemset', title: 'Full set', desc: 'Hold all five limited items at once.', kind: 'itemKinds', target: 5, reward: 150 },
     { id: 'mogul', title: 'Lemonade mogul', desc: 'Earn $10,000 in total sales.', kind: 'lifetime', target: 10000, reward: 0, final: true },
     // CHAPTER 2 "Empire": shown and paid only once the player has reached Lemonade mogul in any run (state.franchise.ch2).
     // Done chapter-2 goals are kept through every franchise; chapter-1 goals start over in each new franchise.
@@ -731,23 +732,8 @@
    *    (Dex already always comes on day 2); on day `groceriesDay` Mom Got Groceries always arrives, at `groceriesAt` of the
    *    day. From then on news and Mom are random again, as before. Both use the existing events and art.
    *
-   * 4. RUSH HOUR (DATA.rush): once a day from day `firstDay` (seeded per day, so a reload never moves it), when the day
-   *    clock reaches a share of the day in `window`: a crowd floods the street for `len` sim seconds (spawn rate x `flood`,
-   *    interest x `interest`). Stand taps during the rush build a COMBO: each tapStand() that is accepted within `comboGap`
-   *    REAL seconds of the last one adds 1 (the gap is measured in real time, so 3x speed is not harder), a longer gap starts
-   *    over at 1. mult = 1 + comboStep * min(combo, comboMax). Every sale during the rush pays a RUSH BONUS on top:
-   *    round2(price * qty * bonus * mult), added to cash, to today's profit and to lastResult. No new squeeze meter starts
-   *    while the rush is on (a meter already running stays; the first tap judges it as usual, then taps count for the combo).
-   *    Bus events:
-   *      'rush:soon' {eta}                     `warn` sim seconds before it starts (the street gets a heads-up)
-   *      'rush:start' {len}
-   *      'rush:tap' {combo, mult}              each tap that counted
-   *      'rush:bonus' {amount, combo, mult, x} each sale's bonus (x = the stand's world x, for the coin)
-   *      'rush:end' {served, bonus, best}      best = the highest combo; also on closing if the day ends mid-rush
-   *    Sim API: rushInfo() -> null (no rush today, or not in the day phase) |
-   *      { state: 'later'|'soon'|'on'|'done', at (sim seconds into the day), left (sim seconds, while on), len, combo, mult,
-   *        served, bonus, best }
-   *    DayResult (state.lastResult).rush: null | { served, bonus, best }   (bonus is already inside profit)
+   * 4. RUSH HOUR: REMOVED. The Golden Bell Parade replaced it (see the ITEMS AND BELL contract below). The 'rush1' starter goal
+   *    keeps its id (old saves keep it done) and now counts parade groups served.
    *
    * 5. WELCOME BACK + DAILY STREAK (DATA.welcome, DATA.daily). Real time comes from SS.now() (tests replace it).
    *    state.seen: ms timestamp of the last save (persist writes it)
@@ -768,16 +754,122 @@
    * ------------------------------------------------------------------ */
   DATA.starter = { grantDay: 2 };
   DATA.script = { fairDay: 2, groceriesDay: 3, groceriesAt: 0.2 };
-  DATA.rush = {
-    firstDay: 2,
-    window: [0.3, 0.6],          // it starts somewhere in this share of the day
-    warn: 3, len: 10,            // sim seconds of heads-up, and of rush
-    flood: 4, interest: 1.25,    // spawn rate and interest multipliers while it runs
-    comboGap: 0.7,               // real seconds allowed between taps to keep the combo
-    bonus: 0.2,                  // share of each sale paid again as the rush bonus, times mult
-    comboStep: 0.1, comboMax: 20 // mult = 1 + comboStep * min(combo, comboMax): x3 at a 20-tap combo
-  };
   DATA.welcome = { minHours: 1, fullHours: 12, share: 0.6, min: 5 };
+
+  /* ------------------------------------------------------------------ *
+   * ITEMS AND BELL CONTRACT: five limited items, special bell rings, the Golden Bell Parade, and fixes (closing, rain, Dex).
+   * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js (+ css); art and sound in fx.js,
+   * actors.js, icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
+   *
+   * THE IDEA: the bell is the player's power. Limited items are collectibles you can keep, swap, or TRADE IN AT THE BELL for
+   * special rings. Ringing the bell with a special ring does a normal ring plus that ring's effect. Rush hour is gone; once a
+   * day the bell turns gold, and ringing it then starts the Golden Bell Parade.
+   *
+   * 1. ITEMS (DATA.items5, by id). rarity: common | rare | epic | legendary. cash: Shop price, or 0 = not sold in the Shop
+   *    (Dex, the parade and swaps only). ring: the ring it trades in for; charges: how many rings one item gives.
+   *    state.items: { megaphone: n, chime: n, rainbow: n, friend: n, golden: n }   how many you hold (0..DATA.itemRules.maxEach)
+   *    state.rings: { megaphone: n, ... }                                         special rings charged (0..DATA.itemRules.maxRings)
+   *    Both are kept for ever: through days, reloads and franchising (like looks). Old saves load with all zeros.
+   *    Getting items: Dex (one item offer on some visits, see 4), the Shop for items with cash > 0, the parade's reward, swaps.
+   *    'itemKinds' milestone kind = how many of the five you hold at least one of (the 'itemset' goal).
+   *
+   * 2. SWAPS (Shop, Items tab; prep or results only). DATA.itemRules.swaps lists every swap the game offers:
+   *    {id, give: {itemId: n, ...}, get: {itemId: n}} e.g. 1 megaphone -> 1 chime (same rarity), 2 commons -> 1 rainbow.
+   *    A swap takes exactly `give` and adds exactly `get`, atomically, or does nothing (no item is ever lost or duplicated).
+   *    Refused when you lack an item or `get` would pass maxEach.
+   *
+   * 3. BELL EXCHANGE AND SPECIAL RINGS. exchangeItem(id): 1 item -> its `charges` rings (prep or results; refused past maxRings).
+   *    ringBell(ringId?) (existing, now with an optional ring): a normal ring, and if ringId is given and charged, that ring is
+   *    used up and its effect starts. Ring effects (TUNE them in sim.js; durations in sim seconds):
+   *      megaphone: everyone on the street right now gets a fresh "do I want a drink?" roll (people who said no think again), and
+   *                 the bell's reach covers the whole street for this ring.
+   *      chime:     `chime.len` s: every sale pays price * (1 + chime.wtp) and tips are `chime.tips` times as likely.
+   *      rainbow:   `rainbow.len` s: crowds come as if it were sunny (rain, cloud and storm traffic penalties lifted; the sky art
+   *                 shows a rainbow), and passers-by are `rainbow.interest` times as keen.
+   *      friend:    every regular scheduled for later today arrives now, and the next `friend.regs` delighted customers each
+   *                 become a regular (if there is room).
+   *      golden:    `golden.len` s: every cup sells for double; the batch being mixed (or the next one) counts as a perfect squeeze.
+   *    Only one special ring effect of each kind runs at a time (a second ring of the same kind restarts its timer).
+   *
+   * 4. DEX'S DEALS. From day `DATA.itemRules.dexFrom`, a Dex visit carries one item offer with chance `dexChance` (rarity by
+   *    `dexWeights`), as an offer {id, kind: 'item', sold}. Price: DATA.items5[id].dexCost (fixed, not scaled by spot).
+   *    PURCHASE SAFETY (the reported bug: a deal bought without a click): buyDeal(id, {confirmed: true}), buyItem(id, {confirmed:
+   *    true}), swapItems(swapId, {confirmed: true}) and exchangeItem(id, {confirmed: true}) REFUSE without confirmed: true and
+   *    change nothing. The screens ask for a second tap ("Confirm $X") before passing it. Money and items change only on
+   *    success, once (a sold offer cannot sell again). The ghost click is fixed too: a tap that opens a screen must never land
+   *    on a button inside it (main.js opens Dex on pointerup/click, and a freshly opened modal ignores clicks for ~350 ms).
+   *
+   * 5. GOLDEN BELL PARADE (DATA.parade), replaces Rush hour, from day `firstDay`, seeded by (seed, day) like Rush hour was:
+   *    at a share of the day in `window` the bell turns gold for `ready` sim seconds. Ringing it then (any ring) starts the parade;
+   *    missing it fades the gold and nothing more happens today. The parade: a marching band crosses the street over `len` s;
+   *    `groups` groups break off one by one and walk to the line. A group is ONE customer with qty = groupSize (3..6, bigger than
+   *    a normal order's 1..4) and c.group = true; it pays price * qty * (1 + bonus) and waits a bit longer (patience x `patience`).
+   *    If the pitcher holds fewer cups than the group wants, the group waits for the next batch (they do not buy a partial order).
+   *    Serving every group earns the band leader's thank-you: one random common item (if it fits under maxEach).
+   *    Bus events:
+   *      'parade:ready' {until}           the bell glows gold (until = sim seconds into the day)
+   *      'parade:missed' {}               the gold faded unrung
+   *      'parade:start' {len, groups}     the band appears
+   *      'parade:group' {c, size}         a group leaves the band for the stand
+   *      'parade:serve' {c, size, paid}   a group got its cups (paid includes the bonus)
+   *      'parade:end' {groups, served, bonus, item}   the band has gone (item = id or null); also on closing mid-parade
+   *    Sim API: paradeInfo() -> null | { state: 'later'|'ready'|'on'|'done'|'missed', at, until, left, groups, served, bonus }
+   *    DayResult.parade: null | { groups, served, bonus, item }   (bonus is inside profit)
+   *    'paradeGroups' milestone kind = most parade groups served in one day (state.stats.bestParade).
+   *
+   * 6. CLOSING TIME FIX (the reported bug: the stand closes with customers still in line). When the day clock ends, the stand
+   *    stops taking NEW customers (no spawns, walkers no longer decide to buy, the bell cannot ring), but everyone already
+   *    approaching, in line, ordering or being poured for is served (batches keep mixing for them) or leaves the normal way
+   *    (patience, sold out). The day ends when nobody is left to serve and the last reviews are in, with a safety cap of
+   *    TUNE closeMax sim seconds, after which anyone left walks off with a friendly "we're closing" (not counted as a lost sale).
+   *
+   * 7. RAIN THINS THE CROWD (temperature based). While it is raining now (weather 'rainy' or 'storm', including a pop-up
+   *    shower), new arrivals are cut by DATA.rain.cut(temp): 50% at 17°C or warmer, 60% at 16, 70% at 15, 80% at 14 or colder,
+   *    linear in between (e.g. 15.5°C -> 65%). This REPLACES the rainy/storm weather's own traffic factor for spawning (relative
+   *    to a dry day); thirst still applies. When the rain stops, spawning is normal again. Nobody already on the street, in line
+   *    or being served is removed.
+   *
+   * NEW SIM API (SS.Sim): itemInfo() -> [ { id, name, rarity, icon, desc, ring: {id, name, desc}, charges, held, rings,
+   *    cash, canBuy, reason, canExchange, exchangeReason } ], buyItem(id, opts), swapInfo() -> [ { id, give, get, can, reason } ],
+   *    swapItems(swapId, opts), exchangeItem(id, opts), ringInfo() -> [ { id, name, rings, active (sim s left, 0 if off) } ],
+   *    ringBell(ringId?), paradeInfo(). Bus: 'item:get' {id, n, from: 'dex'|'shop'|'parade'|'swap'}, 'item:swap' {swap},
+   *    'item:exchange' {id, rings}, 'ring:special' {id, len}, 'ring:end' {id}.
+   * ------------------------------------------------------------------ */
+  DATA.items5 = {
+    megaphone: { name: 'Brass Megaphone', rarity: 'common', icon: 'megaphone', cash: 35, dexCost: 30, charges: 3,
+      desc: 'A shiny megaphone that gets the whole street listening.', ring: { name: 'Megaphone ring', desc: 'Everyone on the street takes a second look.' } },
+    chime: { name: 'Sweet Wind Chime', rarity: 'common', icon: 'chime', cash: 35, dexCost: 30, charges: 3,
+      desc: 'Its tinkle puts people in a generous mood.', ring: { name: 'Sweet ring', desc: 'For 20 seconds, buyers pay 30% more and tip more often.' } },
+    rainbow: { name: 'Rainbow Umbrella', rarity: 'rare', icon: 'rainbowUmbrella', cash: 0, dexCost: 75, charges: 2,
+      desc: 'Open it and the clouds part.', ring: { name: 'Rainbow ring', desc: 'For 30 seconds the street fills like a sunny day, even in the rain.' } },
+    friend: { name: 'Friendship Bracelet', rarity: 'epic', icon: 'bracelet', cash: 0, dexCost: 160, charges: 2,
+      desc: 'Woven by your very first regular.', ring: { name: 'Friendly ring', desc: 'Today\'s regulars come by right away, and the next 3 happy customers become regulars.' } },
+    golden: { name: 'Golden Clapper', rarity: 'legendary', icon: 'goldenClapper', cash: 0, dexCost: 350, charges: 1,
+      desc: 'The clapper from a bell of solid gold.', ring: { name: 'Golden ring', desc: 'For 15 seconds every cup sells for double, with a perfect squeeze.' } }
+  };
+  DATA.itemOrder5 = ['megaphone', 'chime', 'rainbow', 'friend', 'golden'];
+  DATA.itemRules = {
+    maxEach: 3, maxRings: 9, dexFrom: 3, dexChance: 0.5,
+    dexWeights: { common: 50, rare: 30, epic: 15, legendary: 5 },
+    rarity: { common: { name: 'Common', color: '#7bc96f' }, rare: { name: 'Rare', color: '#5ec6e8' }, epic: { name: 'Epic', color: '#a77bff' }, legendary: { name: 'Legendary', color: '#ffc531' } },
+    swaps: [
+      { id: 'm2c', give: { megaphone: 1 }, get: { chime: 1 } },
+      { id: 'c2m', give: { chime: 1 }, get: { megaphone: 1 } },
+      { id: 'up-rainbow', give: { megaphone: 1, chime: 1 }, get: { rainbow: 1 } },
+      { id: 'up-rainbow-m', give: { megaphone: 2 }, get: { rainbow: 1 } },
+      { id: 'up-rainbow-c', give: { chime: 2 }, get: { rainbow: 1 } },
+      { id: 'up-friend', give: { rainbow: 2 }, get: { friend: 1 } },
+      { id: 'up-golden', give: { friend: 2 }, get: { golden: 1 } }
+    ],
+    chime: { len: 20, wtp: 0.3, tips: 1.6 }, rainbow: { len: 30, interest: 1.25 }, friend: { regs: 3 }, golden: { len: 15 }
+  };
+  DATA.parade = {
+    firstDay: 2, window: [0.3, 0.55], ready: 12, len: 14,
+    groups: [2, 3], groupSize: [3, 6], bonus: 0.25, patience: 1.6
+  };
+  DATA.rain = {
+    cut: function (temp) { return Math.max(0.5, Math.min(0.8, 0.5 + (17 - temp) * 0.1)); }   // 17°C+ 50% ... 14°C- 80%, linear
+  };
   DATA.daily = { cash: [10, 15, 20, 30, 40, 50, 100], profitShare: [0.3, 0.4, 0.5, 0.6, 0.8, 1, 2] };
   SS.now = function () { return Date.now(); };
   SS.dayKey = function (ms) {
