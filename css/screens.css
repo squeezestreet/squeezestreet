@@ -1308,7 +1308,7 @@
 @media (prefers-reduced-motion: reduce) { .fc *, .goal-lock-badge, .goal-lock-title, .fr-hero-seal, .fr-hero-title, .fr-hero-rays { animation: none !important; } }
 
 /* ====================================================================== *
- * The first five minutes: the first upgrade, starter goals, the Rush hour line, the Welcome back card
+ * The first five minutes: the first upgrade, starter goals, the parade line, the Welcome back card
  * ====================================================================== */
 /* until the first upgrade is bought the Shop button glows gently, and the Shop leads with the cheapest upgrade */
 .prep-nav.is-glow { background: var(--lemon-pale); animation: shop-glow 1.8s ease-in-out infinite; }
@@ -1318,9 +1318,9 @@
 .shop-start .ico { width: 1.35em; height: 1.35em; vertical-align: 0; }
 /* starter goals keep their colour icon: it says what to do */
 .goal-item--starter .goal-mark .ico { filter: none; opacity: .8; }
-/* the results card: the Rush hour bonus and the best combo */
-.res-row-note { min-height: 22px; padding: 0 8px; font-size: var(--fs-xs); background: #ffeee2; }
-@media (max-width: 380px) { .res-row--rush .res-row-note { display: none; } }
+/* the results card: the parade bonus and the groups served */
+.res-row-note { min-height: 22px; padding: 0 8px; font-size: var(--fs-xs); background: var(--gold-pale); }
+@media (max-width: 380px) { .res-row--note .res-row-note { display: none; } }
 
 /* Welcome back: Squeezy with the takings, then the 7-day treat row (today glows, day 7 is the big gold one) */
 .greet { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: 5px; }

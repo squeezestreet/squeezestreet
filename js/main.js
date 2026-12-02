@@ -36,19 +36,30 @@
   }
   /* Dex the Dealer takes taps in the morning too; tips and the stand only while open. */
   function sceneLive(st) { return !!st && (st.phase === 'day' || st.phase === 'prep') && !SS.paused && !document.querySelector('#modal-root > *'); }
+  /* Dex opens on the click that ends a press begun on him, never on the press: a screen opened mid-tap would take
+     the rest of that tap (the ghost click that once bought a deal by itself). */
+  var pressDex = false;
   function onScenePress(e) {
     var st = SS.state;
+    pressDex = false;
     if (e.button > 0) return;                            // right or middle click: not a tap
     if (!sceneLive(st) || !SS.Sim) return;
     var hit = hitAt(e);
     if (!hit) return;
-    if (hit.type === 'dealer') { if (SS.Screens && SS.Screens.open) SS.Screens.open('dealer'); }
+    if (hit.type === 'dealer') pressDex = true;
     else if (st.phase !== 'day') return;
     else if (hit.type === 'tip') SS.Sim.collectTip(hit.id);
     else if (hit.type === 'stand' && !SS.Sim.tapStand()) {   // nothing to squeeze: a softer squish, so a tap is never silent
       if (SS.Actors.poke) SS.Actors.poke();
       SS.sfx('squish', { gain: 0.4, pitch: 0.75 });
     }
+  }
+  function onSceneClick(e) {
+    var was = pressDex, hit;
+    pressDex = false;
+    if (!was || e.button > 0 || !sceneLive(SS.state)) return;
+    hit = hitAt(e);
+    if (hit && hit.type === 'dealer' && SS.Screens && SS.Screens.open) SS.Screens.open('dealer');
   }
   function onSceneMove(e) {
     var st = SS.state, hit = sceneLive(st) ? hitAt(e) : null;
@@ -90,6 +101,7 @@
 
     var scene = document.getElementById('scene');
     scene.addEventListener('pointerdown', onScenePress);
+    scene.addEventListener('click', onSceneClick);
     scene.addEventListener('pointermove', onSceneMove);
     scene.addEventListener('contextmenu', function (e) { e.preventDefault(); });   // no "Save image as" menu over the street
     document.addEventListener('focusin', onFocus);

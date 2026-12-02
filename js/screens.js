@@ -463,7 +463,7 @@
       reviews: Array.isArray(r.reviews) ? r.reviews.filter(Boolean).slice(0, 6) : [], advice: r.advice || '',
       hourly: hourly, spoiled: { lemons: num(sp.lemons), ice: num(sp.ice) }, milestones: Array.isArray(r.milestones) ? r.milestones : [],
       bestDay: !!r.bestDay,
-      rush: r.rush && typeof r.rush === 'object' ? { served: Math.max(0, Math.floor(num(r.rush.served))), bonus: Math.max(0, num(r.rush.bonus)), best: Math.max(0, Math.floor(num(r.rush.best))) } : null,
+      parade: r.parade && typeof r.parade === 'object' ? { groups: Math.max(0, Math.floor(num(r.parade.groups))), served: Math.max(0, Math.floor(num(r.parade.served))), bonus: Math.max(0, num(r.parade.bonus)) } : null,
       loyalty: Math.max(0, num(r.loyalty)), boostCost: Math.max(0, num(r.boostCost)),
       boosts: (Array.isArray(r.boosts) ? r.boosts : []).filter(boostDef),
       regulars: (Array.isArray(r.regulars) ? r.regulars : []).filter(function (g) { return g && REG_OUT[g.outcome]; }).map(function (g) {
@@ -595,15 +595,15 @@
       ['coin', 'Sales', signed(r.revenue), r.revenue > 0 ? 'good' : ''],
       ['tipjar', 'Tips', signed(r.tips), r.tips > 0 ? 'good' : ''],
       r.loyalty > 0.004 ? ['regular', 'Loyalty bonus', signed(r.loyalty), 'good'] : null,
-      r.rush && (r.rush.bonus > 0.004 || r.rush.served > 0) ? ['rush', 'Rush hour bonus', signed(r.rush.bonus), r.rush.bonus > 0.004 ? 'good' : '', null,
-        r.rush.best > 1 ? 'best x' + int(r.rush.best) : int(r.rush.served) + ' served'] : null,
+      r.parade && r.parade.groups > 0 ? ['goldBell', 'Parade bonus', signed(r.parade.bonus), r.parade.bonus > 0.004 ? 'good' : '', null,
+        int(r.parade.served) + '/' + int(r.parade.groups) + ' ' + plural(r.parade.groups, 'group')] : null,
       ['lemon', 'Ingredients', r.ingredientCost > 0 ? '-' + money(r.ingredientCost) : money(0), r.ingredientCost > 0 ? 'bad' : ''],
       ['locStreet', 'Rent', r.rent > 0 ? '-' + money(r.rent) : 'Free', r.rent > 0 ? 'bad' : ''],
       r.boostCost > 0.004 ? ['dealer', 'Dex\'s deals', '-' + money(r.boostCost), 'bad', r.boosts] : null
     ].filter(Boolean).map(function (d) {
       var dots = d[4] && d[4].length ? h('span', { class: 'res-row-dots', 'aria-hidden': 'true' }, d[4].map(function (id) { return boostDot(boostDef(id)); })) : null;
       var note = d[5] ? h('span', { class: 'chip res-row-note num' }, d[5]) : null;
-      return h('div', { class: 'res-row' + (d[5] ? ' res-row--rush' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
+      return h('div', { class: 'res-row' + (d[5] ? ' res-row--note' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
     });
     var totalRow = h('div', { class: 'res-row res-row--total' }, h('dt', null, tone === 'bad' ? 'Loss' : 'Profit'), h('dd', { class: 'num ' + tone }, money(profit)));
     var truckRows = safe('truck results', function () { return truckResultRows(raw, st); }) || [];
