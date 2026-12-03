@@ -10,6 +10,7 @@
   if (!SS || !SS.DATA) return;
   var D = SS.DATA, W = SS.W, clamp = SS.clamp, lerp = SS.lerp;
   var ITEMS = D.itemOrder;
+  var ITEM5 = D.itemOrder5, IR = D.itemRules;     // the five limited items (state.items / state.rings)
 
   /* Balance knobs that are not part of the DATA tables. test/sim.test.js checks the result. */
   var TUNE = {
@@ -38,7 +39,7 @@
     tipTtl: 7, tipFloor: 0.22,   // every happy customer has at least this tip chance, so coins drop several times a day
     loanCups: 6,          // Grandma steps in when you cannot make this many cups
     maxPacks: 99,
-    closeGrace: 2.5,      // seconds the last pour and last reviews get after closing time
+    closeMax: 25,         // after closing time the line is still served, for at most this long; then the rest walk off politely
     // regulars
     regChance: 0.3,       // chance a delighted customer becomes a regular (shrinks as the list fills)
     regMood: 0.45,        // review mood needed to become one
@@ -104,6 +105,7 @@
       'I am only in town today, so make it count.'],
     limited: ['Something rare in the trunk today: {name}. No shop in town has it.', 'Limited edition, just for you: {name}. Once it is gone, it is gone.',
       'Shh. I found a crate of {name}. You did not hear it from me.'],
+    item: ['Look what I found: the {name}. Only one in the whole trunk.', 'A real collector\'s piece today: the {name}.'],
     sold: ['You cleaned me out! I will bring more next time I am in town.', 'Sold out, and proud of it. Catch you next time, partner.']
   };
 
@@ -193,14 +195,17 @@
       price: D.price.start,
       market: baseMarket(), forecast: { type: 'sunny', temp: 26, confidence: 0.9 }, weather: { type: 'sunny', temp: 26 },
       event: null, milestonesDone: [],
-      stats: { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0, bells: 0, tipsTaken: 0, bestRush: 0 },
+      stats: { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0, bells: 0, tipsTaken: 0, bestParade: 0 },
       history: [], today: null, lastResult: null,
       settings: cleanSettings(settings), tutorial: { done: false }, won: false,
       regulars: [], nextRegular: 1, boosts: [], boostCost: 0, dealer: null,
       truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise(),
-      seen: 0, daily: { last: '', streak: 0 }, rescues: 0
+      seen: 0, daily: { last: '', streak: 0 }, rescues: 0, items: zeroItems(), rings: zeroItems()
     };
   }
+  function zeroItems() { var o = {}; ITEM5.forEach(function (id) { o[id] = 0; }); return o; }
+  function isItem(id) { return ITEM5.indexOf(id) >= 0; }
+  function bag(st, k) { return st[k] || (st[k] = zeroItems()); }      // hand-built states (debug tools) may lack items / rings
   function freshFranchise() {
     var perks = {};
     D.perks.forEach(function (p) { perks[p.id] = 0; });
@@ -293,7 +298,7 @@
       recipe: raw.recipe && typeof raw.recipe === 'object' ? { lemons: fin(raw.recipe.lemons, 0), sugar: fin(raw.recipe.sugar, 0), ice: fin(raw.recipe.ice, 0) } : null,
       standProfit: fin(raw.standProfit, fin(raw.profit, 0)), truck: cleanTruckDay(raw.truck), groceries: cleanBags(raw.groceries),
       loyalty: Math.max(0, fin(raw.loyalty, 0)), boostCost: Math.max(0, fin(raw.boostCost, 0)),
-      rush: raw.rush && typeof raw.rush === 'object' ? { served: cnt(raw.rush.served, 1e6), bonus: r2(Math.max(0, fin(raw.rush.bonus, 0))), best: cnt(raw.rush.best, 1e6) } : null,
+      parade: cleanParade(raw.parade),
       boosts: (Array.isArray(raw.boosts) ? raw.boosts : []).filter(function (id, i, a) { return !!boostDef(id) && a.indexOf(id) === i; }),
       regulars: (Array.isArray(raw.regulars) ? raw.regulars : []).filter(function (r) {
         return r && typeof r === 'object' && typeof r.id === 'string' && !!D.regularNames[r.kind] && OUTCOMES.indexOf(r.outcome) >= 0;
@@ -303,6 +308,12 @@
           bonus: Math.max(0, fin(r.bonus, 0)), reason: BREAKS.indexOf(r.reason) >= 0 ? r.reason : '' };
       })
     };
+  }
+
+  function cleanParade(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var g = cnt(raw.groups, 99);
+    return { groups: g, served: Math.min(g, cnt(raw.served, 99)), bonus: r2(Math.max(0, fin(raw.bonus, 0))), item: isItem(raw.item) ? raw.item : null };
   }
 
   /** Saved regulars: known kinds only, unique ids, whole non-negative numbers, at most regCap. */
@@ -319,13 +330,13 @@
     });
     return out;
   }
-  /** Dex's saved stock: known boosts and limited flavors only, no repeats. */
+  /** Dex's saved stock: known boosts, limited flavors and items only, no repeats. */
   function cleanDealer(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.offers)) return null;
     var offers = [], ids = [];
     raw.offers.forEach(function (o) {
-      if (!o || typeof o !== 'object' || ids.indexOf(o.id) >= 0 || offers.length >= 4) return;
-      if (o.kind === 'boost' ? !boostDef(o.id) : o.kind !== 'limited' || !isLimited(o.id)) return;
+      if (!o || typeof o !== 'object' || ids.indexOf(o.id) >= 0 || offers.length >= 5) return;
+      if (o.kind === 'boost' ? !boostDef(o.id) : o.kind === 'item' ? !isItem(o.id) : o.kind !== 'limited' || !isLimited(o.id)) return;
       ids.push(o.id);
       offers.push({ id: o.id, kind: o.kind, sold: !!o.sold });
     });
@@ -462,7 +473,11 @@
       st.stats.bestStreak = Math.max(st.stats.bestStreak, g.best);
     });
     st.stats.bestStreak = Math.floor(st.stats.bestStreak);
-    ['perfect', 'bells', 'tipsTaken', 'bestRush'].forEach(function (s) { st.stats[s] = Math.floor(st.stats[s]); });
+    ['perfect', 'bells', 'tipsTaken', 'bestParade'].forEach(function (s) { st.stats[s] = Math.floor(st.stats[s]); });
+    ITEM5.forEach(function (id) {
+      st.items[id] = cnt(raw.items && raw.items[id], IR.maxEach);
+      st.rings[id] = cnt(raw.rings && raw.rings[id], IR.maxRings);
+    });
     st.franchise = cleanFranchise(raw.franchise, st.milestonesDone);
     addIds(st.boosts, raw.boosts, D.boosts);
     st.boostCost = st.boosts.length ? r2(Math.max(0, fin(raw.boostCost, 0))) : 0;
@@ -831,7 +846,7 @@
       bell: { cd: 0, max: TUNE.bellCd, active: 0 },
       soldOut: null, weatherNow: { type: st.weather.type, temp: st.weather.temp },
       missed: { pricey: 0, wait: 0, soldout: 0, quit: 0 },
-      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null, rush: rollRush(st)
+      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null, parade: rollParade(st)
     };
     var rng = dayRng(st.seed, st.day, 777), ev = eventMods(st.event ? st.event.id : null);
     var mix = [], total = 0, k;
@@ -846,7 +861,8 @@
       passed: 0, served: 0, soldOutAt: null, approaching: 0, patMul: 1,
       surprise: m.event && !m.event.known ? { ev: m.event, at: 0.38 + 0.25 * rng(), done: false, until: 0 } : null,
       vipAt: ev.critic ? 0.3 + 0.3 * rng() : -1, vipSeen: false, vipServed: false,
-      sched: [], regRows: [], newRegs: 0, shieldUsed: false, truck: null, bagsWarned: null, combo: 0
+      sched: [], regRows: [], newRegs: 0, shieldUsed: false, truck: null, bagsWarned: null, combo: 0,
+      fx: { megaphone: 0, chime: 0, rainbow: 0, golden: 0 }, friendLeft: 0, goldSqueeze: false     // special rings: seconds left, and what is still owed
     };
     // which regulars come by today, and when: fixed by (seed, day, regular)
     var wxId = st.weather.type, come = boostOn('hype') ? 1 : wxId === 'storm' ? TUNE.visitStorm : wxId === 'rainy' ? TUNE.visitWet : TUNE.visit;
@@ -888,8 +904,11 @@
   }
   function spawnRate(st, td) {
     var wxId = td.weatherNow.type, wx = D.weather[wxId] || D.weather.sunny, lw = LOC_WX[rt.loc.id];
+    // rain thins the crowd by how cold it is, against a dry day; a Rainbow ring lifts every weather penalty
+    var sky = (wxId === 'rainy' || wxId === 'storm' ? 1 - D.rain.cut(td.weatherNow.temp) : wx.traffic) * (lw && lw[wxId] || 1);
+    if (rt.fx.rainbow > 0) sky = Math.max(sky, D.weather.sunny.traffic);
     // the look draws people over from the next street: outside the interest roll, whose 95% cap a good stand reaches by mid-game
-    return TUNE.rate * rt.loc.traffic * wx.traffic * (lw && lw[wxId] || 1) * rt.ev.traffic * curve(td.t, rt.loc.id) * (0.85 + 0.06 * st.reputation) *
+    return TUNE.rate * rt.loc.traffic * sky * rt.ev.traffic * curve(td.t, rt.loc.id) * (0.85 + 0.06 * st.reputation) *
       (boostOn('flyers') ? TUNE.flyers : 1) * (1 + customAppeal('stand')) * (1 + perkVal('brand'));
   }
   function pickKind() {
@@ -899,16 +918,16 @@
   }
   function setBubble(c, type, ttl) { c.bubble = { type: type, ttl: ttl, max: ttl }; }
 
-  /** reg = the Regular this customer is (they keep their own look and get their loyalty perks) */
-  function spawn(kind, x, dir, reg) {
+  /** reg = the Regular this customer is (they keep their own look and get their loyalty perks); size = a parade group's order */
+  function spawn(kind, x, dir, reg, size) {
     var td = rt.today, rng = rt.rng, k = D.kinds[kind] || D.kinds.parent;
     var band = W.PASS_LANES[rng() < 0.36 ? 0 : 1], lane = lerp(band[0], band[1], rng());
     var walk = TUNE.walk * k.speed * (0.88 + 0.24 * rng());
-    var qty = 1;
-    if ((kind === 'parent' || kind === 'tourist') && rng() < 0.22 + 0.1 * rt.locIdx) qty = 2 + (rng() < 0.4 ? 1 : 0) + (rng() < 0.25 ? 1 : 0);
+    var qty = size || 1;
+    if (!size && (kind === 'parent' || kind === 'tourist') && rng() < 0.22 + 0.1 * rt.locIdx) qty = 2 + (rng() < 0.4 ? 1 : 0) + (rng() < 0.25 ? 1 : 0);
     var c = {
       id: rt.nextId++, kind: kind, seed: Math.floor(rng() * 2147483647), x: x, lane: lane, dir: dir, speed: walk,
-      state: 'walk', stateT: 0, hasDrink: false, mood: 0, patience: 1, bubble: null, qty: qty,
+      state: 'walk', stateT: 0, hasDrink: false, mood: 0, patience: 1, bubble: null, qty: qty, group: !!size,
       regularId: null, streak: 0, mult: 1,
       _walk: walk, _lane0: lane, _laneT: lane, _dir0: dir, _decided: false, _cold: false, _retry: false, _hover: false,
       _wtp: 0, _pat: TUNE.patience * k.patience, _warned: false, _rev: null, _bonus: 0
@@ -917,6 +936,7 @@
       c.seed = reg.seed; c.regularId = reg.id; c.streak = reg.streak; c.mult = SS.loyaltyMult(reg.streak);
       c._pat *= 1 + TUNE.regPatience * Math.min(reg.streak, 10);
     }
+    if (size) { c._pat *= D.parade.patience; c._eager = true; }        // a parade group came for a drink: no thirst roll
     td.customers.push(c);
     rt.map.set(c.id, c);
     rt.passed++;
@@ -934,16 +954,13 @@
     else c._laneT = c._lane0;
   }
   function balk(c, reason) {
-    var td = rt.today;
-    if (reason !== 'wait' || !c._rush) td.missed[reason]++;      // the Rush hour crowd that finds the line full just walks on: not a missed sale
+    rt.today.missed[reason]++;
     c.mood = Math.min(c.mood, -0.3);
     setBubble(c, reason, 1.9);
     if (c.state !== 'walk') sendAway(c);
     if (c.kind === 'vip') rt.vipSeen = true;
     emit('customer:balk', { c: c, reason: reason });
-    var R = td.rush;
-    if (c.regularId && reason === 'wait' && R && (R.state === 'on' || R.state === 'done')) openVisit(c);   // put off by the rush's line: no strike
-    else if (c.regularId) regularBad(c, reason);
+    if (c.regularId) regularBad(c, reason);
   }
 
   function linePerPerson() { return serveTime() * 1.15 + brewTime() / cupsPerPitcher(); }
@@ -951,9 +968,8 @@
     var st = SS.state, td = rt.today, rng = rt.rng, k = D.kinds[c.kind] || D.kinds.parent;
     var wx = D.weather[td.weatherNow.type] || D.weather.sunny, fl = flavorDef(st.flavor);
     c._decided = true;
-    if (rushOn(td)) c._rush = true;
     var p = TUNE.interest * wx.thirst * k.thirst * (1 + upVal('stand')) * (1 + upVal('sign')) *
-      (0.75 + 0.1 * st.reputation) * (1 + 0.4 * fl.wtp) * rt.ev.interest * (belled ? TUNE.bellBoost : 1) * (rushOn(td) ? D.rush.interest : 1);
+      (0.75 + 0.1 * st.reputation) * (1 + 0.4 * fl.wtp) * rt.ev.interest * (belled ? TUNE.bellBoost : 1) * (rt.fx.rainbow > 0 ? IR.rainbow.interest : 1);
     // regulars came for you, and the opening-time crowd was already on its way: they skip the "am I thirsty" roll
     if (c.kind !== 'vip' && !c.regularId && !c._eager && rng() >= Math.min(0.95, p)) { c._cold = true; return; }   // not thirsty: walks on
     c._cold = false;
@@ -962,7 +978,7 @@
     c._wtp = TUNE.wtp * rt.loc.wtp * k.wtp * wxWtp * (1 + fl.wtp) * (0.85 + 0.075 * st.reputation) * rt.ev.wtp * (0.62 + 0.45 * (rng() + rng())) *
       (boostOn('golden') ? TUNE.golden : 1) * (1 + TUNE.appealWtp * customAppeal('stand')) * (1 + perkVal('premium'));
     if (st.price > c._wtp) { balk(c, 'pricey'); return; }
-    if (!roomFor(c)) { c._hover = true; return; }          // long line: they eye it as they walk up
+    if (!c.group && !roomFor(c)) { c._hover = true; return; }          // long line: they eye it as they walk up (a parade group queues anyway)
     c.state = 'approach'; c.stateT = 0; c.mood = 0.2;
     rt.approaching++;
     if (rng() < 0.45) setBubble(c, 'thirsty', 1.6);
@@ -998,7 +1014,7 @@
   function startBrew(opening) {
     var st = SS.state, td = rt.today, can = cupsFrom(st, st.stock);
     if (can.cups < 1) { setSoldOut(can.limiting); return; }
-    var batch = Math.min(cupsPerPitcher(), can.cups), fl = flavorDef(st.flavor);
+    var batch = Math.min(cupsPerPitcher() - Math.floor(td.pitcher.cups + 1e-9), can.cups), fl = flavorDef(st.flavor);    // a top-up for a parade group mixes only what fits
     st.stock.lemons = Math.max(0, st.stock.lemons - batch * st.recipe.lemons / 10);
     st.stock.sugar = Math.max(0, st.stock.sugar - batch * st.recipe.sugar / 10);
     var extra = Math.min(st.cash, r2(batch * fl.extraCost / 10));
@@ -1008,10 +1024,11 @@
     }
     rt.batch = batch;
     td.pitcher.brew = 0;
-    var meter = !opening && !rushOn(td);           // the rush is for tapping fast, not for aiming
-    td.squeeze = meter ? { t0: td.clock, judged: false, grade: null, bonus: 0 } : null;
+    td.squeeze = opening ? null : { t0: td.clock, judged: false, grade: null, bonus: 0 };
     emit('brew:start', { duration: brewTime() });
-    if (meter) emit('squeeze:start', {});
+    if (opening) return;
+    emit('squeeze:start', {});
+    if (rt.goldSqueeze) { rt.goldSqueeze = false; judgeSqueeze(st, td, td.squeeze, 'perfect'); }     // a Golden ring rang before this batch
   }
 
   /* The perfect squeeze: a lemon slides on a meter while a batch mixes; the first tap of the batch is judged. */
@@ -1025,9 +1042,10 @@
     if (!st || st.phase !== 'day' || !s || td.pitcher.brew == null || !rt || rt.today !== td) return null;
     return { pos: squeezePos(st, td, s), perfect: Q.perfect, good: Q.good, combo: rt.combo, judged: s.judged, grade: s.grade };
   }
-  function judgeSqueeze(st, td, s) {
+  /** grade: forced by a Golden ring, else read off the meter */
+  function judgeSqueeze(st, td, s, grade) {
     var Q = D.squeeze, pos = squeezePos(st, td, s), bonus = 0, inside = function (r) { return pos >= r[0] - 1e-9 && pos <= r[1] + 1e-9; };
-    var grade = inside(Q.perfect) ? 'perfect' : inside(Q.good) ? 'good' : 'miss';
+    grade = grade || (inside(Q.perfect) ? 'perfect' : inside(Q.good) ? 'good' : 'miss');
     s.judged = true; s.grade = grade;
     if (grade === 'perfect') {
       bonus = s.bonus = Math.ceil(rt.batch * (Q.bonus + Math.min(rt.combo, Q.comboMax) * Q.comboStep) - 1e-9);   // poured in when the batch is done
@@ -1070,7 +1088,9 @@
 
   function completeSale(c) {
     var st = SS.state, td = rt.today, rng = rt.rng, k = D.kinds[c.kind] || D.kinds.parent;
-    var qty = Math.max(1, Math.min(c.qty, Math.floor(td.pitcher.cups + 1e-9))), price = st.price, paid = r2(price * qty);
+    // a Sweet ring makes buyers pay more, a Golden ring doubles every cup; they still judge the value by the price on the sign
+    var price = st.price, unit = r2(price * (rt.fx.chime > 0 ? 1 + IR.chime.wtp : 1) * (rt.fx.golden > 0 ? 2 : 1));
+    var qty = Math.max(1, Math.min(c.qty, Math.floor(td.pitcher.cups + 1e-9))), paid = r2(unit * qty);
     td.pitcher.cups = Math.max(0, td.pitcher.cups - qty);
     st.stock.cups = Math.max(0, st.stock.cups - qty);
     st.stock.ice = Math.max(0, st.stock.ice - qty * st.recipe.ice);
@@ -1081,7 +1101,7 @@
     st.lifetimeCups += qty;
     rt.served++;
     c.qty = qty; c.hasDrink = true;
-    var bonus = c.regularId && c.mult > 1 ? r2(price * qty * (c.mult - 1)) : 0;
+    var bonus = c.regularId && c.mult > 1 ? r2(unit * qty * (c.mult - 1)) : 0;
     // what they will say about it in a moment
     var t = taste(k.sweet, td.weatherNow.temp), tScore = clamp(t.score + (rng() - 0.5) * 0.1, 0, 1), issue = t.issue;
     var ratio = c._wtp / Math.max(0.01, price);
@@ -1095,22 +1115,22 @@
     var mood = clamp((sat - 0.55) / 0.35, -1, 1);
     var bubble = kind === 'great' ? (mood > 0.6 ? 'love' : 'happy') : kind === 'cheap' ? 'love' : kind === 'slow' ? 'meh' : kind;
     if (c.kind === 'vip') { rt.vipSeen = true; rt.vipServed = true; if (mood > 0.3) bubble = 'star'; }
-    c._rev = { t: 0.9 + 0.5 * rng(), sat: sat, mood: mood, kind: kind, bubble: bubble, text: line(kind), paid: paid,
+    c._rev = { t: 0.9 + 0.5 * rng(), sat: sat, mood: mood, kind: kind, bubble: bubble, text: line(kind), paid: paid, tipX: rt.fx.chime > 0 ? IR.chime.tips : 1,
       stars: 5 * clamp((sat - TUNE.star0) / (TUNE.star1 - TUNE.star0), 0, 1) };
     c.mood = mood;
     var x = c.x, lane = c.lane;
     sendAway(c);
-    emit('sale', { c: c, price: price, qty: qty, x: x, lane: lane });
+    emit('sale', { c: c, price: unit, qty: qty, x: x, lane: lane });
     emit('cash', { amount: st.cash, delta: paid, reason: 'sale' });
-    var R = td.rush;
-    if (R && R.state === 'on') {
-      R.served++;
-      var rb = r2(price * qty * D.rush.bonus * R.mult);
-      if (rb > 0) {
-        st.cash = r2(st.cash + rb); R.bonus = r2(R.bonus + rb);
-        emit('rush:bonus', { amount: rb, combo: R.combo, mult: R.mult, x: W.STAND_X });
-        emit('cash', { amount: st.cash, delta: rb, reason: 'rush' });
-      }
+    var P = td.parade;
+    if (c.group && P) {                               // a parade group pays the group bonus on top
+      var gb = r2(paid * D.parade.bonus);
+      P.served++; P.bonus = r2(P.bonus + gb);
+      st.cash = r2(st.cash + gb);
+      st.stats.bestParade = Math.max(st.stats.bestParade || 0, P.served);
+      emit('parade:serve', { c: c, size: qty, paid: r2(paid + gb) });
+      if (gb > 0) emit('cash', { amount: st.cash, delta: gb, reason: 'parade' });
+      liveMilestones(['paradeGroups']);
     }
     if (bonus > 0) {                                  // a regular's loyalty bonus, on top of the price
       c._bonus = bonus;
@@ -1166,7 +1186,7 @@
       else toast('The food critic thought it was fine. Just fine.', 'info', 'newspaper');
     }
     var jar = upLevel('tipjar');
-    if (rv.mood > 0.25 && rng() < Math.max(k.tip, TUNE.tipFloor) * (0.6 + rv.mood) * rt.ev.tips * (jar ? 1.25 : 1) * (1 + perkVal('tips'))) {
+    if (rv.mood > 0.25 && rng() < Math.max(k.tip, TUNE.tipFloor) * (0.6 + rv.mood) * rt.ev.tips * (jar ? 1.25 : 1) * (1 + perkVal('tips')) * rv.tipX) {
       var amount = Math.max(0.05, r05(rv.paid * (0.1 + 0.2 * rng()) * (jar >= 2 ? 1.6 : 1) * (vip ? 2 : 1) * (boostOn('lucky') ? TUNE.lucky : 1)));
       var tip = { id: rt.tipId++, x: c.x, lane: c.lane, amount: amount, ttl: TUNE.tipTtl };
       if (jar || closing) collect(tip, true, !jar);
@@ -1175,7 +1195,7 @@
     if (c.regularId) {
       if (rv.mood >= TUNE.regHappy || rv.kind === 'great' || rv.kind === 'cheap') regularGood(c);
       else regularBad(c, rv.kind === 'pricey' || rv.kind === 'slow' ? rv.kind : 'taste');
-    } else if (!vip) maybeRegular(c, rv);
+    } else if (!vip && !c.group) maybeRegular(c, rv);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1227,9 +1247,11 @@
   function maybeRegular(c, rv) {
     var st = SS.state, regs = st.regulars, names = D.regularNames[c.kind], rng = rt.rng;
     if (!names || rv.mood < TUNE.regMood || (rv.kind !== 'great' && rv.kind !== 'cheap')) return;
-    if (regs.length >= TUNE.regCap || rt.newRegs >= TUNE.regPerDay || rng() >= TUNE.regChance * (1 - regs.length / TUNE.regCap)) return;
+    var friend = rt.friendLeft > 0;                  // a Friendly ring: the next few delighted customers all come back
+    if (regs.length >= TUNE.regCap || (!friend && (rt.newRegs >= TUNE.regPerDay || rng() >= TUNE.regChance * (1 - regs.length / TUNE.regCap)))) return;
     var free = names.filter(function (n) { return !regs.some(function (g) { return g.name === n; }); });
     if (!free.length) return;
+    if (friend) rt.friendLeft--;
     var g = { id: nextRegId(st), name: free[Math.floor(rng() * free.length) % free.length], kind: c.kind, seed: c.seed,
       streak: 1, best: 1, visits: 1, strikes: 0, since: st.day, lastDay: st.day };
     regs.push(g);
@@ -1269,56 +1291,92 @@
     emit('weather:change', { type: to.type, temp: to.temp });
   }
 
-  /* Rush hour: once a day from DATA.rush.firstDay, at a time fixed by (seed, day), so a reload never moves it. */
-  function rollRush(st) {
-    var Q = D.rush;
+  /* The Golden Bell Parade: once a day from DATA.parade.firstDay the bell turns gold at a time fixed by (seed, day), so a reload never
+   * moves it. Rung while gold, a band crosses the street and its groups break off one by one for the stand. */
+  function rollParade(st) {
+    var Q = D.parade;
     if (!Q || st.day < Q.firstDay) return null;
-    var at = Math.round(lerp(Q.window[0], Q.window[1], dayRng(st.seed, st.day, 83)()) * SS.DAY_LENGTH * 10) / 10;
-    return { at: at, len: Q.len, state: 'later', combo: 0, mult: 1, served: 0, bonus: 0, best: 0, tap: -1 };
+    var r = dayRng(st.seed, st.day, 83), at = Math.round(lerp(Q.window[0], Q.window[1], r()) * SS.DAY_LENGTH * 10) / 10, sizes = [], i;
+    var n = Q.groups[0] + Math.floor(r() * (Q.groups[1] - Q.groups[0] + 1));
+    for (i = 0; i < n; i++) sizes.push(Q.groupSize[0] + Math.floor(r() * (Q.groupSize[1] - Q.groupSize[0] + 1)));
+    return { at: at, until: r2(at + Q.ready), state: 'later', start: 0, sizes: sizes, ids: [], served: 0, bonus: 0, item: null };
   }
-  function rushOn(td) { return !!td && !!td.rush && td.rush.state === 'on'; }
-  /** real seconds since the last tap that counted, so the combo is as hard at 3x as at 1x */
-  function rushGap(st, td, R) { return (td.clock - R.tap) / ((st.settings && st.settings.speed) || 1); }
-  function rushStep(st, td) {
-    var R = td.rush, Q = D.rush;
-    if (!R || rt.closing) return;
-    if (R.state === 'later' && td.clock >= R.at - Q.warn) { R.state = 'soon'; emit('rush:soon', { eta: Math.max(0, r2(R.at - td.clock)) }); }
-    if (R.state === 'soon' && td.clock >= R.at) { R.state = 'on'; emit('rush:start', { len: R.len }); }
-    if (R.state !== 'on') return;
-    if (td.clock >= R.at + R.len) endRush(st, R);
-    else if (R.combo && rushGap(st, td, R) > Q.comboGap) { R.combo = 0; R.mult = 1; }
+  function bandX(td, P) { return lerp(bounds.min, bounds.max, clamp((td.clock - P.start) / D.parade.len, 0, 1)); }   // the band marches left to right
+  function paradeStep(st, td) {
+    var P = td.parade, Q = D.parade;
+    if (!P) return;
+    if (P.state === 'later' && !rt.closing && td.clock >= P.at) {
+      P.state = 'ready';
+      td.bell.cd = 0;                                 // the gold bell can always be rung at once
+      emit('parade:ready', { until: P.until });
+    }
+    if (P.state === 'ready' && (rt.closing || td.clock >= P.until)) { P.state = 'missed'; emit('parade:missed', {}); }
+    if (P.state !== 'on') return;
+    var k = P.ids.length, n = P.sizes.length, s = td.clock - P.start;
+    if (k < n && !rt.closing && s >= Q.len * (k + 1) / (n + 1)) {
+      var x = bandX(td, P), c = spawn(pickKind(), x, x < W.SERVE_X - td.queue.length * W.QUEUE_GAP ? 1 : -1, null, P.sizes[k]);
+      P.ids.push(c.id);
+      emit('parade:group', { c: c, size: c.qty });
+      decide(c, true);
+    }
+    // over once the band has gone (or the stand closed) and every group that came was served or left
+    if ((s >= Q.len && P.ids.length === n) || rt.closing) {
+      for (k = 0; k < P.ids.length; k++) { c = rt.map.get(P.ids[k]); if (c && c.state !== 'leave' && c.state !== 'walk') return; }   // 'walk': turned away at once
+      endParade(st, P);
+    }
   }
-  function rushTap(st, td, R) {
-    var Q = D.rush;
-    R.combo = R.combo > 0 && rushGap(st, td, R) <= Q.comboGap ? R.combo + 1 : 1;
-    R.tap = td.clock;
-    R.best = Math.max(R.best, R.combo);
-    R.mult = r2(1 + Q.comboStep * Math.min(R.combo, Q.comboMax));
-    emit('rush:tap', { combo: R.combo, mult: R.mult });
+  /** Serving every group earns the band leader's thank-you: a common item, if one fits. */
+  function endParade(st, P) {
+    var it = bag(st, 'items'), pool = ITEM5.filter(function (id) { return D.items5[id].rarity === 'common' && it[id] < IR.maxEach; });
+    P.state = 'done';
+    if (P.served === P.sizes.length && pool.length) it[P.item = pool[Math.floor(rt.rng() * pool.length) % pool.length]]++;
+    emit('parade:end', { groups: P.sizes.length, served: P.served, bonus: P.bonus, item: P.item });
+    if (P.item) { emit('item:get', { id: P.item, n: 1, from: 'parade' }); liveMilestones(['itemKinds']); }
   }
-  function endRush(st, R) {
-    R.state = 'done';
-    st.stats.bestRush = Math.max(st.stats.bestRush || 0, R.served);
-    emit('rush:end', { served: R.served, bonus: R.bonus, best: R.best });
-    liveMilestones(['rushServed']);
+  function paradeInfo() {
+    var st = SS.state, td = st && st.today, P = td && td.parade;
+    if (!st || st.phase !== 'day' || !P || !rt || rt.today !== td) return null;
+    var left = P.state === 'ready' ? P.until - td.clock : P.state === 'on' ? P.start + D.parade.len - td.clock : 0;
+    return { state: P.state, at: P.at, until: P.until, left: Math.max(0, r2(left)), groups: P.sizes.length, served: P.served, bonus: P.bonus,
+      x: P.state === 'on' ? bandX(td, P) : null };
   }
-  function rushInfo() {
-    var st = SS.state, td = st && st.today, R = td && td.rush;
-    if (!st || st.phase !== 'day' || !R || !rt || rt.today !== td) return null;
-    return { state: R.state, at: R.at, left: R.state === 'on' ? Math.max(0, r2(R.at + R.len - td.clock)) : 0, len: R.len,
-      combo: R.combo, mult: R.mult, served: R.served, bonus: R.bonus, best: R.best };
+
+  /* Special rings: one item traded in at the bell gives `charges` rings; ringing one adds its effect to a normal ring. */
+  function special(st, td, id) {
+    var len = 0, i, c;
+    bag(st, 'rings')[id]--;
+    if (id === 'megaphone') {
+      len = TUNE.bellActive;                          // the bell reaches the whole street, and everyone who said no thinks again
+      for (i = 0; i < td.customers.length; i++) { c = td.customers[i]; if (c.state === 'walk' && !c._hover && (c._cold || !c._decided)) c._decided = c._retry = false; }
+    } else if (id === 'friend') {
+      rt.friendLeft = IR.friend.regs;
+      rt.sched.forEach(function (e) { if (!e.cid) e.at = Math.min(e.at, td.t); });
+    } else {
+      len = IR[id].len;
+      if (id === 'golden') {
+        if (td.squeeze && !td.squeeze.judged && td.pitcher.brew != null) judgeSqueeze(st, td, td.squeeze, 'perfect');
+        else rt.goldSqueeze = true;                   // the next batch, then
+      }
+    }
+    if (len) rt.fx[id] = len;
+    emit('ring:special', { id: id, len: len });
+  }
+  function ringInfo() {
+    var st = SS.state, live = !!st && st.phase === 'day' && !!rt && rt.today === st.today, rings = st ? bag(st, 'rings') : zeroItems();
+    return ITEM5.map(function (id) { return { id: id, name: D.items5[id].ring.name, rings: rings[id], active: live && rt.fx[id] ? rt.fx[id] : 0 }; });
   }
 
   function beginClose() {
-    var td = rt.today, i, c;
-    rt.closing = true; rt.closeT = 0;
-    if (rushOn(td)) endRush(SS.state, td.rush);
+    rt.closing = true; rt.closeT = 0;                 // no one new from here on; everyone already coming over is still served
+  }
+  /** closeMax reached: whoever is still waiting walks off with a friendly goodbye (not a lost sale) */
+  function closeUp(td) {
+    var n = 0, i, c;
     for (i = td.customers.length - 1; i >= 0; i--) {
       c = td.customers[i];
-      if (td.serving && td.serving.id === c.id) continue;       // the pour in progress gets finished
-      if (c.state === 'queue' || c.state === 'order' || c.state === 'approach') sendAway(c);   // no hard feelings
+      if (c.state === 'queue' || c.state === 'order' || c.state === 'approach') { sendAway(c); n++; }
     }
-    rt.approaching = 0;
+    if (n) toast('We are closing for today. Thanks for coming!', 'info', 'stand');
   }
 
   function update(dt) {
@@ -1350,7 +1408,8 @@
         emit('weather:change', { type: td.weatherNow.type, temp: td.weatherNow.temp });
       }
     }
-    rushStep(st, td);
+    paradeStep(st, td);
+    for (var fx in rt.fx) if (rt.fx[fx] > 0 && !(rt.fx[fx] = Math.max(0, rt.fx[fx] - dt))) emit('ring:end', { id: fx });
     var bags = td.groceries;
     if (bags && !bags.done && !rt.closing) {
       if (rt.bagsWarned !== bags && td.clock >= bags.at - bags.eta) {
@@ -1372,12 +1431,9 @@
 
     /* arrivals -------------------------------------------------------- */
     if (!rt.closing) {
-      var flood = rushOn(td), lam = spawnRate(st, td) * (flood ? D.rush.flood : 1) * dt;
+      var lam = spawnRate(st, td) * dt;
       while (lam > 0) {
-        if (rng() < lam && list.length < TUNE.cap) {
-          var d0 = rng() < 0.5 ? 1 : -1, c0 = spawn(pickKind(), d0 > 0 ? bounds.min : bounds.max, d0);
-          if (flood && d0 > 0) c0._eager = true;          // the rush crowd from the line's side heads straight for the stand
-        }
+        if (rng() < lam && list.length < TUNE.cap) { var d0 = rng() < 0.5 ? 1 : -1; spawn(pickKind(), d0 > 0 ? bounds.min : bounds.max, d0); }
         lam -= 1;
       }
       if (rt.ev.school && td.t > 0.3 && td.t < 0.42 && rng() < 1.7 * dt && list.length < TUNE.cap) {
@@ -1393,14 +1449,14 @@
       P.brew += dt / brewTime();
       if (P.brew >= 1) {
         var sq = td.squeeze, extra = sq && sq.grade === 'perfect' ? sq.bonus : 0;     // a perfect squeeze tops the pitcher up past its size
-        if (sq && !sq.judged) rt.combo = 0;                                          // a batch left alone breaks the run of perfects (a rush batch has no meter)
-        P.brew = null; td.squeeze = null; P.cups = rt.batch + extra;
+        if (sq && !sq.judged) rt.combo = 0;                                          // a batch left alone breaks the run of perfects
+        P.brew = null; td.squeeze = null; P.cups += rt.batch + extra;
         emit('brew:done', { cups: P.cups });
       }
-    } else if (P.cups < 1 && !td.soldOut && !rt.closing) startBrew();
+    } else if ((P.cups < 1 || groupWaits(st, td, P)) && !td.soldOut && (!rt.closing || td.queue.length || rt.approaching)) startBrew();   // after closing, only for who is left
 
     /* everyone on the sidewalk ---------------------------------------- */
-    var belled = td.bell.active > 0 || rushOn(td), reach = TUNE.notice * (1 + upVal('sign')) * (belled ? TUNE.bellReach : 1);
+    var belled = td.bell.active > 0, reach = rt.fx.megaphone > 0 ? Infinity : TUNE.notice * (1 + upVal('sign')) * (belled ? TUNE.bellReach : 1);
     var laneStep = dt * 0.75, endX = W.SERVE_X - td.queue.length * W.QUEUE_GAP, approaching = 0;
     for (i = list.length - 1; i >= 0; i--) {
       c = list[i];
@@ -1472,13 +1528,14 @@
     }
 
     /* the counter ----------------------------------------------------- */
-    if (!td.serving && q.length && !rt.closing && P.brew == null && P.cups >= 1) {
+    if (!td.serving && q.length && P.brew == null && P.cups >= 1) {
       c = rt.map.get(q[0]);
       if (c && c.state === 'order') {
-        var iceCan = st.recipe.ice > 0 ? Math.floor(st.stock.ice / st.recipe.ice + 1e-9) : Infinity;
+        var iceCan = iceCups(st);
         var limit = Math.min(Math.floor(P.cups + 1e-9), Math.floor(st.stock.cups + 1e-9), iceCan);
         if (limit < 1) setSoldOut(iceCan < 1 ? 'ice' : 'cups');
         else if (st.price > c._wtp * TUNE.gouge) balk(c, 'pricey');             // the price went up while they waited
+        else if (c.group && limit < c.qty) { if (!fills(st, P, c)) balk(c, 'soldout'); }   // a group waits for a whole order, or goes
         else {
           c.qty = clamp(c.qty | 0, 1, limit);
           rt.pourDur = serveTime() * (1 + TUNE.multiPour * (c.qty - 1));
@@ -1496,12 +1553,23 @@
       }
     }
 
-    /* closing time ---------------------------------------------------- */
+    /* closing time: the day ends once nobody is left to serve and the last reviews are in -- */
     if (rt.closing && !rt.wantClose) {
-      var waiting = !!td.serving;
+      var waiting = !!td.serving || q.length > 0 || rt.approaching > 0;
       if (!waiting) for (i = 0; i < list.length; i++) if (list[i]._rev) { waiting = true; break; }
-      if (!waiting || rt.closeT >= TUNE.closeGrace) rt.wantClose = true;
+      if (!waiting) rt.wantClose = true;
+      else if (rt.closeT >= TUNE.closeMax) { closeUp(td); rt.wantClose = true; }
     }
+  }
+  function iceCups(st) { return st.recipe.ice > 0 ? Math.floor(st.stock.ice / st.recipe.ice + 1e-9) : Infinity; }
+  /** Can the stand pour this group's whole order: the pitcher plus what is left to mix, with enough cups and ice? */
+  function fills(st, P, c) {
+    return Math.min(Math.floor(P.cups + 1e-9) + cupsFrom(st, st.stock).cups, Math.floor(st.stock.cups + 1e-9), iceCups(st)) >= c.qty;
+  }
+  /** The group at the counter wants more than the pitcher holds: mix a top-up for it. */
+  function groupWaits(st, td, P) {
+    var c = td.queue.length ? rt.map.get(td.queue[0]) : null;
+    return !!c && c.group && c.state === 'order' && !td.serving && P.cups < c.qty && fills(st, P, c);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1541,7 +1609,8 @@
       case 'bells': return st.stats.bells || 0;
       case 'tipsTaken': return st.stats.tipsTaken || 0;
       case 'perfectRun': return st.stats.perfect || 0;
-      case 'rushServed': var R = st.today && st.today.rush; return Math.max(st.stats.bestRush || 0, R && R.state === 'on' ? R.served : 0);   // counts up during the rush, pays at its end
+      case 'paradeGroups': return st.stats.bestParade || 0;
+      case 'itemKinds': var it = st.items || {}; return ITEM5.filter(function (id) { return it[id] > 0; }).length;
     }
     return 0;
   }
@@ -1585,7 +1654,7 @@
     done.forEach(function (m) { pendingMilestones.push(m.id); });
     announceMilestones(done);
   }
-  function shopMilestones() { liveMilestones(['upgrades', 'flavors', 'location', 'looks']); }
+  function shopMilestones() { liveMilestones(['upgrades', 'flavors', 'location', 'looks', 'itemKinds']); }
 
   function topFeedback(td, considered) {
     var n = rt.satN, kn = rt.kinds, served = rt.served, m = td.missed;
@@ -1685,14 +1754,15 @@
     }
     while (td.tips.length) collect(td.tips.pop(), true, true);
     flushRep();
-    var R = td.rush;
-    if (rushOn(td)) endRush(st, R);                            // closed early in the middle of it
-    var rush = R && R.state === 'done' ? { served: R.served, bonus: r2(R.bonus), best: R.best } : null;
+    var P = td.parade;
+    if (P && P.state === 'on') endParade(st, P);               // closed in the middle of it
+    var parade = P && P.state === 'done' ? { groups: P.sizes.length, served: P.served, bonus: r2(P.bonus), item: P.item } : null;
+    for (var fx in rt.fx) if (rt.fx[fx] > 0) { rt.fx[fx] = 0; emit('ring:end', { id: fx }); }
 
     var m = td.missed, considered = rt.served + m.pricey + m.wait + m.soldout + m.quit;
     var revenue = r2(td.revenue), tips = r2(td.tipsEarned), cost = r2(rt.cost + rt.flavorCost);
     var loyalty = r2(td.loyalty), boostCost = r2(st.boostCost || 0);
-    var standProfit = r2(revenue + tips + loyalty + (rush ? rush.bonus : 0) - cost - rt.rent - boostCost);
+    var standProfit = r2(revenue + tips + loyalty + (parade ? parade.bonus : 0) - cost - rt.rent - boostCost);
     var truckRes = truckEnd(st);
     var profit = r2(standProfit + (truckRes ? truckRes.profit : 0));
     var bags = td.groceries && td.groceries.done ? cleanBags(td.groceries.items) : null;
@@ -1716,7 +1786,7 @@
       hourly: td.hourly.slice(), spoiled: spoilage(st), milestones: [],
       bestDay: st.stats.days > 0 && standProfit > 0 && standProfit > st.stats.bestProfit, cashAfter: 0, open: r2(td.t), recipe: { lemons: st.recipe.lemons, sugar: st.recipe.sugar, ice: st.recipe.ice },
       standProfit: standProfit, truck: truckRes, groceries: bags,
-      loyalty: loyalty, boostCost: boostCost, rush: rush, boosts: st.boosts.slice(), regulars: rt.regRows
+      loyalty: loyalty, boostCost: boostCost, parade: parade, boosts: st.boosts.slice(), regulars: rt.regRows
     };
     res.advice = adviceFor(top, st, td, res);
     st.boosts = [];
@@ -1755,21 +1825,27 @@
     return true;
   }
 
-  function ringBell() {
-    var st = SS.state, td = st && st.today;
+  /** ringId: optional special ring to use with it (refused when not charged, so a ring is never wasted) */
+  function ringBell(ringId) {
+    var st = SS.state, td = st && st.today, P = td && td.parade;
     if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td || rt.closing || td.bell.cd > 0) return false;
+    if (ringId && !(isItem(ringId) && bag(st, 'rings')[ringId] > 0)) return false;
     td.bell.cd = td.bell.max = TUNE.bellCd;
     td.bell.active = TUNE.bellActive;
     st.stats.bells = (st.stats.bells || 0) + 1;
     emit('bell', {});
+    if (ringId) special(st, td, ringId);
+    if (P && P.state === 'ready') {
+      P.state = 'on'; P.start = td.clock;
+      emit('parade:start', { len: D.parade.len, groups: P.sizes.length });
+    }
     liveMilestones(['bells']);
     return true;
   }
   function tapStand() {
     var st = SS.state, td = st && st.today;
     if (!st || st.phase !== 'day' || !td || !rt || rt.today !== td) return false;
-    var idle = td.pitcher.brew == null && !td.serving;
-    if (idle && !rushOn(td)) return false;                             // in a rush every tap keeps the combo, even between customers
+    if (td.pitcher.brew == null && !td.serving) return false;
     if (rt.tapT >= 0 && td.clock - rt.tapT < TUNE.tapGap) return false;
     rt.tapT = td.clock;
     var judging = td.pitcher.brew != null && td.squeeze && !td.squeeze.judged;
@@ -1777,7 +1853,6 @@
     if (td.pitcher.brew != null) td.pitcher.brew = Math.min(1, td.pitcher.brew + TUNE.tapBoost);
     else if (td.serving) td.serving.p = Math.min(1, td.serving.p + TUNE.tapPour);   // nothing to mix: help pour instead, so a tap always does something
     emit('brew:tap', {});
-    if (!judging && rushOn(td)) rushTap(st, td, td.rush);              // the tap that judges a meter left from before the rush does not count
     return true;
   }
   function collectTip(id) {
@@ -1955,7 +2030,23 @@
       var u = r(), k = Math.min(lim.length - 1, u < 0.6 ? 0 : u < 0.88 ? 1 : 2);      // usually the cheapest you do not have yet
       if (lim.length) offers.push({ id: lim[k].id, kind: 'limited', sold: false });
     }
+    var item = st.day >= IR.dexFrom ? rollDexItem(st, offers) : null;
+    if (item) offers.push({ id: item, kind: 'item', sold: false });
     st.dealer = { day: st.day, offers: offers };
+  }
+  /** Some visits carry one limited item: a rarity by dexWeights, then one of its items you can still carry.
+   *  Never an id already offered today ('golden' is a boost too, 'rainbow' a flavor), so buyDeal(id) stays unambiguous. */
+  function rollDexItem(st, offers) {
+    var r = dayRng(st.seed, st.day, 47), have = bag(st, 'items'), by = {}, w = 0, u, k;
+    if (r() >= IR.dexChance) return null;
+    ITEM5.forEach(function (id) {
+      var ra = D.items5[id].rarity;
+      if (have[id] < IR.maxEach && !offers.some(function (o) { return o.id === id; })) (by[ra] = by[ra] || []).push(id);
+    });
+    for (k in by) w += IR.dexWeights[k] || 0;
+    u = r() * w;
+    for (k in by) { u -= IR.dexWeights[k] || 0; if (u < 0) return by[k][Math.floor(r() * by[k].length) % by[k].length]; }
+    return null;
   }
   function dealerHere(st) {
     return !!st && (st.phase === 'prep' || st.phase === 'day') && st.day >= 2 && !!st.dealer && st.dealer.day === st.day && Array.isArray(st.dealer.offers);
@@ -1963,6 +2054,7 @@
   function dexScale(locId) { return TUNE.dealerScale[locIndex(locId)] || 1; }
   function dealCost(st, o) {
     if (o.kind === 'limited') return flavorDef(o.id).cost;
+    if (o.kind === 'item') return D.items5[o.id].dexCost;
     var s = dexScale(st.location);
     return Math.max(0.5, Math.round(boostDef(o.id).cost * s * 2) / 2);
   }
@@ -1974,6 +2066,8 @@
       if (boostOn(o.id)) return 'Already working for you today.';
       var why = boostUseless(o.id, st);
       if (why) return why;
+    } else if (o.kind === 'item') {
+      if (bag(st, 'items')[o.id] >= IR.maxEach) return 'You already hold ' + itemsText(o.id, IR.maxEach) + ', the most you can carry.';
     } else if (st.flavors.indexOf(o.id) >= 0) return 'You already have ' + flavorDef(o.id).name + '.';
     var need = st.phase === 'prep' ? loanNeed(st) : 0, keep = st.phase === 'prep' ? need + rent() : 0;   // so a deal never eats the money for supplies and rent
     var cost = dealCost(st, o), what = need > 0 && rent() > 0 ? 'supplies and rent' : need > 0 ? 'supplies' : 'rent';
@@ -1981,9 +2075,10 @@
     return st.cash - cost + 1e-9 < keep ? 'Keep ' + money(keep) + ' for ' + what + ' first. You would have ' + money(st.cash - cost) + ' left.' : '';
   }
   function dexLine(st) {
-    var left = 0, lim = null, pool;
-    st.dealer.offers.forEach(function (o) { if (!o.sold) { left++; if (o.kind === 'limited') lim = flavorDef(o.id).name; } });
-    pool = !left && st.dealer.offers.length ? DEX.sold : lim ? DEX.limited : DEX.any;
+    var left = 0, lim = null, item = null, pool;
+    st.dealer.offers.forEach(function (o) { if (!o.sold) { left++; if (o.kind === 'limited') lim = flavorDef(o.id).name; if (o.kind === 'item') item = D.items5[o.id].name; } });
+    pool = !left && st.dealer.offers.length ? DEX.sold : lim ? DEX.limited : item ? DEX.item : DEX.any;
+    lim = lim || item;
     return pool[Math.floor(dayRng(st.seed, st.day, 41)() * pool.length) % pool.length].replace('{name}', lim || '');
   }
   function dealerInfo() {
@@ -1992,13 +2087,19 @@
     return {
       present: true, line: dexLine(st), active: active,
       offers: st.dealer.offers.map(function (o) {
-        var lim = o.kind === 'limited', d = lim ? flavorDef(o.id) : boostDef(o.id), why = dealReason(st, o);
-        return { id: o.id, kind: o.kind, name: d.name, icon: lim ? 'drink' : d.icon, color: d.color, cost: dealCost(st, o), sold: o.sold, canBuy: !why, reason: why,
+        var lim = o.kind === 'limited', d = lim ? flavorDef(o.id) : o.kind === 'item' ? D.items5[o.id] : boostDef(o.id), why = dealReason(st, o);
+        var out = { id: o.id, kind: o.kind, name: d.name, icon: lim ? 'drink' : d.icon, color: d.color, cost: dealCost(st, o), sold: o.sold, canBuy: !why, reason: why,
           desc: lim ? d.blurb + ' People pay about ' + Math.round(d.wtp * 100) + '% more for it, and it is yours to keep.' : d.desc };
+        if (o.kind === 'item') {
+          out.rarity = d.rarity; out.color = IR.rarity[d.rarity].color;
+          out.desc = d.desc + ' Keep it, or trade it at the bell for ' + ringsText(o.id, d.charges) + '.';
+        }
+        return out;
       })
     };
   }
-  function buyDeal(id) {
+  /** opts.confirmed must be true: anything else only checks (a deal is never bought without the player's confirm step) */
+  function buyDeal(id, opts) {
     var st = SS.state, o = null;
     if (!st) return { ok: false, reason: 'Start a game first.' };
     if (!dealerHere(st)) return { ok: false, reason: st.phase === 'results' ? 'Dex has packed up for the night.' : st.phase === 'prep' || st.phase === 'day' ? 'Dex is not in town today.' : 'Dex is not around right now.' };
@@ -2006,6 +2107,7 @@
     if (!o) return { ok: false, reason: 'Dex does not have that today.' };
     var why = dealReason(st, o), cost = dealCost(st, o);
     if (why) return { ok: false, reason: why };
+    if (!confirmed(opts)) return { ok: false, reason: CONFIRM };
     st.cash = r2(st.cash - cost);
     o.sold = true;
     emit('dealer:buy', { id: id, kind: o.kind, cost: cost });
@@ -2016,6 +2118,9 @@
       st.boostCost = r2((st.boostCost || 0) + cost);
       if (id === 'hype' && st.phase === 'day') hypeRest(st);
       emit('boost:on', { id: id });
+    } else if (o.kind === 'item') {
+      bag(st, 'items')[id]++;
+      emit('item:get', { id: id, n: 1, from: 'dex' });
     } else {
       st.flavors.push(id);
       emit('flavor:buy', { id: id });
@@ -2028,6 +2133,95 @@
     return { ok: true, reason: '' };
   }
   function boostActive(id) { return boostOn(id); }
+
+  /* ------------------------------------------------------------------ *
+   * Limited items: the Shop sells the two commons, swaps trade up, the bell turns an item into special rings.
+   * Every purchase, swap and trade-in needs opts.confirmed === true; without it nothing changes.
+   * ------------------------------------------------------------------ */
+  var CONFIRM = 'Please confirm first.';
+  function confirmed(opts) { return !!opts && typeof opts === 'object' && opts.confirmed === true; }
+  function itemsText(id, n) { return n + ' ' + D.items5[id].name + (n === 1 ? '' : 's'); }
+  function ringsText(id, n) { return n + ' ' + D.items5[id].ring.name + (n === 1 ? '' : 's'); }
+  /** '' or why the Shop cannot sell this item right now */
+  function itemReason(st, id) {
+    var d = D.items5[id];
+    if (!(d.cash > 0)) return 'The Shop does not sell the ' + d.name + '. Look for it at Dex\'s Deals, or swap for it.';
+    if (bag(st, 'items')[id] >= IR.maxEach) return 'You already hold ' + itemsText(id, IR.maxEach) + ', the most you can carry.';
+    if (!shopOpen(st)) return SHOP_CLOSED;
+    return st.cash + 1e-9 < d.cash ? 'You need ' + money(d.cash - st.cash) + ' more for that.' : '';
+  }
+  function exchangeReason(st, id) {
+    var d = D.items5[id];
+    if (!(bag(st, 'items')[id] > 0)) return 'You do not have a ' + d.name + ' to trade in.';
+    if (!shopOpen(st)) return 'You can trade at the bell before you open or after you close.';
+    return bag(st, 'rings')[id] + d.charges > IR.maxRings ? 'Your bell holds ' + ringsText(id, IR.maxRings) + ' at most. Ring some first.' : '';
+  }
+  function itemInfo() {
+    var st = SS.state, it = st ? bag(st, 'items') : zeroItems(), rings = st ? bag(st, 'rings') : zeroItems();
+    return ITEM5.map(function (id) {
+      var d = D.items5[id], why = st ? itemReason(st, id) : 'Start a game first.', ex = st ? exchangeReason(st, id) : 'Start a game first.';
+      return { id: id, name: d.name, rarity: d.rarity, icon: d.icon, desc: d.desc, ring: { id: id, name: d.ring.name, desc: d.ring.desc }, charges: d.charges,
+        held: it[id], rings: rings[id], cash: d.cash, canBuy: !why, reason: why, canExchange: !ex, exchangeReason: ex };
+    });
+  }
+  function buyItem(id, opts) {
+    var st = SS.state;
+    if (!st || !isItem(id)) return { ok: false, reason: !st ? 'Start a game first.' : 'That item does not exist.' };
+    var why = itemReason(st, id), cost = D.items5[id].cash;
+    if (why) return { ok: false, reason: why };
+    if (!confirmed(opts)) return { ok: false, reason: CONFIRM };
+    st.cash = r2(st.cash - cost);
+    st.items[id]++;
+    emit('item:get', { id: id, n: 1, from: 'shop' });
+    emit('cash', { amount: st.cash, delta: -cost, reason: 'item' });
+    shopMilestones();
+    afterPrepSpend(st);
+    persist(true);
+    return { ok: true, reason: '' };
+  }
+  function swapReason(st, sw) {
+    var it = bag(st, 'items'), k;
+    for (k in sw.give) if (it[k] < sw.give[k]) return 'You need ' + itemsText(k, sw.give[k]) + ' for this swap.';
+    for (k in sw.get) if (it[k] - (sw.give[k] || 0) + sw.get[k] > IR.maxEach) return 'You already hold ' + itemsText(k, it[k]) + ', the most you can carry.';
+    return shopOpen(st) ? '' : 'You can swap before you open or after you close.';
+  }
+  function swapCopy(sw) { return { id: sw.id, give: Object.assign({}, sw.give), get: Object.assign({}, sw.get) }; }
+  function swapInfo() {
+    var st = SS.state;
+    return IR.swaps.map(function (sw) {
+      var o = swapCopy(sw), why = st ? swapReason(st, sw) : 'Start a game first.';
+      o.can = !why; o.reason = why;
+      return o;
+    });
+  }
+  /** Takes exactly `give` and adds exactly `get`, or changes nothing. */
+  function swapItems(swapId, opts) {
+    var st = SS.state, sw = D.byId(IR.swaps, swapId), k;
+    if (!st || !sw) return { ok: false, reason: !st ? 'Start a game first.' : 'That swap does not exist.' };
+    var why = swapReason(st, sw);
+    if (why) return { ok: false, reason: why };
+    if (!confirmed(opts)) return { ok: false, reason: CONFIRM };
+    for (k in sw.give) st.items[k] -= sw.give[k];
+    for (k in sw.get) st.items[k] += sw.get[k];
+    emit('item:swap', { swap: swapCopy(sw) });
+    for (k in sw.get) emit('item:get', { id: k, n: sw.get[k], from: 'swap' });
+    shopMilestones();
+    persist(true);
+    return { ok: true, reason: '' };
+  }
+  /** One item becomes its `charges` special rings. */
+  function exchangeItem(id, opts) {
+    var st = SS.state;
+    if (!st || !isItem(id)) return { ok: false, reason: !st ? 'Start a game first.' : 'That item does not exist.' };
+    var why = exchangeReason(st, id), d = D.items5[id];
+    if (why) return { ok: false, reason: why };
+    if (!confirmed(opts)) return { ok: false, reason: CONFIRM };
+    st.items[id]--;
+    st.rings[id] += d.charges;
+    emit('item:exchange', { id: id, rings: d.charges });
+    persist(true);
+    return { ok: true, reason: '' };
+  }
 
   function milestoneProgress(id) {
     var st = SS.state, m = D.byId(D.milestones, id);
@@ -2353,7 +2547,7 @@
     if (F.history.length > D.franchise.historyMax) F.history.splice(0, F.history.length - D.franchise.historyMax);
     F.level++; F.zest += z; F.zestTotal += z;
     var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);
-    ns.franchise = F; ns.custom = st.custom; ns.daily = st.daily; ns.seen = st.seen;
+    ns.franchise = F; ns.custom = st.custom; ns.daily = st.daily; ns.seen = st.seen; ns.items = bag(st, 'items'); ns.rings = bag(st, 'rings');
     ns.tutorial = st.tutorial; ns.tutorial.done = true;
     ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && m.chapter === 2; });
     ns.phase = from;                                    // so the 'phase' event reports where we came from
@@ -2543,7 +2737,8 @@
     customOwned: customOwned, customBuy: customBuy, customSet: customSet, customAppeal: customAppeal,
     franchiseInfo: franchiseInfo, franchise: franchise, perkInfo: perkInfo, buyPerk: buyPerk, perkLevel: perkLevel,
     careerEarnings: careerEarnings, squeezeInfo: squeezeInfo, checkGoals: checkGoals,
-    rushInfo: rushInfo, dailyInfo: dailyInfo, claimDaily: claimDaily,
+    dailyInfo: dailyInfo, claimDaily: claimDaily,
+    itemInfo: itemInfo, buyItem: buyItem, swapInfo: swapInfo, swapItems: swapItems, exchangeItem: exchangeItem, ringInfo: ringInfo, paradeInfo: paradeInfo,
     TUNE: TUNE
   };
 })();
