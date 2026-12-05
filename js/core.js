@@ -709,7 +709,7 @@
   };
 
   /* ------------------------------------------------------------------ *
-   * FIRST FIVE MINUTES CONTRACT: starter goals, a sure first upgrade, scripted first days, Rush hour, welcome back + daily streak.
+   * FIRST FIVE MINUTES CONTRACT: starter goals, a sure first upgrade, scripted first days, welcome back + daily streak (Rush hour: removed).
    * Goal: a new player gets something rewarding about every minute, and a returning player gets a reason to come back.
    * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js (+ css); art and sound in fx.js,
    * actors.js, icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
@@ -720,7 +720,7 @@
    *      'bells'      state.stats.bells       bells rung (ringBell)
    *      'tipsTaken'  state.stats.tipsTaken   tips collected, by tap or by the tip jar (collect)
    *      'perfectRun' state.stats.perfect     perfect squeezes this run (the chapter-2 'perfect' kind stays career-wide)
-   *      'rushServed' state.stats.bestRush    most customers served in one Rush hour
+   *      'paradeGroups' state.stats.bestParade  most Golden Bell Parade groups served in one day (was 'rushServed')
    *    Old saves load with these stats at 0 and simply earn the starter goals as they play (no back-pay needed).
    *
    * 2. A SURE FIRST UPGRADE (DATA.starter): on the morning of day `grantDay` in any run where no upgrade is owned yet, if

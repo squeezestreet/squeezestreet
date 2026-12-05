@@ -821,7 +821,7 @@
   /** Spending takes two deliberate taps (core.js ITEMS AND BELL contract, 4): the first arms the button ("Confirm $30") for
    *  3 s, the second does it. A second tap under 300 ms is a double-click's echo and only keeps it armed. */
   function twoTap(btn, textEl, host) {
-    var c = { at: 0, base: '', conf: '', label: '', timer: 0 };
+    var c = { at: 0, lock: 0, base: '', conf: '', label: '', timer: 0 };
     function show() {
       txt(textEl, c.at ? c.conf : c.base);
       cls(btn, 'is-confirm', !!c.at); cls(host, 'is-confirm', !!c.at);
@@ -831,7 +831,14 @@
     c.reset = function () { clearTimeout(c.timer); if (c.at) { c.at = 0; show(); } };
     c.tap = function () {                                   // -> true when this tap is the confirm
       var now = Date.now();
-      if (c.at) { if (now - c.at < 300) return false; c.reset(); return true; }
+      if (now < c.lock) return false;                       // just done: the rest of a burst never buys again
+      if (c.at) {
+        // a confirm is a deliberate tap on "Confirm" after seeing it: a tap too soon after arming (steady tapping on Dex, a held-down
+        // key) cancels the arm instead, so repeated taps only ever flip between Buy and Confirm and never buy
+        if (now - c.at < 600) { c.reset(); return false; }
+        c.reset(); c.lock = now + 800;
+        return true;
+      }
       c.at = now; show(); SS.sfx('click');
       restart(btn, 'is-arming');
       c.timer = setTimeout(c.reset, 3000);
@@ -969,7 +976,7 @@
     var buyB = d.cash > 0 ? h('button', { class: 'btn btn--primary shop-buy', type: 'button', onclick: buy }, I('coin'), buyT) : null;
     var tradeB = h('button', { class: 'btn btn--gold shop-buy item-trade', type: 'button', onclick: trade }, I('bell'), tradeT);
     var armBuy = buyB ? twoTap(buyB, buyT) : null, armTrade = twoTap(tradeB, tradeT), art = itemArt(id, 'shop-art');
-    var only = d.cash > 0 ? null : h('p', { class: 'item-only' }, I('dealer'), h('span', null, 'Only from Dex\'s Deals, the parade or a swap'));
+    var only = d.cash > 0 ? null : h('p', { class: 'item-only' }, I('dealer'), h('span', null, 'Only from Dex\'s Deals or a swap'));
     var card = h('article', { class: 'panel shop-card item-card item-card--' + d.rarity, style: '--rc:' + rarityOf(id).color }, art,
       h('div', { class: 'shop-main' },
         h('div', { class: 'shop-top' }, h('h4', { class: 'display shop-name' }, d.name), rarityChip(id)),

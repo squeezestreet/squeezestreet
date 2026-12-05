@@ -1480,3 +1480,10 @@
   .shop > .shop-bar .shop-tab { flex-direction: column; gap: 1px; min-height: 52px; padding: 4px 4px 5px; font-size: var(--fs-sm); line-height: 1.1; }
   .shop > .shop-bar .shop-tab .ico { width: 22px; height: 22px; }
 }
+
+/* Short landscape screens: the Shop's bar stays one row with three tabs (the counts show again on taller screens) */
+@media (max-height: 480px) and (min-width: 600px) {
+  .shop > .shop-bar { flex-wrap: nowrap; }
+  .shop > .shop-bar .shop-tab-n { display: none; }
+  .shop > .shop-bar .shop-tab { padding: 6px 10px; }
+}

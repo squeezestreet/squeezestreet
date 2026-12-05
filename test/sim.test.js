@@ -2449,8 +2449,9 @@ games.competent.forEach((g, i) => {
   ok(g.log.canAfford !== null && g.log.canAfford <= 3, tag + 'first upgrade should be affordable by day 2-3 (got ' + g.log.canAfford + ')');
   // the starter goals pay about $27 in the first two days, on purpose: a competent player opens in the park a day or two sooner (day 3-4, was 5-6)
   ok(L.park >= 3 && L.park <= 10, tag + 'Meadow Park around day 3-9 (got ' + L.park + ')');
-  // this bot rings the golden bell every day the moment it glows and serves the parade groups
-  ok(g.log.mogul !== null && g.log.mogul >= 28 && g.log.mogul <= 58, tag + 'mogul around day 30-55 (got ' + g.log.mogul + ')');
+  // this bot rings the golden bell every day the moment it glows and serves every parade group (2-3 orders of 3-6 cups with a 25% bonus):
+  // mogul comes 3-6 days sooner than without the parade (31-35), about what Rush hour did
+  ok(g.log.mogul !== null && g.log.mogul >= 25 && g.log.mogul <= 58, tag + 'mogul around day 25-55 (got ' + g.log.mogul + ')');
   ok(L.beach > L.park && L.downtown > L.beach && L.carnival > L.downtown, tag + 'locations should unlock in order');
   CH1.filter((m) => m.kind !== 'itemKinds').forEach((m) => ok(g.done.includes(m.id), tag + 'milestone "' + m.id + '" was never reached'));      // chapter 2 is the post-game; the Full set has its own test
   ok(g.bestCups >= 120, tag + 'top-end throughput must allow 120+ cups (best ' + g.bestCups + ')');
@@ -2478,7 +2479,7 @@ withoutFive(() => {
     naive: [[11, 1896.15, 2232.3, 4.33111660644849, 47, 1910], [2024, 1899.6, 2335.4, 4.533017574444891, 47, 1953], [77123, 1853.85, 2203, 4.4720517404290225, 46, 1897], [5150, 1991.75, 2353.7, 4.313727293439581, 44, 1980]],
     // greedy is broke every morning: since the rescues rotate (Grandma, couch cushions, Mrs. Lee's supplies, the car wash) its cash moved
     greedy: [[11, 6.2, 0, 2, 0, 0], [2024, 2.7, 0, 2, 0, 0], [77123, 0.95, 0, 2, 0, 0], [5150, 0.45, 0, 2, 0, 0]],
-    competent: [[11, 2, 2, 5, 8, 13, 23, 32, 2329.67, 10104.65], [2024, 2, 2, 6, 11, 19, 28, 35, 2103.63, 9769.85], [77123, 2, 2, 5, 11, 17, 25, 35, 2119.27, 9853.05], [5150, 2, 2, 5, 9, 14, 23, 30, 2142.17, 10211.9]]
+    competent: [[11, 2, 2, 5, 8, 13, 23, 32, 2329.67, 10104.65], [2024, 2, 2, 6, 11, 19, 28, 36, 2585.3, 10059.95], [77123, 2, 2, 5, 11, 17, 25, 35, 2325.11, 10209.9], [5150, 2, 2, 5, 9, 14, 22, 30, 1969.37, 10179.65]]
   };
   const plain = { naive: SEEDS.map((seed) => playGame(seed, naiveBot(1.0), DAYS)), greedy: SEEDS.map((seed) => playGame(seed, naiveBot(5.0), DAYS)) };
   ['naive', 'greedy'].forEach((name) => plain[name].forEach((g) => {
@@ -2489,7 +2490,7 @@ withoutFive(() => {
   let same = 0, perfects = 0;
   SQ.bonus = 0; SQ.comboStep = 0;                  // perfects are still judged and counted, they just pour no free cups
   BASE.competent.filter((b) => SEEDS.includes(b[0])).forEach((b) => {
-    const g = playGame(b[0], competentBot(), b[7]), m = g.log.mogul, L = g.log.loc;
+    const g = playGame(b[0], competentBot(), DAYS), m = g.log.mogul, L = g.log.loc;      // the whole run: the row only reads up to mogul
     const row = [g.seed, g.log.canAfford, g.log.firstUpgrade, L.park, L.beach, L.downtown, L.carnival, m, m ? g.rows[m - 2].cash : null, m ? r2(g.rows.slice(0, m).reduce((a, x) => a + x.revenue, 0)) : null];
     if (ok(deq(row, b), 'competent/' + g.seed + ': a first run changed: ' + JSON.stringify(row) + ' was ' + JSON.stringify(b))) same++;
     perfects += SS.state.stats.perfect;

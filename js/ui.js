@@ -380,13 +380,17 @@
     put(bar.goalText, lead + m.title + ' ' + f(p.value) + '/' + f(p.target));
   }
 
+  /** the clock has run out: the line is still being served, but the bell is done for today */
+  function closing() { var td = SS.state && SS.state.today; return !!td && td.clock >= SS.DAY_LENGTH; }
+  var CLOSING = 'The stand is closing. The bell rests until tomorrow.';
   function onBell() {
     if (sim('ringBell') === true) anim(bar.bell, BUMP, 280);
-    else refuse(bar.bell);
+    else refuse(bar.bell, closing() ? CLOSING : '', closing() ? 'clock' : null);
   }
   /** a special ring: only when the bell is ready, so a charge is never spent on a refused ring */
   function onRing(id, b) {
     var td = SS.state && SS.state.today, it = ITEMS5[id];
+    if (closing()) { refuse(b, CLOSING, 'clock'); return; }
     if (td && td.bell && td.bell.cd > 0) { refuse(b, 'The bell needs a moment. Try again when it is ready.', 'clock'); return; }
     if (sim('ringBell', id) === true) { anim(bar.bell, BUMP, 280); anim(b, BUMP, 280); }
     else refuse(b, it ? 'The ' + it.ring.name + ' can\'t ring right now.' : '');
@@ -465,18 +469,19 @@
     n = Math.round(t * 400) / 400;
     if (dv.t !== n) { dv.t = n; hud.track.style.setProperty('--t', n); }
 
-    var b = td.bell, cd = b && b.cd > 0 ? b.cd : 0;
+    var b = td.bell, cd = b && b.cd > 0 ? b.cd : 0, shut = closing();
     n = b && b.max > 0 ? Math.round((1 - cd / b.max) * 200) / 200 : 1;
     if (dv.bp !== n) { dv.bp = n; bar.bell.style.setProperty('--p', n); }
     n = Math.ceil(cd);
     if (dv.bc !== n) {
       dv.bc = n; bar.bellCd.textContent = n > 0 ? n : '';
       bar.bell.classList.toggle('is-cooling', n > 0);
-      bar.bell.setAttribute('aria-disabled', n > 0 ? 'true' : 'false');
+      bar.bell.setAttribute('aria-disabled', n > 0 || shut ? 'true' : 'false');
     }
+    if (dv.shut !== shut) { dv.shut = shut; bar.bell.classList.toggle('is-shut', shut); bar.bell.setAttribute('aria-disabled', shut || cd > 0 ? 'true' : 'false'); }
     n = b && b.active > 0 ? 1 : 0;
     if (dv.ring !== n) { dv.ring = n; bar.bell.classList.toggle('is-ringing', n === 1); }
-    refreshRings(cd > 0);
+    refreshRings(cd > 0 || shut);
 
     var P = td.pitcher || dv, brewing = P.brew != null, max = P.max || 0, cups = Math.floor((P.cups || 0) + 1e-6);
     n = brewing ? -1 : cups * 1000 + max;
@@ -552,8 +557,9 @@
     bar.par.classList.remove('is-gone');
     if (!mode && was === 1 && !SS.reduced() && phase === 'day') {      // missed: the gold fades out instead of blinking off
       bar.par.classList.add('is-gone');
-      bar.parT = setTimeout(function () { bar.par.hidden = true; bar.par.classList.remove('is-gone'); }, 700);
+      bar.parT = setTimeout(function () { bar.par.hidden = true; bar.par.classList.remove('is-gone'); layoutToasts(); }, 700);
     } else bar.par.hidden = !mode;
+    layoutToasts();
     bar.par.classList.toggle('is-ready', mode === 1);
     bar.par.classList.toggle('is-on', mode === 2);
     bar.par.classList.remove('is-last');
@@ -947,7 +953,8 @@
     if (!R.toast) return;
     var over = layers.length > 0;
     R.toast.classList.toggle('is-over-modal', over);
-    R.toast.style.bottom = !over && phase === 'day' && !R.daybar.hidden ? (R.daybar.offsetHeight + 72) + 'px' : '';
+    var par = bar.par && !bar.par.hidden ? bar.par.offsetHeight + 16 : 0;      // the Golden Bell Parade pill sits over the day bar: toasts go above it
+    R.toast.style.bottom = !over && phase === 'day' && !R.daybar.hidden ? (R.daybar.offsetHeight + 72 + par) + 'px' : '';
   }
 
   /* ------------------------------------------------------------------ *

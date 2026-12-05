@@ -39,8 +39,8 @@
     tipTtl: 7, tipFloor: 0.22,   // every happy customer has at least this tip chance, so coins drop several times a day
     loanCups: 6,          // Grandma steps in when you cannot make this many cups
     maxPacks: 99,
-    closeMax: 25,
-    groupWtp: 1.3,        // a parade group came for lemonade: a generous budget instead of a passer-by's random one (a sky-high price still turns them away)         // after closing time the line is still served, for at most this long; then the rest walk off politely
+    closeMax: 25,         // after closing time the line is still served, for at most this long; then the rest walk off politely
+    groupWtp: 1.3,        // a parade group came for lemonade: a generous budget instead of a passer-by's random one (a sky-high price still turns them away)
     // regulars
     regChance: 0.3,       // chance a delighted customer becomes a regular (shrinks as the list fills)
     regMood: 0.45,        // review mood needed to become one
@@ -906,7 +906,7 @@
   function spawnRate(st, td) {
     var wxId = td.weatherNow.type, wx = D.weather[wxId] || D.weather.sunny, lw = LOC_WX[rt.loc.id];
     // rain thins the crowd by how cold it is, against a dry day; a Rainbow ring lifts every weather penalty
-    var sky = (wxId === 'rainy' || wxId === 'storm' ? 1 - D.rain.cut(td.weatherNow.temp) : wx.traffic) * (lw && lw[wxId] || 1);
+    var sky = wxId === 'rainy' || wxId === 'storm' ? 1 - D.rain.cut(td.weatherNow.temp) : wx.traffic * (lw && lw[wxId] || 1);   // the rain table is the whole cut, beach or not
     if (rt.fx.rainbow > 0) sky = Math.max(sky, D.weather.sunny.traffic);
     // the look draws people over from the next street: outside the interest roll, whose 95% cap a good stand reaches by mid-game
     return TUNE.rate * rt.loc.traffic * sky * rt.ev.traffic * curve(td.t, rt.loc.id) * (0.85 + 0.06 * st.reputation) *
@@ -976,7 +976,7 @@
     c._cold = false;
     if (td.soldOut) { balk(c, 'soldout'); return; }
     var wxWtp = wx.thirst >= 1 ? 1 + 0.4 * (wx.thirst - 1) : 1 - 0.3 * (1 - wx.thirst);
-    c._wtp = TUNE.wtp * rt.loc.wtp * k.wtp * wxWtp * (1 + fl.wtp) * (0.85 + 0.075 * st.reputation) * rt.ev.wtp * (c.group ? TUNE.groupWtp : 0.62 + 0.45 * (rng() + rng())) *
+    c._wtp = TUNE.wtp * rt.loc.wtp * (c.group ? Math.max(k.wtp, 1) : k.wtp) * wxWtp * (1 + fl.wtp) * (0.85 + 0.075 * st.reputation) * rt.ev.wtp * (c.group ? TUNE.groupWtp : 0.62 + 0.45 * (rng() + rng())) *
       (boostOn('golden') ? TUNE.golden : 1) * (1 + TUNE.appealWtp * customAppeal('stand')) * (1 + perkVal('premium'));
     if (st.price > c._wtp) { balk(c, 'pricey'); return; }
     if (!c.group && !roomFor(c)) { c._hover = true; return; }          // long line: they eye it as they walk up (a parade group queues anyway)
@@ -2550,7 +2550,8 @@
     var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);
     ns.franchise = F; ns.custom = st.custom; ns.daily = st.daily; ns.seen = st.seen; ns.items = bag(st, 'items'); ns.rings = bag(st, 'rings');
     ns.tutorial = st.tutorial; ns.tutorial.done = true;
-    ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && m.chapter === 2; });
+    // chapter 2 is kept, and so is the Full set: the items it counts come along too
+    ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && (m.chapter === 2 || m.kind === 'itemKinds'); });
     ns.phase = from;                                    // so the 'phase' event reports where we came from
     rt = null; pendingMilestones = [];
     SS.state = ns;

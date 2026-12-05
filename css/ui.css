@@ -187,8 +187,8 @@
 .daybar-bell:active .daybar-bell-face { transform: translateY(3px); }
 .daybar-bell-face .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
 .daybar-bell:not(.is-cooling) .daybar-bell-face .ico { animation: ss-pulse 1.5s ease-in-out infinite; }
-.daybar-bell.is-cooling .daybar-bell-face { background: #eceef8; }
-.daybar-bell.is-cooling .daybar-bell-face .ico { opacity: .45; }
+.daybar-bell.is-cooling .daybar-bell-face, .daybar-bell.is-shut .daybar-bell-face { background: #eceef8; }
+.daybar-bell.is-cooling .daybar-bell-face .ico, .daybar-bell.is-shut .daybar-bell-face .ico { opacity: .45; }
 .daybar-bell.is-ringing .daybar-bell-face .ico { opacity: 1; animation: ss-wiggle .28s linear infinite; }
 .daybar-bell-cd { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: #fff; background: var(--ink); border-radius: 999px; }
 .daybar-bell-cd:empty { display: none; }
