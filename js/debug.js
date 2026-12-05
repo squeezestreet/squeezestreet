@@ -31,13 +31,16 @@
  *   zest:30          set unspent Golden Zest       perk:brand=3   set a perk level (brand premium seed fame crew tips scout wholesale)
  *   ch2              open Chapter 2 (the Empire goals)
  *   perfect          land a perfect squeeze on the batch being mixed (starts one if none is); put it after 'start'
- *   rush             Rush hour starts about 1 s from now (its heads-up fires at once); put it after 'start'
+ *   items:all=2      hold 2 of every limited item (or items:golden=1); capped at DATA.itemRules.maxEach
+ *   rings:all=3      charge 3 special rings of every kind (or rings:chime=5); capped at DATA.itemRules.maxRings
+ *   parade           the bell turns gold about 1 s from now (Golden Bell Parade, two groups); put it after 'start'
+ *   rain:14          rain now at 14 °C (before 'start': as soon as the day starts)
  *   away:20          pretend the last save was 20 hours ago, so the next Continue pays a welcome gift (edits the save on disk)
  *   daily:3          make day 3 of the daily streak pending now (edits the save on disk too)
  *   greet            run the Continue path again, so 'greet' fires (put it after away / daily)
  * e.g. index.html#debug=new,truck,city:neon,stock,start,groceries   or   #debug=new,ownall,look:stand.paint=squeezy
  *      #debug=new,franchise,franchise,zest:40,open:franchise   or   #debug=new,ch2,stock,start,perfect
- *      #debug=new,stock,start,rush   or   #debug=new,away:20,daily:3,greet
+ *      #debug=new,stock,start,parade   or   #debug=new,items:all=1,rings:all=3,stock,start,rain:15   or   #debug=new,away:20,daily:3,greet
  */
 (function () {
   'use strict';
@@ -94,11 +97,24 @@
     td.squeeze.t0 = td.clock - SS.DATA.squeeze.period * 0.25 * ((st.settings && st.settings.speed) || 1);   // the lemon in the middle of the meter
     Sim.tapStand();
   }
-  // same shape as sim.js rollRush()
-  function rushIn1s(st) {
-    var td = st.today;
-    if (st.phase !== 'day' || !td || SS.debugNoSim) { console.warn('[SS.Debug] rush: open the stand first (start)'); return; }
-    td.rush = { at: td.clock + 1, len: SS.DATA.rush.len, state: 'later', combo: 0, mult: 1, served: 0, bonus: 0, best: 0, tap: -1 };
+  // same shape as sim.js rollParade()
+  function paradeIn1s(st) {
+    var td = st.today, Q = SS.DATA.parade;
+    if (st.phase !== 'day' || !td || SS.debugNoSim) { console.warn('[SS.Debug] parade: open the stand first (start)'); return; }
+    td.parade = { at: td.clock + 1, until: td.clock + 1 + Q.ready, state: 'later', start: 0, sizes: [Q.groupSize[0], Q.groupSize[1]], ids: [], served: 0, bonus: 0, item: null };
+  }
+  function rainNow(t) {
+    var td = SS.state.today;
+    if (!td) return;
+    td.weatherNow = { type: 'rainy', temp: t };
+    SS.emit('weather:change', { type: 'rainy', temp: t });
+  }
+  function rainAtStart(t) { SS.on('day:start', function once() { SS.off('day:start', once); rainNow(t); }); }
+  /** items:all=2 / rings:chime=5 -> set that many in state.items / state.rings */
+  function fill(st, key, a, max) {
+    var kv = a.split('='), n = Math.max(0, Math.min(max, Math.floor(Number(kv[1])) || 0)), bag = st[key] || (st[key] = {});
+    SS.DATA.itemOrder5.forEach(function (id) { if (kv[0] === 'all' || kv[0] === id) bag[id] = n; else if (!(bag[id] >= 0)) bag[id] = 0; });
+    if (kv[0] !== 'all' && SS.DATA.itemOrder5.indexOf(kv[0]) < 0) console.warn('[SS.Debug] unknown item', kv[0]);
   }
   /** Edit the save on disk (and the game in memory, in the morning or after closing), so the next Continue sees it. */
   function patchSave(fn) {
@@ -218,7 +234,14 @@
         if (!fr(st).ch2) { st.franchise.ch2 = true; setTimeout(function () { SS.emit('chapter', { n: 2 }); }, 60); }
         break;
       case 'perfect': perfectSqueeze(st, Sim); break;
-      case 'rush': rushIn1s(st); break;
+      case 'parade': paradeIn1s(st); break;
+      case 'items': fill(st, 'items', a, SS.DATA.itemRules.maxEach); break;
+      case 'rings': fill(st, 'rings', a, SS.DATA.itemRules.maxRings); break;
+      case 'rain':
+        kv = a === '' || !isFinite(Number(a)) ? 15 : Number(a);
+        if (st.phase === 'day' && st.today) rainNow(kv);
+        else rainAtStart(kv);
+        break;
       case 'away': kv = SS.now() - (Number(a) || 0) * 3600000; patchSave(function (o) { o.seen = kv; }); break;
       case 'daily':
         i = Math.max(1, Math.min(7, Math.floor(Number(a)) || 1));

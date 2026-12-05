@@ -44,11 +44,10 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 const deq = (a, b) => { try { require('assert').deepStrictEqual(a, b); return true; } catch (e) { return false; } };
 const CH1 = D.milestones.filter((m) => !m.chapter), CH2 = D.milestones.filter((m) => m.chapter === 2);
-const SQ = D.squeeze, RU = D.rush;
-const RUSH_STATES = ['later', 'soon', 'on', 'done'];
-const rushMult = (combo) => r2(1 + RU.comboStep * Math.min(combo, RU.comboMax));
-const rushNow = () => !!SS.state.today && !!SS.state.today.rush && SS.state.today.rush.state === 'on';
-const rushBegun = () => !!SS.state.today && !!SS.state.today.rush && (SS.state.today.rush.state === 'on' || SS.state.today.rush.state === 'done');
+const SQ = D.squeeze, PA = D.parade, IR = D.itemRules, I5 = D.itemOrder5;
+const PARADE_STATES = ['later', 'ready', 'on', 'done', 'missed'];
+const CONF = { confirmed: true };                  // every purchase, swap and trade-in needs it
+const paradeOf = () => SS.state.today && SS.state.today.parade;
 
 /* ---------------------------------------------------------------- *
  * Shape checks
@@ -58,7 +57,7 @@ function isCustomer(c) {
     (c.dir === 1 || c.dir === -1) && isNum(c.speed) && c.speed >= 0 && STATES.includes(c.state) && isNum(c.stateT) &&
     typeof c.hasDrink === 'boolean' && isNum(c.mood) && c.mood >= -1 && c.mood <= 1 && isNum(c.patience) && c.patience >= 0 && c.patience <= 1 &&
     (c.bubble === null || (isObj(c.bubble) && BUBBLES.includes(c.bubble.type) && isNum(c.bubble.ttl) && c.bubble.ttl > 0 && isNum(c.bubble.max))) &&
-    Number.isInteger(c.qty) && c.qty >= 1 && c.qty <= 4 &&
+    Number.isInteger(c.qty) && c.qty >= 1 && c.qty <= (c.group ? PA.groupSize[1] : 4) && typeof c.group === 'boolean' &&
     (c.regularId === null ? c.streak === 0 && c.mult === 1 : isStr(c.regularId) && isCount(c.streak) && c.mult === SS.loyaltyMult(c.streak));
 }
 /** strict = as stored in state.regulars (a removed regular's last payload may carry 2 strikes) */
@@ -98,8 +97,9 @@ function isResult(r) {
       (['broken', 'saved', 'lost'].includes(g.outcome) ? !BREAKS.includes(g.reason) : g.reason !== '')) return 'regular row ' + JSON.stringify(g);
     if (g.outcome === 'away' && g.streak < 3) return 'away row with a short streak';
   }
-  if (r.rush !== null && !(isObj(r.rush) && isCount(r.rush.served) && isNum(r.rush.bonus) && r.rush.bonus >= 0 && isCount(r.rush.best))) return 'rush ' + JSON.stringify(r.rush);
-  if (!isNum(r.standProfit) || Math.abs(r.standProfit - (r.revenue + r.tips + r.loyalty + (r.rush ? r.rush.bonus : 0) - r.ingredientCost - r.rent - r.boostCost)) > 0.011) return 'stand profit does not add up';
+  if (r.parade !== null && !(isObj(r.parade) && isCount(r.parade.groups) && isCount(r.parade.served) && r.parade.served <= r.parade.groups && isNum(r.parade.bonus) && r.parade.bonus >= 0 &&
+    (r.parade.item === null || I5.includes(r.parade.item)))) return 'parade ' + JSON.stringify(r.parade);
+  if (!isNum(r.standProfit) || Math.abs(r.standProfit - (r.revenue + r.tips + r.loyalty + (r.parade ? r.parade.bonus : 0) - r.ingredientCost - r.rent - r.boostCost)) > 0.011) return 'stand profit does not add up';
   if (r.truck !== null && isTruckDay(r.truck) !== '') return 'truck ' + isTruckDay(r.truck);
   if (Math.abs(r.profit - r.standProfit - (r.truck ? r.truck.profit : 0)) > 0.011) return 'profit is not stand + truck';
   if (r.groceries !== null && !(isObj(r.groceries) && ITEMS.every((it) => isCount(r.groceries[it])))) return 'groceries';
@@ -147,7 +147,7 @@ const SPEC = {
   'perk:buy': (p) => !!D.byId(D.perks, p.id) && Number.isInteger(p.level) && p.level >= 1 && p.level <= D.byId(D.perks, p.id).max && Sim.perkLevel(p.id) === p.level,
   'chapter': (p) => p.n === 2 && SS.state.franchise.ch2 === true,
   'legend': (p) => isObj(p) && SS.state.milestonesDone.includes('legend'),
-  'squeeze:start': (p) => isObj(p) && !!SS.state.today && isObj(SS.state.today.squeeze) && SS.state.today.squeeze.judged === false && !rushNow(),   // no new meter in Rush hour
+  'squeeze:start': (p) => isObj(p) && !!SS.state.today && isObj(SS.state.today.squeeze) && SS.state.today.squeeze.judged === false,
   'squeeze': (p) => GRADES.includes(p.grade) && isCount(p.bonus) && isCount(p.combo) && (p.grade === 'perfect' ? p.bonus >= (SQ.bonus > 0 ? 1 : 0) && p.combo >= 1 : p.bonus === 0 && p.combo === 0),
   'upgrade:buy': (p) => !!D.byId(D.upgrades, p.id) && isNum(p.level) && p.level >= 1,
   'flavor:buy': (p) => !!D.byId(D.flavors, p.id),
@@ -161,11 +161,10 @@ const SPEC = {
   'regular:new': (p) => isRegular(p.regular, true) && isCustomer(p.c) && p.c.regularId === p.regular.id && p.regular.streak === 1 && p.c.seed === p.regular.seed,
   'regular:visit': (p) => isRegular(p.regular, true) && isCustomer(p.c) && p.c.regularId === p.regular.id && p.c.kind === p.regular.kind && p.c.seed === p.regular.seed,
   'regular:streak': (p) => isRegular(p.regular, true) && isCustomer(p.c) && p.streak >= 1 && p.streak === p.regular.streak && p.mult === SS.loyaltyMult(p.streak),
-  'regular:broken': (p) => isRegular(p.regular, false) && isCustomer(p.c) && BREAKS.includes(p.reason) && typeof p.shielded === 'boolean' && (p.shielded || p.regular.streak === 0) &&
-    !(p.reason === 'wait' && rushBegun()),        // the line a rush leaves never costs a regular their streak
+  'regular:broken': (p) => isRegular(p.regular, false) && isCustomer(p.c) && BREAKS.includes(p.reason) && typeof p.shielded === 'boolean' && (p.shielded || p.regular.streak === 0),
   'regular:lost': (p) => isRegular(p.regular, false) && p.regular.strikes === 2,
   'loyalty': (p) => isCustomer(p.c) && isStr(p.c.regularId) && isNum(p.amount) && p.amount > 0 && p.mult > 1 && p.mult === p.c.mult,
-  'dealer:buy': (p) => (p.kind === 'boost' ? !!D.byId(D.boosts, p.id) : p.kind === 'limited' && !!(D.byId(D.flavors, p.id) || {}).limited) && isNum(p.cost) && p.cost > 0 &&
+  'dealer:buy': (p) => (p.kind === 'boost' ? !!D.byId(D.boosts, p.id) : p.kind === 'item' ? I5.includes(p.id) : p.kind === 'limited' && !!(D.byId(D.flavors, p.id) || {}).limited) && isNum(p.cost) && p.cost > 0 &&
     !!SS.state.dealer && SS.state.dealer.day === SS.state.day,          // only ever bought on a day Dex is in town
   'boost:on': (p) => !!D.byId(D.boosts, p.id),
   'truck:buy': (p) => isObj(p) && isObj(SS.state.truck),
@@ -179,11 +178,18 @@ const SPEC = {
   'groceries': (p) => isObj(p.items) && ITEMS.every((it) => isCount(p.items[it])) && ITEMS.filter((it) => p.items[it] > 0).length >= 2,
   // the first five minutes
   'gift': (p) => isNum(p.amount) && p.amount > 0 && p.why === 'upgrade' && SS.state.phase === 'prep' && SS.state.day === D.starter.grantDay,
-  'rush:soon': (p) => isNum(p.eta) && p.eta >= 0 && p.eta <= RU.warn + 1e-9 && Sim.rushInfo().state === 'soon',
-  'rush:start': (p) => p.len === RU.len && Sim.rushInfo().state === 'on',
-  'rush:tap': (p) => isCount(p.combo) && p.combo >= 1 && p.mult === rushMult(p.combo) && rushNow(),
-  'rush:bonus': (p) => isNum(p.amount) && p.amount > 0 && isCount(p.combo) && p.mult === rushMult(p.combo) && p.x === SS.W.STAND_X && rushNow(),
-  'rush:end': (p) => isCount(p.served) && isNum(p.bonus) && p.bonus >= 0 && isCount(p.best) && SS.state.today.rush.state === 'done' && SS.state.stats.bestRush >= p.served,
+  // items, rings and the Golden Bell Parade
+  'parade:ready': (p) => isNum(p.until) && Sim.paradeInfo().state === 'ready' && SS.state.today.bell.cd === 0,
+  'parade:missed': (p) => isObj(p) && paradeOf().state === 'missed',
+  'parade:start': (p) => p.len === PA.len && Number.isInteger(p.groups) && p.groups >= PA.groups[0] && p.groups <= PA.groups[1] && Sim.paradeInfo().state === 'on',
+  'parade:group': (p) => isCustomer(p.c) && p.c.group === true && p.size === p.c.qty && p.size >= PA.groupSize[0] && p.size <= PA.groupSize[1],
+  'parade:serve': (p) => isCustomer(p.c) && p.c.group === true && Number.isInteger(p.size) && p.size >= PA.groupSize[0] && isNum(p.paid) && p.paid > 0,
+  'parade:end': (p) => isCount(p.groups) && isCount(p.served) && p.served <= p.groups && isNum(p.bonus) && p.bonus >= 0 && (p.item === null || I5.includes(p.item)) && paradeOf().state === 'done',
+  'item:get': (p) => I5.includes(p.id) && Number.isInteger(p.n) && p.n >= 1 && ['dex', 'shop', 'parade', 'swap'].includes(p.from) && SS.state.items[p.id] <= IR.maxEach,
+  'item:swap': (p) => isObj(p.swap) && !!D.byId(IR.swaps, p.swap.id),
+  'item:exchange': (p) => I5.includes(p.id) && p.rings === D.items5[p.id].charges && SS.state.rings[p.id] <= IR.maxRings,
+  'ring:special': (p) => I5.includes(p.id) && isNum(p.len) && p.len >= 0,
+  'ring:end': (p) => I5.includes(p.id),
   'greet': (p) => isNum(p.welcome) && p.welcome >= 0 && isNum(p.hours) && p.hours >= 0 && (p.welcome > 0 || p.daily !== null) &&
     (p.daily === null || (Number.isInteger(p.daily.day) && p.daily.day >= 1 && p.daily.day <= 7 && Array.isArray(p.daily.rewards) && p.daily.rewards.length === 7 &&
       p.daily.reward === p.daily.rewards[p.daily.day - 1] && p.daily.rewards.every((x, i) => isNum(x) && x >= D.daily.cash[i]))),
@@ -234,14 +240,14 @@ function checkState(tag) {
   if (st.phase === 'prep' || st.phase === 'day') {
     if (st.day < 2) ok(st.dealer === null && Sim.dealerInfo().present === false, tag + ': no Dex on day 1');
     else if (st.dealer === null) {                        // a day Dex stays away
-      const info = Sim.dealerInfo(), no = Sim.buyDeal('flyers');
+      const info = Sim.dealerInfo(), no = Sim.buyDeal('flyers', CONF);
       ok(info.present === false && info.line === '' && info.offers.length === 0 && Array.isArray(info.active), tag + ': dealerInfo on a day Dex stays away');
       ok(!no.ok && no.reason === 'Dex is not in town today.', tag + ': buyDeal on a day Dex stays away: ' + JSON.stringify(no));
     } else {
       const dl = st.dealer, info = Sim.dealerInfo();
-      ok(isObj(dl) && dl.day === st.day && Array.isArray(dl.offers) && dl.offers.length <= 4 && dl.offers.filter((o) => o.kind === 'boost').length <= 3, tag + ': dealer stock');
+      ok(isObj(dl) && dl.day === st.day && Array.isArray(dl.offers) && dl.offers.length <= 5 && dl.offers.filter((o) => o.kind === 'boost').length <= 3 && dl.offers.filter((o) => o.kind === 'item').length <= 1, tag + ': dealer stock');
       ok(new Set(dl.offers.map((o) => o.id)).size === dl.offers.length && dl.offers.every((o) => typeof o.sold === 'boolean' &&
-        (o.kind === 'boost' ? !!D.byId(D.boosts, o.id) : o.kind === 'limited' && !!(D.byId(D.flavors, o.id) || {}).limited)), tag + ': dealer offers');
+        (o.kind === 'boost' ? !!D.byId(D.boosts, o.id) : o.kind === 'item' ? I5.includes(o.id) : o.kind === 'limited' && !!(D.byId(D.flavors, o.id) || {}).limited)), tag + ': dealer offers');
       ok(info.present && isStr(info.line) && info.offers.length === dl.offers.length && info.offers.every((o) => isStr(o.name) && isStr(o.desc) && isStr(o.icon) &&
         /^#[0-9A-Fa-f]{6}$/.test(o.color) && isNum(o.cost) && o.cost > 0 && typeof o.sold === 'boolean' && typeof o.canBuy === 'boolean' &&
         typeof o.reason === 'string' && o.canBuy === (o.reason === '')), tag + ': dealerInfo shape');
@@ -270,16 +276,18 @@ function checkState(tag) {
     Array.isArray(F.history) && F.history.length <= D.franchise.historyMax && F.history.every((h) => isCount(h.n) && h.n >= 1 && isCount(h.day) && isNum(h.earnings) && isCount(h.cups) && isCount(h.zest)), () => tag + ': franchise ' + JSON.stringify(F));
   ok(isCount(st.stats.perfect), tag + ': stats.perfect');
   // the first five minutes
-  ok(['bells', 'tipsTaken', 'bestRush'].every((k) => isCount(st.stats[k])), () => tag + ': starter stats ' + JSON.stringify(st.stats));
+  ok(['bells', 'tipsTaken', 'bestParade'].every((k) => isCount(st.stats[k])), () => tag + ': starter stats ' + JSON.stringify(st.stats));
+  ok(isObj(st.items) && isObj(st.rings) && Object.keys(st.items).length === I5.length && Object.keys(st.rings).length === I5.length &&
+    I5.every((id) => isCount(st.items[id]) && st.items[id] <= IR.maxEach && isCount(st.rings[id]) && st.rings[id] <= IR.maxRings), () => tag + ': items / rings ' + JSON.stringify([st.items, st.rings]));
   ok(isNum(st.seen) && st.seen >= 0 && isObj(st.daily) && (st.daily.last === '' || /^\d{4}-\d\d-\d\d$/.test(st.daily.last)) && isCount(st.daily.streak) && st.daily.streak <= 7, tag + ': seen / daily');
   const di = Sim.dailyInfo();
   ok(typeof di.pending === 'boolean' && Number.isInteger(di.day) && di.day >= (di.pending ? 1 : 0) && di.day <= 7 && di.rewards.length === 7 && di.rewards.every((x, i) => isNum(x) && x >= D.daily.cash[i]) &&
     di.reward === (di.day ? di.rewards[di.day - 1] : 0) && di.streak === st.daily.streak, () => tag + ': dailyInfo ' + JSON.stringify(di));
-  const R = st.today && st.today.rush, ri = Sim.rushInfo();
-  ok(ri === null ? !(st.phase === 'day' && R)
-    : st.phase === 'day' && RUSH_STATES.includes(ri.state) && ri.state === R.state && ri.at === R.at && ri.len === R.len && isNum(ri.left) && (ri.state === 'on' ? ri.left >= 0 && ri.left <= ri.len : ri.left === 0) && isCount(ri.combo) && ri.mult === rushMult(ri.combo) &&
-      isCount(ri.served) && isNum(ri.bonus) && ri.bonus >= 0 && isCount(ri.best) && ri.best >= ri.combo && (ri.state === 'later' || ri.state === 'soon' ? ri.served === 0 && ri.bonus === 0 && ri.best === 0 : true), () => tag + ': rushInfo ' + JSON.stringify(ri));
-  if (st.phase === 'day') ok(st.day >= RU.firstDay ? isObj(R) : R === null, tag + ': a rush every day from day ' + RU.firstDay);
+  const PD = st.today && st.today.parade, pa = Sim.paradeInfo();
+  ok(pa === null ? !(st.phase === 'day' && PD)
+    : st.phase === 'day' && PARADE_STATES.includes(pa.state) && pa.state === PD.state && pa.at === PD.at && isNum(pa.left) && pa.left >= 0 && pa.groups === PD.sizes.length &&
+      isCount(pa.served) && pa.served <= pa.groups && isNum(pa.bonus) && pa.bonus >= 0 && (pa.state === 'on' || pa.state === 'done' ? true : pa.served === 0 && pa.bonus === 0), () => tag + ': paradeInfo ' + JSON.stringify(pa));
+  if (st.phase === 'day') ok(st.day >= PA.firstDay ? isObj(PD) : PD === null, tag + ': a golden bell every day from day ' + PA.firstDay);
   ok(F.ch2 || st.milestonesDone.every((id) => !D.byId(D.milestones, id).chapter), tag + ': a chapter-2 goal done while chapter 2 is locked');
   ok(!st.milestonesDone.includes(D.milestones.find((m) => m.final).id) || F.ch2, tag + ': mogul done but chapter 2 locked');
   const fi = Sim.franchiseInfo();
@@ -337,7 +345,7 @@ function naiveBot(price) {
 function competentBot() {
   const log = { firstUpgrade: null, canAfford: null, loc: {}, mogul: null, deals: {} };
   let polishFloor = 0, golden = false;
-  let tapAcc = 0, rushAcc = 0, boost = 1;
+  let tapAcc = 0, boost = 1;
   const wxPull = (type) => D.weather[type].traffic * D.weather[type].thirst;
   const FLOW = ['pitcher', 'juicer', 'helper', 'speaker', 'awning'];      // things that move the line
   function cheapest(st, only) {
@@ -383,14 +391,14 @@ function competentBot() {
     const spare = !!lr && lr.people.wait + lr.people.quit < lr.people.served * 0.1;              // the line kept up yesterday
     const shaky = !!lr && lr.regulars.some((g) => g.outcome !== 'streak' && g.outcome !== 'new' && g.outcome !== 'closed' && g.outcome !== 'away');
     for (const o of deal.offers) {
-      if (!o.canBuy || st.cash - o.cost < reserve) continue;
+      if (!o.canBuy || o.kind === 'item' || st.cash - o.cost < reserve) continue;      // items: their own tests
       const fl = D.byId(D.flavors, o.id), cur = D.byId(D.flavors, st.flavor);
       const want = o.kind === 'limited' ? fl.wtp > cur.wtp && o.cost <= Math.min(cap, (st.cash - reserve) * 0.5)
         : o.id === 'golden' ? fine && o.cost <= profit * 0.2
           : o.id === 'flyers' ? fine && spare && o.cost <= profit * 0.15
             : o.id === 'shield' ? streak >= 6 && shaky && o.cost <= profit * 0.15
               : o.id === 'hype' ? st.regulars.length >= 6 && o.cost <= profit * 0.12 : false;
-      if (!want || !Sim.buyDeal(o.id).ok) continue;
+      if (!want || !Sim.buyDeal(o.id, CONF).ok) continue;
       log.deals[o.id] = (log.deals[o.id] || 0) + 1;
       if (o.kind === 'limited') Sim.setPrice(st.price * (1 + fl.wtp) / (1 + cur.wtp));
       if (o.id === 'golden') { Sim.setPrice(st.price * 1.2); golden = true; }
@@ -439,10 +447,8 @@ function competentBot() {
       const td = st.today;
       if (!td) return;
       for (let i = td.tips.length - 1; i >= 0; i--) if (td.tips[i].ttl < 6) Sim.collectTip(td.tips[i].id);
-      if (td.bell.cd <= 0) Sim.ringBell();
-      const rush = Sim.rushInfo();
-      if (rush && rush.state === 'on') { rushAcc += dt; if (rushAcc >= 0.2) { rushAcc = 0; Sim.tapStand(); } }    // Rush hour: tap fast to keep the combo going
-      else if (td.pitcher.brew !== null) { tapAcc += dt; if (tapAcc >= 0.5) { tapAcc = 0; Sim.tapStand(); } }
+      if (td.bell.cd <= 0) Sim.ringBell();               // the golden bell too, the moment it glows (its ready sets the cooldown to 0)
+      if (td.pitcher.brew !== null) { tapAcc += dt; if (tapAcc >= 0.5) { tapAcc = 0; Sim.tapStand(); } }
     },
     after(st) {
       if (log.mogul === null && st.won) log.mogul = st.day;
@@ -762,8 +768,8 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   runDay((s) => {
     if (bought || s.today.t < 0.3) return false;
     early = new Set(cap.of('regular:visit').map((p) => p.regular.id)).size;
-    bought = Sim.buyDeal('hype');
-    ok(!Sim.buyDeal('hype').ok, 'the same boost cannot be bought twice');
+    bought = Sim.buyDeal('hype', CONF);
+    ok(!Sim.buyDeal('hype', CONF).ok, 'the same boost cannot be bought twice');
     return false;
   });
   cap.stop();
@@ -771,7 +777,7 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   ok(early < 12 && new Set(cap.of('regular:visit').map((p) => p.regular.id)).size === 12, 'mid-day hype: everyone not already coming turns up later (' + early + ' before)');
   ok(early < 12 && new Set(cap.of('regular:visit').map((p) => p.regular.id)).size === 12, 'mid-day hype: everyone not already coming turns up later (' + early + ' before)');
   const lrh = SS.state.lastResult;
-  ok(lrh.boostCost > 0 && Math.abs(lrh.profit - (lrh.revenue + lrh.tips + lrh.loyalty + (lrh.rush ? lrh.rush.bonus : 0) - lrh.ingredientCost - lrh.rent - lrh.boostCost)) < 0.011, 'boost cost is taken out of the day\'s profit');
+  ok(lrh.boostCost > 0 && Math.abs(lrh.profit - (lrh.revenue + lrh.tips + lrh.loyalty + (lrh.parade ? lrh.parade.bonus : 0) - lrh.ingredientCost - lrh.rent - lrh.boostCost)) < 0.011, 'boost cost is taken out of the day\'s profit');
 }
 
 /* Dex: boosts are priced for where you open, he never takes Grandma's money, and Hype is not sold too late */
@@ -780,13 +786,13 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   wellRun(st, [mkReg(1, 'elder', 4)], 0.8);
   st.unlockedLocations.push('carnival'); st.cash = 3000;
   st.dealer = { day: st.day, offers: [{ id: 'golden', kind: 'boost', sold: false }, { id: 'hype', kind: 'boost', sold: false }] };
-  ok(Sim.buyDeal('golden').ok && !Sim.setLocation('carnival').ok && st.location === 'street', 'no moving the stand after buying a boost priced for this spot');
+  ok(Sim.buyDeal('golden', CONF).ok && !Sim.setLocation('carnival').ok && st.location === 'street', 'no moving the stand after buying a boost priced for this spot');
 
   st = morningOf(4243, 5);
   st.stock = { lemons: 0, sugar: 0, ice: 0, cups: 0 }; st.cash = 10;
   st.dealer = { day: st.day, offers: [{ id: 'turbo', kind: 'boost', sold: false }, { id: 'lucky', kind: 'boost', sold: false }] };
   const loans = capture(['cash']);
-  Sim.buyDeal('turbo'); Sim.buyDeal('lucky');
+  Sim.buyDeal('turbo', CONF); Sim.buyDeal('lucky', CONF);
   loans.stop();
   ok(!loans.of('cash').some((p) => p.reason === 'loan') && st.cash >= 0 && Sim.dealerInfo().offers.some((o) => !o.canBuy && /supplies/.test(o.reason)),
     'Dex should not sell what Grandma would have to pay back: cash ' + st.cash + ' ' + JSON.stringify(Sim.dealerInfo().offers.map((o) => o.reason)));
@@ -795,7 +801,7 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   wellRun(st, [mkReg(1, 'elder', 4), mkReg(2, 'kid', 2)], 0.8);
   st.dealer = { day: st.day, offers: [{ id: 'hype', kind: 'boost', sold: false }] };
   let late = null;
-  runDay((s) => { if (!late && s.today.t > 0.9) late = Sim.buyDeal('hype'); return false; });
+  runDay((s) => { if (!late && s.today.t > 0.9) late = Sim.buyDeal('hype', CONF); return false; });
   ok(late && !late.ok && SS.state.lastResult.boostCost === 0, 'Hype is not sold when regulars could no longer make it: ' + JSON.stringify(late));
 }
 
@@ -997,19 +1003,19 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   const cap = capture(['dealer:buy', 'flavor:buy', 'flavor:set', 'milestone']);
   const offer = Sim.dealerInfo().offers.find((o) => o.id === 'cotton');
   ok(offer && offer.kind === 'limited' && offer.cost === D.byId(D.flavors, 'cotton').cost && offer.color === D.byId(D.flavors, 'cotton').color && offer.canBuy, 'Dex offers the limited flavor at its price, in its colour');
-  ok(Sim.buyDeal('cotton').ok && st.flavors.includes('cotton') && st.flavor === 'cotton', 'buying a limited flavor from Dex in the morning makes it yours and pours it');
+  ok(Sim.buyDeal('cotton', CONF).ok && st.flavors.includes('cotton') && st.flavor === 'cotton', 'buying a limited flavor from Dex in the morning makes it yours and pours it');
   ok(cap.of('dealer:buy').length === 1 && cap.of('dealer:buy')[0].kind === 'limited' && cap.of('flavor:buy').length === 1 && cap.of('flavor:set').length === 1, 'dealer:buy, flavor:buy and flavor:set fire');
   ok(cap.of('milestone').some((m) => m.id === 'flavor'), 'a limited flavor counts for the Mixologist goal');
   cap.stop();
   ok(Sim.setFlavor('classic').ok && Sim.setFlavor('cotton').ok && Sim.flavorInfo('cotton').owned, 'an owned limited flavor can be switched to and from');
-  ok(!Sim.buyDeal('cotton').ok, 'a limited flavor cannot be bought twice');
+  ok(!Sim.buyDeal('cotton', CONF).ok, 'a limited flavor cannot be bought twice');
 }
 
 /* Dex: never on day 1, never re-rolled by a reload, deterministic */
 {
   let st = morningOf(8080, 1);
   ok(st.dealer === null && !Sim.dealerInfo().present, 'no Dex on day 1');
-  const r1 = Sim.buyDeal('flyers');
+  const r1 = Sim.buyDeal('flyers', CONF);
   ok(!r1.ok && isStr(r1.reason), 'buyDeal on day 1 explains why not');
   let visitDay = 0, awayDay = 0;                         // a day he comes and a day he stays away, after day 3
   for (let d = 4; d < 40 && !(visitDay && awayDay); d++) { st = morningOf(8080, d); if (st.dealer && !visitDay) visitDay = d; if (!st.dealer && !awayDay) awayDay = d; }
@@ -1020,7 +1026,7 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   ok(JSON.stringify(st.dealer) === first, 'the same seed and day give the same stock');
   st.cash = 500;
   const pick = st.dealer.offers.find((o) => o.kind === 'boost' && Sim.dealerInfo().offers.find((x) => x.id === o.id).canBuy);
-  ok(!!pick && Sim.buyDeal(pick.id).ok && Sim.boostActive(pick.id), 'buy a boost in the morning');
+  ok(!!pick && Sim.buyDeal(pick.id, CONF).ok && Sim.boostActive(pick.id), 'buy a boost in the morning');
   const afterBuy = JSON.parse(JSON.stringify(SS.state));
   SS.state = null; Sim.init(); Sim.continueGame();
   ok(JSON.stringify(SS.state.dealer) === JSON.stringify(afterBuy.dealer) && SS.state.cash === afterBuy.cash && SS.state.boosts.includes(pick.id) &&
@@ -1030,13 +1036,13 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   const s = SS.state, fails = {};
   s.dealer.offers = [{ id: 'flyers', kind: 'boost', sold: true }, { id: 'golden', kind: 'boost', sold: false }, { id: 'shield', kind: 'boost', sold: false }, { id: 'turbo', kind: 'boost', sold: false }];
   s.boosts = ['golden']; s.boostCost = 8; s.regulars = [];
-  fails.unknown = Sim.buyDeal('nope');
-  fails.notToday = Sim.buyDeal('lucky');
-  fails.sold = Sim.buyDeal('flyers');
-  fails.active = Sim.buyDeal('golden');
-  fails.useless = Sim.buyDeal('shield');
-  s.cash = 0; fails.cash = Sim.buyDeal('turbo');
-  s.cash = 500; s.phase = 'results'; fails.results = Sim.buyDeal('turbo');
+  fails.unknown = Sim.buyDeal('nope', CONF);
+  fails.notToday = Sim.buyDeal('lucky', CONF);
+  fails.sold = Sim.buyDeal('flyers', CONF);
+  fails.active = Sim.buyDeal('golden', CONF);
+  fails.useless = Sim.buyDeal('shield', CONF);
+  s.cash = 0; fails.cash = Sim.buyDeal('turbo', CONF);
+  s.cash = 500; s.phase = 'results'; fails.results = Sim.buyDeal('turbo', CONF);
   s.phase = 'prep';
   const want = { unknown: /Dex/, notToday: /Dex/, sold: /Sold out/, active: /Already/, useless: /regulars/, cash: /more/, results: /packed up/ };
   Object.keys(want).forEach((k) => ok(fails[k] && fails[k].ok === false && want[k].test(fails[k].reason), 'buyDeal failure "' + k + '" needs a reason that says what is wrong: ' + JSON.stringify(fails[k])));
@@ -1044,7 +1050,7 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   // a day he stays away: nothing for sale, all day, and a reload does not bring him
   st = morningOf(8080, awayDay);
   checkState('a day without Dex');
-  const away = Sim.buyDeal('flyers');
+  const away = Sim.buyDeal('flyers', CONF);
   ok(st.dealer === null && !away.ok && away.reason === 'Dex is not in town today.', 'no deals on a day Dex stays away: ' + JSON.stringify(away));
   SS.state = null; Sim.init(); Sim.continueGame();
   ok(SS.state.day === awayDay && SS.state.dealer === null && !Sim.dealerInfo().present, 'a reload on a day Dex stays away does not bring him');
@@ -1056,7 +1062,7 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   Sim.closeEarly();
   ok(SS.state.phase === 'results' && SS.state.dealer === null, 'and closes as usual');
   Sim.init();
-  ok(!Sim.buyDeal('flyers').ok && !Sim.dealerInfo().present && Sim.regularsInfo().length === 0 && Sim.boostActive('flyers') === false, 'title screen: no Dex, no regulars');
+  ok(!Sim.buyDeal('flyers', CONF).ok && !Sim.dealerInfo().present && Sim.regularsInfo().length === 0 && Sim.boostActive('flyers') === false, 'title screen: no Dex, no regulars');
 }
 
 /* Dex's calendar over many seeds x 200 days: always day 2, about 45% of days, never more than 3 days in a row away;
@@ -1733,7 +1739,7 @@ function playRun(bot, maxDays, tag) {
   ok(ns.day === 1 && ns.phase === 'prep' && ns.seed === 9090 && ns.v === 3 && ns.lifetimeEarnings === 0 && ns.lifetimeCups === 0 && ns.won === false && ns.truck === null &&
     ns.regulars.length === 0 && ns.nextRegular === 1 && ns.history.length === 0 && ns.lastResult === null && deq(ns.flavors, ['classic']) && ns.flavor === 'classic' &&
     D.upgrades.every((u) => ns.upgrades[u.id] === 0) && ns.location === 'street' && ns.boosts.length === 0 && ns.groceriesLast === 0 && ITEMS.every((it) => ns.stock[it] === 0) &&
-    deq(ns.stats, { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0, bells: 0, tipsTaken: 0, bestRush: 0 }) && deq(ns.recipe, { lemons: D.recipe.lemons.start, sugar: D.recipe.sugar.start, ice: D.recipe.ice.start }) &&
+    deq(ns.stats, { days: 0, bestProfit: 0, bestCups: 0, tips: 0, served: 0, bestStreak: 0, perfect: 0, bells: 0, tipsTaken: 0, bestParade: 0 }) && deq(ns.recipe, { lemons: D.recipe.lemons.start, sugar: D.recipe.sugar.start, ice: D.recipe.ice.start }) &&
     ns.price === D.price.start, 'everything else starts over: ' + JSON.stringify({ day: ns.day, truck: ns.truck, stats: ns.stats, flavors: ns.flavors }));
   // perks shape the new franchise
   ok(deq(ns.unlockedLocations, ['street', 'park']), 'Location scout 1 opens Meadow Park: ' + ns.unlockedLocations);
@@ -1965,7 +1971,7 @@ function playRun(bot, maxDays, tag) {
 }
 
 /* ---------------------------------------------------------------- *
- * The first five minutes: starter goals, a sure first upgrade, scripted first days, Rush hour, welcome back + daily streak
+ * The first five minutes: starter goals, a sure first upgrade, scripted first days, welcome back + daily streak (Rush hour is gone)
  * ---------------------------------------------------------------- */
 const STARTER = D.milestones.filter((m) => m.starter);
 const goal = (id) => D.byId(D.milestones, id);
@@ -2041,8 +2047,9 @@ function aimPerfect() {
   cap.stop();
   checkState('pre-five save');
   const st = SS.state;
-  ok(st.stats.bells === 0 && st.stats.tipsTaken === 0 && st.stats.bestRush === 0 && st.stats.perfect === 2 && st.seen === 0 && deq(st.daily, { last: '', streak: 0 }) &&
-    st.lastResult.rush === null && st.cash === 40, 'new fields start at zero: ' + JSON.stringify([st.stats, st.seen, st.daily, st.lastResult.rush]));
+  ok(st.stats.bells === 0 && st.stats.tipsTaken === 0 && st.stats.bestParade === 0 && st.stats.perfect === 2 && st.seen === 0 && deq(st.daily, { last: '', streak: 0 }) &&
+    st.lastResult.parade === null && st.cash === 40 && I5.every((id) => st.items[id] === 0 && st.rings[id] === 0),
+    'new fields start at zero: ' + JSON.stringify([st.stats, st.seen, st.daily, st.lastResult.parade, st.items, st.rings]));
   const g = cap.of('greet');
   ok(!cap.of('cash').length && g.length === 1 && g[0].welcome === 0 && g[0].daily && g[0].daily.day === 1,
     'no welcome gift (the old save never said when it was saved), but day 1 of the streak is waiting: ' + JSON.stringify(g));
@@ -2052,11 +2059,14 @@ function aimPerfect() {
   ok(Sim.startDay().ok && paysNow('bell1', () => Sim.ringBell()).n === 1, 'an old save earns Ding ding as it plays');
   Sim.closeEarly();
   disk.set(SS.SAVE_KEY, JSON.stringify({ v: 3, phase: 'prep', day: 4, cash: 40, seed: 8, seen: -5, daily: { last: 'yesterday', streak: 99 },
-    stats: { bells: 'x', tipsTaken: 2.7, bestRush: -3 }, lastResult: { day: 3, rush: { served: 4.6, bonus: -2, best: 'x' } } }));
+    stats: { bells: 'x', tipsTaken: 2.7, bestParade: -3 }, items: { megaphone: 99, chime: -2, golden: 'x', bogus: 5 }, rings: { rainbow: 4.8, friend: 1e9 },
+    lastResult: { day: 3, rush: { served: 4.6, bonus: 2, best: 9 }, parade: { groups: 3.7, served: 9, bonus: -2, item: 'nope' } } }));
   ok(Sim.continueGame(), 'a junk save loads');
   checkState('junk five save');
-  ok(SS.state.stats.bells === 0 && SS.state.stats.tipsTaken === 2 && SS.state.stats.bestRush === 0 && SS.state.seen === 0 && deq(SS.state.daily, { last: '', streak: 7 }) &&
-    deq(SS.state.lastResult.rush, { served: 4, bonus: 0, best: 0 }), 'junk cleaned: ' + JSON.stringify([SS.state.stats, SS.state.seen, SS.state.daily, SS.state.lastResult.rush]));
+  ok(SS.state.stats.bells === 0 && SS.state.stats.tipsTaken === 2 && SS.state.stats.bestParade === 0 && SS.state.seen === 0 && deq(SS.state.daily, { last: '', streak: 7 }) &&
+    deq(SS.state.lastResult.parade, { groups: 3, served: 3, bonus: 0, item: null }) && !('rush' in SS.state.lastResult) &&
+    deq(SS.state.items, { megaphone: IR.maxEach, chime: 0, rainbow: 0, friend: 0, golden: 0 }) && deq(SS.state.rings, { megaphone: 0, chime: 0, rainbow: 4, friend: IR.maxRings, golden: 0 }),
+    'junk cleaned (an old Rush hour result line is dropped): ' + JSON.stringify([SS.state.stats, SS.state.seen, SS.state.daily, SS.state.lastResult.parade, SS.state.items, SS.state.rings]));
   disk.set(SS.SAVE_KEY, JSON.stringify({ v: 3, phase: 'prep', day: 4, cash: 40, seed: 8, seen: NOW - 1000, daily: { last: '2020-02-30', streak: 3.9 } }));
   ok(Sim.continueGame() && SS.state.seen === NOW - 1000 && deq(SS.state.daily, { last: '2020-02-30', streak: 3 }), 'well-formed fields are kept: ' + JSON.stringify([SS.state.seen, SS.state.daily]));
 }
@@ -2130,155 +2140,214 @@ function eventLike(e) { return isEvent(e) && e !== null; }
   ok(SS.state.day === 3 && c.of('gift').length === 0, 'only on day ' + D.starter.grantDay);
 }
 
-/* Rush hour */
+/* Limited items, special rings, the Golden Bell Parade, closing time, rain, and purchase safety */
 {
-  // when: never on day 1, inside the window from day 2, fixed by (seed, day)
-  const ats = [];
-  for (const seed of [5, 6, 7, 8]) for (const day of [1, 2, 3, 9]) {
-    const st = morningOf(seed, day);
-    wellRun(st, null, 1.0);
-    Sim.startDay();
-    const R = SS.state.today.rush;
-    if (day < RU.firstDay) ok(R === null && Sim.rushInfo() === null, 'no rush on day 1');
-    else {
-      ok(isObj(R) && R.at >= RU.window[0] * SS.DAY_LENGTH - 0.05 && R.at <= RU.window[1] * SS.DAY_LENGTH + 0.05 && Sim.rushInfo().state === 'later', 'the rush starts inside its window: ' + JSON.stringify(R));
-      ats.push(seed + '/' + day + ':' + R.at);
-    }
-    Sim.closeEarly();
-    ok(Sim.rushInfo() === null, 'rushInfo is null after closing');
-  }
-  const again = [];
-  for (const seed of [5, 6, 7, 8]) for (const day of [2, 3, 9]) { morningOf(seed, day); wellRun(SS.state, null, 1.0); Sim.startDay(); again.push(seed + '/' + day + ':' + SS.state.today.rush.at); Sim.closeEarly(); }
-  ok(deq(ats, again) && new Set(ats.map((x) => x.split(':')[1])).size > 4, 'the same seed and day give the same rush time: ' + ats.join(' '));
+  const zero = () => ({ megaphone: 0, chime: 0, rainbow: 0, friend: 0, golden: 0 });
+  // --- purchase safety (a player's report: a Dex deal bought itself): nothing changes without confirmed: true
+  let st = morningOf(31, 4);
+  st.cash = 2000; st.items = zero(); st.items.megaphone = 2; st.items.chime = 1;
+  st.dealer = { day: st.day, offers: [{ id: 'flyers', kind: 'boost', sold: false }, { id: 'cotton', kind: 'limited', sold: false }, { id: 'friend', kind: 'item', sold: false }] };
+  const snap = () => JSON.stringify([st.cash, st.items, st.rings, st.dealer, st.boosts, st.flavors, st.flavor]);
+  const before = snap();
+  const refused = [Sim.buyDeal('flyers'), Sim.buyDeal('cotton', {}), Sim.buyDeal('friend', { confirmed: 'yes' }), Sim.buyItem('megaphone'),
+    Sim.buyItem('chime', { confirmed: 1 }), Sim.swapItems('m2c'), Sim.exchangeItem('chime', null)];
+  ok(refused.every((r) => r && r.ok === false && isStr(r.reason)) && snap() === before, 'purchase safety: nothing is bought, swapped or traded in without confirmed: true: ' + JSON.stringify(refused));
+  const cash0 = st.cash, dexCost = D.items5.friend.dexCost;
+  ok(Sim.buyDeal('friend', CONF).ok && st.items.friend === 1 && st.cash === r2(cash0 - dexCost), 'Dex sells an item once it is confirmed');
+  const again = [Sim.buyDeal('friend', CONF), Sim.buyDeal('friend', CONF)];
+  ok(again.every((r) => !r.ok) && st.items.friend === 1 && st.cash === r2(cash0 - dexCost), 'repeated confirmed buys of one offer buy it once: ' + JSON.stringify(again));
+  ok(Sim.dealerInfo().offers.some((o) => o.kind === 'item' && o.id === 'friend' && o.sold && o.rarity === 'epic'), 'dealerInfo shows the item offer, sold, with its rarity');
 
-  /** play one rush day at `speed`, tapping every `every` REAL seconds while it is on (0 = never) -> what happened */
-  function rushDay(seed, speed, every, opts) {
-    opts = opts || {};
-    const st = morningOf(seed, 4);
-    wellRun(st, null, 1.0);
-    st.upgrades.helper = 0;                  // a slower counter, so the line stays full and every tap has something to do
-    st.settings.speed = speed;
-    const cap = capture(['rush:soon', 'rush:start', 'rush:tap', 'rush:bonus', 'rush:end', 'squeeze:start', 'squeeze', 'sale', 'milestone', 'brew:tap', 'customer:balk']);
-    ok(Sim.startDay().ok, 'rush day');
-    SS.state.weather = { type: 'sunny', temp: 26 }; SS.state.today.weatherNow = { type: 'sunny', temp: 26 };
-    const td = SS.state.today, R = td.rush, states = [], rows = [];
-    let lastTap = -1, soonAt = -1, startAt = -1, stopped = null;
-    const taps = [], fs = SS.on('rush:soon', () => { soonAt = td.clock; }), ft = SS.on('rush:start', () => { startAt = td.clock; }), fp = SS.on('rush:tap', (p) => taps.push({ combo: p.combo, clock: td.clock }));
-    for (let i = 0; i < 40000 && SS.state.phase === 'day'; i++) {
-      Sim.update(1 / 60);
-      if (SS.state.phase !== 'day') break;
-      const ri = Sim.rushInfo();
-      if (states[states.length - 1] !== ri.state) states.push(ri.state);
-      if (ri.state === 'on') {
-        rows.push({ clock: td.clock, served: ri.served, value: Sim.milestoneProgress('rush1').value });
-        if (opts.stopAfter && td.clock - R.at > opts.stopAfter && !stopped) stopped = { clock: td.clock, combo: ri.combo };
-        const tapping = every > 0 && !(stopped && opts.stopAfter);
-        if (tapping && (lastTap < 0 || (td.clock - lastTap) / speed >= every - 1e-9)) {
-          lastTap = td.clock;
-          const k = cap.of('rush:tap').length;
-          if (Sim.tapStand()) { if (opts.twice) ok(!Sim.tapStand() && cap.of('rush:tap').length === k + 1, 'a second tap in the same instant is refused and does not count'); }
-        }
-        if (stopped && !stopped.after && (td.clock - stopped.clock) / speed > RU.comboGap + 0.05) stopped.after = { combo: ri.combo, mult: ri.mult };
-        if (opts.closeAt && td.clock - R.at >= opts.closeAt) { Sim.closeEarly(); break; }
-      }
+  // --- the Shop sells the two commons for cash, nothing else; caps
+  ok(Sim.buyItem('megaphone', CONF).ok && st.items.megaphone === 3, 'the Shop sells a Brass Megaphone');
+  ok(!Sim.buyItem('megaphone', CONF).ok && st.items.megaphone === IR.maxEach, 'items stop at maxEach');
+  ok(['rainbow', 'friend', 'golden'].every((id) => !Sim.buyItem(id, CONF).ok), 'the Shop sells only the commons');
+  const info = Sim.itemInfo();
+  ok(info.length === 5 && info.every((x) => I5.includes(x.id) && isStr(x.name) && isStr(x.rarity) && isStr(x.ring.name) && x.held === st.items[x.id] && typeof x.canBuy === 'boolean' &&
+    (x.canBuy || isStr(x.reason)) && typeof x.canExchange === 'boolean' && (x.canExchange || isStr(x.exchangeReason))), 'itemInfo: ' + JSON.stringify(info[0]));
+
+  // --- swaps and trade-ins conserve items and rings exactly
+  const total = () => I5.reduce((a, id) => a + st.items[id], 0);
+  const t0 = total();
+  ok(Sim.swapItems('m2c', CONF).ok && st.items.megaphone === 2 && st.items.chime === 2 && total() === t0, 'a same-rarity swap trades one for one');
+  ok(Sim.swapItems('up-rainbow', CONF).ok && st.items.megaphone === 1 && st.items.chime === 1 && st.items.rainbow === 1 && total() === t0 - 1, 'a trade-up takes two and gives one');
+  ok(Sim.exchangeItem('rainbow', CONF).ok && st.items.rainbow === 0 && st.rings.rainbow === D.items5.rainbow.charges, 'a trade-in at the bell turns one item into its rings');
+  let fuzzOk = true, why = '';
+  for (let i = 0; i < 4000; i++) {
+    const it0 = Object.assign({}, st.items), rg0 = Object.assign({}, st.rings), c0 = st.cash, k = i % 3;
+    if (k === 0) {
+      const sw = IR.swaps[(i * 7) % IR.swaps.length], r = Sim.swapItems(sw.id, CONF);
+      I5.forEach((id) => { if (st.items[id] !== (r.ok ? it0[id] - (sw.give[id] || 0) + (sw.get[id] || 0) : it0[id])) { fuzzOk = false; why = 'swap ' + sw.id; } });
+    } else if (k === 1) {
+      const id = I5[(i * 3) % 5], r = Sim.exchangeItem(id, CONF);
+      if (st.items[id] !== it0[id] - (r.ok ? 1 : 0) || st.rings[id] !== rg0[id] + (r.ok ? D.items5[id].charges : 0)) { fuzzOk = false; why = 'exchange ' + id; }
+    } else {
+      const id = I5[i % 2], r = Sim.buyItem(id, CONF);
+      if (st.items[id] !== it0[id] + (r.ok ? 1 : 0) || st.cash !== (r.ok ? r2(c0 - D.items5[id].cash) : c0)) { fuzzOk = false; why = 'buy ' + id; }
     }
-    SS.off('rush:soon', fs); SS.off('rush:start', ft); SS.off('rush:tap', fp); cap.stop();
-    return { cap, states, rows, R, soonAt, startAt, stopped, taps, speed, res: SS.state.lastResult, bestRush: SS.state.stats.bestRush, all: cap.all() };
+    if (I5.some((id) => !isCount(st.items[id]) || st.items[id] > IR.maxEach || !isCount(st.rings[id]) || st.rings[id] > IR.maxRings)) { fuzzOk = false; why = 'caps'; }
+    if (i % 60 === 59) { st.rings = zero(); st.cash = 2000; }          // keep trading in and buying possible
   }
-  const check = (tag, d) => {
-    const { cap, R, res } = d, end = cap.of('rush:end'), bon = cap.of('rush:bonus');
-    ok(deq(d.states, ['later', 'soon', 'on', 'done']), tag + ': later, soon, on, done: ' + d.states.join(' '));
-    ok(cap.of('rush:soon').length === 1 && Math.abs(cap.of('rush:soon')[0].eta - RU.warn) < 0.025 && Math.abs(d.soonAt - (R.at - RU.warn)) < 0.025, () => tag + ': heads-up ' + RU.warn + ' s ahead: ' + JSON.stringify([cap.of('rush:soon'), d.soonAt, R.at]));
-    ok(cap.of('rush:start').length === 1 && d.startAt >= R.at && d.startAt < R.at + 0.02, tag + ': starts on time');
-    ok(end.length === 1 && deq(res.rush, { served: end[0].served, bonus: end[0].bonus, best: end[0].best }) && d.bestRush >= end[0].served, tag + ': rush:end and DayResult.rush agree: ' + JSON.stringify([end, res.rush]));
-    ok(res.rush.bonus >= 0 && Math.abs(res.rush.bonus - r2(bon.reduce((a, p) => a + p.amount, 0))) < 0.011 && res.rush.served === bon.length, tag + ': the bonus is the sum of its coins, one per sale');
-    ok(Math.abs(res.standProfit - (res.revenue + res.tips + res.loyalty + res.rush.bonus - res.ingredientCost - res.rent - res.boostCost)) < 0.011, tag + ': the bonus is inside the profit');
-    // every coin is the sale's price x qty x bonus x mult, never more than the top multiplier allows
-    let prevSale = null, coinsOk = true;
-    d.all.forEach(([n, p]) => { if (n === 'sale') prevSale = p; if (n === 'rush:bonus') coinsOk = coinsOk && !!prevSale && p.amount === r2(prevSale.price * prevSale.qty * RU.bonus * p.mult) && p.mult <= rushMult(RU.comboMax); });
-    ok(coinsOk, tag + ': each rush coin is price x qty x ' + RU.bonus + ' x mult');
-    // no new meter while it is on
-    let on = false, meters = 0;
-    d.all.forEach(([n]) => { if (n === 'rush:start') on = true; if (n === 'rush:end') on = false; if (n === 'squeeze:start' && on) meters++; });
-    ok(meters === 0, tag + ': no squeeze meter starts during the rush');
-    // the rush crowd that finds the line full walks on without counting as a missed sale (else 'slow' tops most results)
-    const walks = cap.of('customer:balk').filter((p) => p.reason === 'wait');
-    ok(res.people.wait === walks.filter((p) => !p.c._rush).length, () => tag + ': walk-offs counted ' + res.people.wait + ' of ' + walks.length);
-    ok(d.rows.length > 0 && d.rows.every((r) => r.value === r.served), () => tag + ': the Rush hour hero goal counts up during the rush: ' + JSON.stringify(d.rows.slice(-3)));   // a fresh game: no best rush before this one
-    // the combo: +1 for a counted tap within comboGap REAL seconds of the last, else it starts over at 1
-    ok(d.taps.every((t, i) => t.combo === (i && (t.clock - d.taps[i - 1].clock) / d.speed <= RU.comboGap + 1e-9 ? d.taps[i - 1].combo + 1 : 1)), () => tag + ': combo rule: ' + JSON.stringify(d.taps.slice(0, 12)));
-  };
-  // tapping fast at 1x and at 3x, the same real rate: the combo grows the same way, the mult tops out
-  const fast1 = rushDay(31, 1, 0.25, { twice: true }), fast3 = rushDay(31, 3, 0.25);
-  check('1x', fast1); check('3x', fast3);
-  const combos = (d) => d.cap.of('rush:tap').map((p) => p.combo);
-  const top = (d) => Math.max(0, ...combos(d));
-  ok(top(fast1) >= RU.comboMax && fast1.res.rush.best === top(fast1) && fast1.cap.of('rush:tap').some((p) => p.mult === rushMult(RU.comboMax)), '1x: the combo builds, the mult tops out at ' + rushMult(RU.comboMax) + ': ' + combos(fast1).join(','));
-  // at 3x a tap every 0.25 real s is 0.75 sim s apart, more than the gap in sim seconds: only real seconds keep it going
-  ok(top(fast3) >= 8 && fast3.res.rush.best === top(fast3), '3x: real seconds, so the same taps keep the combo: ' + combos(fast3).join(','));
-  ok(fast1.res.rush.served >= goal('rush1').target && fast1.cap.of('milestone').some((p) => p.id === 'rush1'), 'a fast tapper is a Rush hour hero: served ' + fast1.res.rush.served);
-  const seq = fast1.all.map(([n, p]) => (n === 'milestone' ? p.id : n));
-  ok(seq[seq.indexOf('rush:end') + 1] === 'rush1', 'Rush hour hero pays right at the end of the rush');
-  // too slow (a tap every 1 s > the gap): the combo starts over each time
-  const slow = rushDay(31, 1, 1.0);
-  check('slow', slow);
-  ok(combos(slow).length >= 5 && combos(slow).every((c) => c === 1) && slow.res.rush.best === 1, 'a gap longer than ' + RU.comboGap + ' s starts the combo over: ' + combos(slow).join(','));
-  ok(slow.res.rush.bonus <= fast1.res.rush.bonus || slow.res.rush.served < fast1.res.rush.served, 'tapping fast pays more');
-  // never tapping: the bonus is the plain share, combo 0
-  const none = rushDay(31, 1, 0);
-  check('no taps', none);
-  ok(none.cap.of('rush:tap').length === 0 && none.cap.of('rush:bonus').every((p) => p.combo === 0 && p.mult === 1) && none.res.rush.best === 0, 'no taps: x1 coins');
-  ok([fast1, slow, none].some((d) => d.cap.of('customer:balk').some((p) => p.reason === 'wait' && p.c._rush)), 'some of the rush crowd found the line full');
-  // stop tapping: the combo drops back to 0 after the gap
-  const stop = rushDay(31, 2, 0.25, { stopAfter: 3 });
-  ok(stop.stopped && stop.stopped.combo > 3 && stop.stopped.after && stop.stopped.after.combo === 0 && stop.stopped.after.mult === 1, 'the combo resets ' + RU.comboGap + ' real s after the last tap: ' + JSON.stringify(stop.stopped));
-  // closing in the middle of it ends it
-  const cut = rushDay(31, 1, 0.25, { closeAt: 4 });
-  const ce = cut.cap.of('rush:end');
-  ok(ce.length === 1 && SS.state.phase === 'results' && deq(cut.res.rush, { served: ce[0].served, bonus: ce[0].bonus, best: ce[0].best }), 'closing early mid-rush fires rush:end and keeps the result: ' + JSON.stringify(cut.res.rush));
-  ok(Math.abs(cut.res.standProfit - (cut.res.revenue + cut.res.tips + cut.res.loyalty + cut.res.rush.bonus - cut.res.ingredientCost - cut.res.rent - cut.res.boostCost)) < 0.011, 'and the bonus is in that profit');
-  // the day running out mid-rush ends it too, before the results
+  ok(fuzzOk, 'items fuzz: swaps, trade-ins and buys never create or lose an item or a ring (' + why + ')');
+  roundTrip('items');
+  st = SS.state;
+
+  // --- franchising keeps items and rings, like looks
+  st.items = { megaphone: 1, chime: 2, rainbow: 0, friend: 1, golden: 1 }; st.rings = { megaphone: 3, chime: 0, rainbow: 2, friend: 0, golden: 1 };
+  const keptI = Object.assign({}, st.items), keptR = Object.assign({}, st.rings);
+  st.milestonesDone.push('mogul'); st.lifetimeEarnings = 10000; st.phase = 'prep';
+  const fr = Sim.franchise();
+  ok(fr.ok && deq(SS.state.items, keptI) && deq(SS.state.rings, keptR), 'franchising keeps items and rings: ' + JSON.stringify([fr, SS.state.items, SS.state.rings]));
+  ok(Sim.milestoneProgress('itemset').value === 4, 'the Full set goal counts the kinds you hold');
+
+  // --- special rings: each one really changes the day
+  function ringDay(id, opts) {
+    opts = opts || {};
+    const s = morningOf(opts.seed || 55, 5);
+    wellRun(s, opts.regs || null, 1.0);
+    s.rings = zero(); s.rings[id] = opts.charges === 0 ? 0 : 2;
+    const cap = capture(['sale', 'ring:special', 'ring:end', 'regular:visit', 'regular:new', 'customer:spawn']);
+    let at = -1, refusedOk = null, coldBefore = 0, rethink = 0;
+    runDay((x) => {
+      const td = x.today;
+      if (opts.rain) td.weatherNow = { type: 'rainy', temp: opts.rain };
+      if (at < 0 && td.clock >= (opts.at || 6) && td.bell.cd <= 0) {
+        if (id === 'megaphone') coldBefore = td.customers.filter((c) => c.state === 'walk' && c._cold).length;
+        const r = Sim.ringBell(id);
+        at = td.clock;
+        if (opts.charges === 0) refusedOk = r === false && td.bell.cd === 0;
+        if (id === 'megaphone') rethink = td.customers.filter((c) => c.state === 'walk' && c._cold && !c._decided).length;
+      }
+      return opts.until ? td.clock >= opts.until : false;
+    });
+    if (SS.state.phase === 'day') Sim.closeEarly();
+    cap.stop();
+    return { cap, at, refusedOk, coldBefore, rethink, st: SS.state };
+  }
+  const priceIn = (d, from, to) => d.cap.all().filter(([n]) => n === 'sale').map(([, p]) => p).filter((p) => p._t >= from && p._t < to);
+  // sales carry no clock: stamp each one as it happens
+  const stamp = (fn) => { const f = SS.on('sale', (p) => { p._t = SS.state.today ? SS.state.today.clock : 99; }); try { return fn(); } finally { SS.off('sale', f); } };
+  let d = stamp(() => ringDay('golden', { until: 40 }));
+  let inside = priceIn(d, d.at, d.at + IR.golden.len - 0.05), after = priceIn(d, d.at + IR.golden.len + 0.1, 99);
+  ok(d.at >= 0 && inside.length > 0 && inside.every((p) => p.price === 2) && after.every((p) => p.price === 1) && d.st.rings.golden === 1, 'Golden ring: every cup sells for double, for its length: ' + JSON.stringify([inside.length, after.length]));
+  d = stamp(() => ringDay('chime', { until: 40 }));
+  inside = priceIn(d, d.at, d.at + IR.chime.len - 0.05);
+  ok(inside.length > 0 && inside.every((p) => p.price === r2(1 + IR.chime.wtp)), 'Sweet ring: buyers pay 30% more for its length');
+  d = ringDay('megaphone', { until: 20 });
+  ok(d.coldBefore > 0 && d.rethink === d.coldBefore, 'Megaphone ring: everyone who said no thinks again: ' + JSON.stringify([d.coldBefore, d.rethink]));
+  d = ringDay('chime', { charges: 0, until: 12 });
+  ok(d.refusedOk === true && d.cap.of('ring:special').length === 0, 'a ring that is not charged is refused, and the bell stays ready');
+  const spawnsAfter = (x, t0, t1) => x.cap.of('customer:spawn').filter((p) => p.c && p.c._t0 >= t0 && p.c._t0 < t1).length;
+  const tagSpawn = (fn) => { const f = SS.on('customer:spawn', (p) => { p.c._t0 = SS.state.today ? SS.state.today.clock : 0; }); try { return fn(); } finally { SS.off('customer:spawn', f); } };
+  let wet = 0, rainbow = 0;
+  for (const seed of [61, 62, 63]) {
+    const a = tagSpawn(() => ringDay('rainbow', { seed, rain: 13, at: 8, until: 40 })), b = tagSpawn(() => ringDay('rainbow', { seed, rain: 13, at: 8, until: 40, charges: 0 }));
+    rainbow += spawnsAfter(a, a.at, a.at + IR.rainbow.len); wet += spawnsAfter(b, b.at, b.at + IR.rainbow.len);
+  }
+  ok(rainbow > wet * 2.5, 'Rainbow ring: the street fills like a sunny day in the rain: ' + rainbow + ' arrivals vs ' + wet + ' without it');
+  const regs = [1, 2, 3, 4, 5, 6].map((n) => mkReg(n, n % 2 ? 'parent' : 'kid', 3));
+  let newRegs = 0, newCtl = 0;
+  for (const seed of [71, 72, 73]) {
+    const a = ringDay('friend', { seed, regs: regs.map((g) => Object.assign({}, g)), at: 3 }), b = ringDay('friend', { seed, regs: regs.map((g) => Object.assign({}, g)), at: 3, charges: 0 });
+    newRegs += a.cap.of('regular:new').length; newCtl += b.cap.of('regular:new').length;
+  }
+  ok(newRegs > newCtl && newRegs >= 3, 'Friendly ring: delighted customers become regulars: ' + newRegs + ' vs ' + newCtl + ' without it');
+
+  // --- the Golden Bell Parade
+  function paradeDay(seed, ring, until) {
+    const s = morningOf(seed, 4);
+    wellRun(s, null, 1.0);
+    s.items = zero();
+    const cap = capture(['parade:ready', 'parade:missed', 'parade:start', 'parade:group', 'parade:serve', 'parade:end', 'sale', 'item:get']);
+    const sizes = {};
+    const f = SS.on('parade:group', (p) => { sizes[p.c.id] = p.size; });
+    runDay((x) => { const pa = Sim.paradeInfo(); if (ring && pa && pa.state === 'ready' && x.today.bell.cd <= 0) Sim.ringBell(); return until ? until(x) : false; });
+    if (SS.state.phase === 'day') Sim.closeEarly();
+    SS.off('parade:group', f); cap.stop();
+    return { cap, sizes, res: SS.state.lastResult, st: SS.state };
+  }
+  let groups = 0, served = 0, items = 0, partial = 0, bonusOff = 0, readyOk = true;
+  for (const seed of [81, 82, 83, 84, 85, 86]) {
+    const p = paradeDay(seed, true);
+    const rd = p.cap.of('parade:ready')[0];
+    if (!rd || p.cap.of('parade:start').length !== 1) readyOk = false;
+    groups += p.res.parade ? p.res.parade.groups : 0; served += p.res.parade ? p.res.parade.served : 0;
+    p.cap.of('sale').filter((x) => x.c.group).forEach((x) => { if (x.qty !== p.sizes[x.c.id]) partial++; });
+    p.cap.of('parade:serve').forEach((x) => { if (Math.abs(x.paid - r2(r2(x.size * 1.0) * (1 + PA.bonus))) > 0.011) bonusOff++; });
+    if (p.res.parade && p.res.parade.served === p.res.parade.groups && p.res.parade.item) items++;
+    ok(isResult(p.res) === '' && p.res.parade && Math.abs(p.res.parade.bonus - r2(p.cap.of('parade:serve').reduce((a, x) => a + x.paid - x.size * 1.0, 0))) < 0.02,
+      'parade ' + seed + ': the result carries the parade and its bonus: ' + JSON.stringify(p.res.parade));
+  }
+  ok(readyOk, 'the golden bell glows once a day from day 2, and ringing it starts the parade');
+  ok(groups >= 12 && served >= groups * 0.7, 'parade groups come to the stand and get served: ' + served + ' of ' + groups);
+  ok(partial === 0, 'a parade group never buys a partial order');
+  ok(bonusOff === 0, 'a parade group pays the group bonus on top');
+  ok(items > 0, 'serving every group earns the band leader\'s item');
+  const miss = paradeDay(87, false);
+  ok(miss.cap.of('parade:missed').length === 1 && miss.cap.of('parade:start').length === 0 && miss.res.parade === null, 'an unrung golden bell fades and nothing more happens');
+  const d1 = morningOf(88, 1); wellRun(d1, null, 1.0); Sim.startDay();
+  ok(SS.state.today.parade === null && Sim.paradeInfo() === null, 'no golden bell on day 1');
+  Sim.closeEarly();
+  const ats = [], ats2 = [];
+  for (const seed of [5, 6, 7]) for (const day of [2, 3, 9]) { wellRun(morningOf(seed, day), null, 1.0); Sim.startDay(); ats.push(SS.state.today.parade.at); Sim.closeEarly(); }
+  for (const seed of [5, 6, 7]) for (const day of [2, 3, 9]) { wellRun(morningOf(seed, day), null, 1.0); Sim.startDay(); ats2.push(SS.state.today.parade.at); Sim.closeEarly(); }
+  ok(deq(ats, ats2) && ats.every((t) => t >= PA.window[0] * SS.DAY_LENGTH - 0.05 && t <= PA.window[1] * SS.DAY_LENGTH + 0.05), 'the golden bell time is fixed by seed and day, inside its window: ' + ats.join(' '));
+  const cut = paradeDay(89, true, (x) => Sim.paradeInfo() && Sim.paradeInfo().state === 'on' && x.today.clock > (paradeOf().start || 0) + 2);
+  ok(cut.cap.of('parade:end').length === 1 && cut.res.parade !== null, 'closing in the middle of the parade ends it');
+
+  // --- closing time: everyone already in line is served (a player's report: it closed with people waiting)
   {
-    const st = morningOf(32, 4);
-    wellRun(st, null, 1.0);
-    Sim.startDay();
-    SS.state.today.rush.at = SS.DAY_LENGTH - 3;
-    const c = capture(['rush:end', 'day:end']);
-    for (let i = 0; i < 40000 && SS.state.phase === 'day'; i++) Sim.update(1 / 30);
-    c.stop();
-    const order = c.all().map((e) => e[0]);
-    ok(deq(order, ['rush:end', 'day:end']) && SS.state.lastResult.rush !== null, 'closing time mid-rush: rush:end, then day:end: ' + order.join(' '));
+    let lines = 0, served2 = 0, joinedLate = 0, dropped = 0;
+    for (const seed of [91, 92, 93, 94]) {
+      const s = morningOf(seed, 6);
+      wellRun(s, null, 0.5);                                   // cheap lemonade and a slow counter: a line at closing time
+      Object.assign(s.upgrades, { helper: 0, juicer: 0, pitcher: 0 });
+      let atClose = null, coming = null;
+      const done = new Set(), gone = new Set();
+      const fs = [SS.on('sale', (p) => done.add(p.c.id)), SS.on('customer:balk', (p) => gone.add(p.c.id)), SS.on('customer:quit', (p) => gone.add(p.c && p.c.id)),
+        SS.on('customer:join', (p) => { if (coming && !coming.has(p.c && p.c.id)) joinedLate++; })];
+      runDay((x) => {
+        if (!atClose && x.today.clock >= SS.DAY_LENGTH) {         // who is in line, and who was already walking over, when the clock runs out
+          atClose = x.today.queue.slice();
+          coming = new Set(x.today.customers.filter((c) => c.state === 'approach' || c.state === 'queue' || c.state === 'order').map((c) => c.id));
+        }
+        return false;
+      });
+      ['sale', 'customer:balk', 'customer:quit', 'customer:join'].forEach((n, i) => SS.off(n, fs[i]));
+      if (atClose) { lines += atClose.length; atClose.forEach((id) => { if (done.has(id)) served2++; else if (!gone.has(id)) dropped++; }); }
+    }
+    ok(lines >= 6, 'closing test: there was a line at closing time (' + lines + ')');
+    ok(dropped === 0 && served2 >= lines * 0.8, 'everyone in line at closing time is served or leaves on their own: ' + served2 + ' served of ' + lines + ', ' + dropped + ' sent off');
+    ok(joinedLate === 0, 'nobody new joins the line after closing time');
+    const keepMax = Sim.TUNE.closeMax;
+    Sim.TUNE.closeMax = 0.3;                                   // the safety cap: the rest walk off politely, not counted as lost sales
+    const s = morningOf(95, 6); wellRun(s, null, 0.5); Object.assign(s.upgrades, { helper: 0, juicer: 0, pitcher: 0 });
+    const cap = capture(['toast']);
+    runDay();
+    cap.stop(); Sim.TUNE.closeMax = keepMax;
+    ok(SS.state.phase === 'results' && cap.of('toast').some((t) => /closing for today/.test(t.text)), 'closeMax: the day still ends, with a friendly goodbye');
   }
-  // a meter running when the rush starts: its first tap is judged as usual and is not a combo tap; the next ones are
+
+  // --- rain thins new arrivals by temperature (17°C 50% ... 14°C 80%), only while it rains
   {
-    const st = morningOf(33, 4);
-    wellRun(st, null, 1.0);
-    Sim.startDay();
-    const td = SS.state.today, R = td.rush;
-    R.at = td.clock + 4;
-    for (let i = 0; i < 400 && R.state !== 'soon'; i++) Sim.update(1 / 60);
-    aimPerfect();
-    R.at = td.clock + 0.02;
-    for (let i = 0; i < 10 && R.state !== 'on'; i++) Sim.update(1 / 60);
-    ok(R.state === 'on' && td.squeeze && !td.squeeze.judged, 'a meter is running as the rush begins');
-    td.squeeze.t0 = td.clock - 0.25 * SQ.period;
-    const c = capture(['squeeze', 'rush:tap']);
-    Sim.tapStand();
-    for (let i = 0; i < 10; i++) Sim.update(1 / 60);
-    Sim.tapStand();
-    c.stop();
-    ok(c.of('squeeze').length === 1 && c.of('squeeze')[0].grade === 'perfect' && c.of('rush:tap').length === 1 && c.of('rush:tap')[0].combo === 1, 'the judging tap is not a combo tap: ' + JSON.stringify(c.all().map((e) => e[0])));
-    Sim.closeEarly();
+    ok([[19, 0.5], [17, 0.5], [16, 0.6], [15.5, 0.65], [15, 0.7], [14, 0.8], [12, 0.8]].every(([t, c]) => Math.abs(D.rain.cut(t) - c) < 1e-9), 'the rain table: 50% at 17°C, 60% at 16, 70% at 15, 80% at 14, linear between');
+    const arrivals = (wx, temp) => {
+      let n = 0;
+      for (const seed of [101, 102, 103, 104, 105, 106]) {
+        const s = morningOf(seed, 5); wellRun(s, null, 1.0);
+        Sim.startDay();
+        const f = SS.on('customer:spawn', () => { n++; });
+        for (let i = 0; i < 30 * 40 && SS.state.phase === 'day'; i++) { SS.state.today.weatherNow = { type: wx, temp }; Sim.update(1 / 30); }
+        SS.off('customer:spawn', f);
+        Sim.closeEarly();
+      }
+      return n;
+    };
+    const dry = arrivals('sunny', 16), r17 = arrivals('rainy', 17), r15 = arrivals('rainy', 15), r13 = arrivals('rainy', 13);
+    const near = (x, want) => Math.abs(x / dry - want) < 0.09;
+    ok(near(r17, 0.5) && near(r15, 0.3) && near(r13, 0.2), 'rain arrivals follow the table: ' + JSON.stringify({ dry, r17: r2(r17 / dry), r15: r2(r15 / dry), r13: r2(r13 / dry) }));
+    console.log('\nRain arrivals against a dry day: 17°C ' + r2(r17 / dry) + ', 15°C ' + r2(r15 / dry) + ', 13°C ' + r2(r13 / dry));
   }
-  // farming: the bonus never exceeds the top multiplier's share of the rush's sales, at any speed
-  [fast1, fast3, slow, none, cut].forEach((d, i) => {
-    let inRush = false, sales = 0;
-    d.all.forEach(([n, p]) => { if (n === 'rush:start') inRush = true; if (n === 'rush:end') inRush = false; if (n === 'sale' && inRush) sales += p.price * p.qty; });
-    ok(d.res.rush.bonus <= r2(sales * RU.bonus * rushMult(RU.comboMax)) + 0.01 * d.res.rush.served, 'rush #' + i + ': the bonus is capped by its sales: ' + d.res.rush.bonus + ' of ' + r2(sales));
-  });
-  roundTrip('after a rush');
-  const line = (d) => d.res.rush.served + ' served, $' + d.res.rush.bonus.toFixed(2) + ' bonus, best combo ' + d.res.rush.best;
-  console.log('\nRush hour (day 4, $1 a cup): fast taps at 1x ' + line(fast1) + '; at 3x ' + line(fast3) + '; one tap a second ' + line(slow) + '; no taps ' + line(none));
 }
 
 /* welcome back and the daily streak, with SS.now() in our hands */
@@ -2380,10 +2449,10 @@ games.competent.forEach((g, i) => {
   ok(g.log.canAfford !== null && g.log.canAfford <= 3, tag + 'first upgrade should be affordable by day 2-3 (got ' + g.log.canAfford + ')');
   // the starter goals pay about $27 in the first two days, on purpose: a competent player opens in the park a day or two sooner (day 3-4, was 5-6)
   ok(L.park >= 3 && L.park <= 10, tag + 'Meadow Park around day 3-9 (got ' + L.park + ')');
-  // this bot taps through every Rush hour at 5 taps a second, the most anyone gets out of it: mogul comes 3-4 days sooner than without the rush (35-39)
+  // this bot rings the golden bell every day the moment it glows and serves the parade groups
   ok(g.log.mogul !== null && g.log.mogul >= 28 && g.log.mogul <= 58, tag + 'mogul around day 30-55 (got ' + g.log.mogul + ')');
   ok(L.beach > L.park && L.downtown > L.beach && L.carnival > L.downtown, tag + 'locations should unlock in order');
-  CH1.forEach((m) => ok(g.done.includes(m.id), tag + 'milestone "' + m.id + '" was never reached'));      // chapter 2 is the post-game
+  CH1.filter((m) => m.kind !== 'itemKinds').forEach((m) => ok(g.done.includes(m.id), tag + 'milestone "' + m.id + '" was never reached'));      // chapter 2 is the post-game; the Full set has its own test
   ok(g.bestCups >= 120, tag + 'top-end throughput must allow 120+ cups (best ' + g.bestCups + ')');
   ok(g.cash > games.naive[i].cash * 3, tag + 'should far out-earn the naive bot');
 });
@@ -2393,22 +2462,23 @@ games.greedy.forEach((g, i) => {
 });
 /* a first run plays exactly as it did before franchising existed (numbers from commit 2027d10): no perks, chapter 2 locked until
  * mogul. The bots who never tap match for all 60 days; the competent bot matches up to mogul once perfect squeezes pour no free cups.
- * With the first-five-minutes features switched off (no rush, no gift, no scripted days, starter goals worth $0) nothing else moved. */
+ * With the first-five-minutes features switched off (no golden bell, no gift, no scripted days, starter goals worth $0) nothing else moved. */
 function withoutFive(fn) {
-  const keep = [RU.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay, D.milestones.map((m) => m.reward)];
-  RU.firstDay = Infinity; D.starter.grantDay = -1; D.script.fairDay = -1; D.script.groceriesDay = -1;
+  const keep = [PA.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay, D.milestones.map((m) => m.reward)];
+  PA.firstDay = Infinity; D.starter.grantDay = -1; D.script.fairDay = -1; D.script.groceriesDay = -1;
   D.milestones.forEach((m) => { if (m.starter) m.reward = 0; });
   try { return fn(); } finally {
-    [RU.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay] = keep;
+    [PA.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay] = keep;
     D.milestones.forEach((m, i) => { m.reward = keep[4][i]; });
   }
 }
 withoutFive(() => {
   const BASE = {   // [seed, cash@60, sales@60, rep, bestCups, cups]   competent: [seed, afford, 1st upgrade, park, beach, downtown, carnival, mogul, cash the night before, revenue to mogul]
-    naive: [[11, 1650.25, 1938.5, 4.3246663871654265, 40, 1639], [2024, 1879.75, 2049.2, 4.525625571282237, 40, 1754], [77123, 1634.4, 1918.4, 4.546694839130186, 40, 1659], [5150, 1680.2, 1974.3, 4.402869163514, 37, 1703]],
+    // the line is served after closing time and rain thins the crowd by temperature (the items and bell update): every day sells a few more cups
+    naive: [[11, 1896.15, 2232.3, 4.33111660644849, 47, 1910], [2024, 1899.6, 2335.4, 4.533017574444891, 47, 1953], [77123, 1853.85, 2203, 4.4720517404290225, 46, 1897], [5150, 1991.75, 2353.7, 4.313727293439581, 44, 1980]],
     // greedy is broke every morning: since the rescues rotate (Grandma, couch cushions, Mrs. Lee's supplies, the car wash) its cash moved
     greedy: [[11, 6.2, 0, 2, 0, 0], [2024, 2.7, 0, 2, 0, 0], [77123, 0.95, 0, 2, 0, 0], [5150, 0.45, 0, 2, 0, 0]],
-    competent: [[11, 2, 2, 5, 10, 16, 26, 37, 2279.58, 9900.3], [2024, 2, 2, 6, 14, 23, 32, 41, 2317.43, 10103.05], [77123, 2, 2, 5, 13, 18, 28, 40, 2083.73, 9986.15], [5150, 2, 2, 5, 10, 19, 26, 35, 1923.03, 9874.9]]
+    competent: [[11, 2, 2, 5, 8, 13, 23, 32, 2329.67, 10104.65], [2024, 2, 2, 6, 11, 19, 28, 35, 2103.63, 9769.85], [77123, 2, 2, 5, 11, 17, 25, 35, 2119.27, 9853.05], [5150, 2, 2, 5, 9, 14, 23, 30, 2142.17, 10211.9]]
   };
   const plain = { naive: SEEDS.map((seed) => playGame(seed, naiveBot(1.0), DAYS)), greedy: SEEDS.map((seed) => playGame(seed, naiveBot(5.0), DAYS)) };
   ['naive', 'greedy'].forEach((name) => plain[name].forEach((g) => {
@@ -2463,7 +2533,7 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
   st.cash = park.rent + cost - 0.5;                                       // the deal would eat the rent
   ok(!offer().canBuy && /rent/.test(offer().reason), 'stuck: Dex keeps back the rent: ' + offer().reason);
   st.cash = park.rent + cost + 0.5;
-  ok(offer().canBuy && Sim.buyDeal('flyers').ok, 'stuck: Dex sells when the rent is still covered');
+  ok(offer().canBuy && Sim.buyDeal('flyers', CONF).ok, 'stuck: Dex sells when the rent is still covered');
   st.cash = 1;                                                            // an old save already in the trap
   const pi = Sim.prepInfo();
   ok(!pi.canStart && pi.move === 'street', 'stuck: the morning card offers the free spot: ' + JSON.stringify([pi.canStart, pi.move, pi.reason]));
