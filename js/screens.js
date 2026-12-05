@@ -42,7 +42,7 @@
   function dex() { var S = sim(); var d = S && S.dealerInfo ? safe('dealerInfo', S.dealerInfo) : null; return d && Array.isArray(d.offers) ? d : null; }
   function boostDef(id) { return (D.boosts && D.byId(D.boosts, id)) || null; }
   function kindName(k) { return D.kinds[k] ? D.kinds[k].name : 'Customer'; }
-  function hasLimited(d) { return !!d && d.present && d.offers.some(function (o) { return o.kind === 'limited' && !o.sold; }); }
+  function hasLimited(d) { return !!d && d.present && d.offers.some(function (o) { return o.kind !== 'boost' && !o.sold; }); }   // a limited flavor or item
   var DEX_WAIT = 6000;    // ms: his Deals button never waits on his entrance longer than this
   /** ms on the scene's clock: it stops with the frames (hidden tab, slow phone) just as his show does */
   function sceneMs() { return SS.env ? SS.env.t * 1000 : Date.now(); }
@@ -463,7 +463,7 @@
       reviews: Array.isArray(r.reviews) ? r.reviews.filter(Boolean).slice(0, 6) : [], advice: r.advice || '',
       hourly: hourly, spoiled: { lemons: num(sp.lemons), ice: num(sp.ice) }, milestones: Array.isArray(r.milestones) ? r.milestones : [],
       bestDay: !!r.bestDay,
-      rush: r.rush && typeof r.rush === 'object' ? { served: Math.max(0, Math.floor(num(r.rush.served))), bonus: Math.max(0, num(r.rush.bonus)), best: Math.max(0, Math.floor(num(r.rush.best))) } : null,
+      parade: r.parade && typeof r.parade === 'object' ? { groups: Math.max(0, Math.floor(num(r.parade.groups))), served: Math.max(0, Math.floor(num(r.parade.served))), bonus: Math.max(0, num(r.parade.bonus)) } : null,
       loyalty: Math.max(0, num(r.loyalty)), boostCost: Math.max(0, num(r.boostCost)),
       boosts: (Array.isArray(r.boosts) ? r.boosts : []).filter(boostDef),
       regulars: (Array.isArray(r.regulars) ? r.regulars : []).filter(function (g) { return g && REG_OUT[g.outcome]; }).map(function (g) {
@@ -595,15 +595,15 @@
       ['coin', 'Sales', signed(r.revenue), r.revenue > 0 ? 'good' : ''],
       ['tipjar', 'Tips', signed(r.tips), r.tips > 0 ? 'good' : ''],
       r.loyalty > 0.004 ? ['regular', 'Loyalty bonus', signed(r.loyalty), 'good'] : null,
-      r.rush && (r.rush.bonus > 0.004 || r.rush.served > 0) ? ['rush', 'Rush hour bonus', signed(r.rush.bonus), r.rush.bonus > 0.004 ? 'good' : '', null,
-        r.rush.best > 1 ? 'best x' + int(r.rush.best) : int(r.rush.served) + ' served'] : null,
+      r.parade && r.parade.groups > 0 ? ['goldBell', 'Parade bonus', signed(r.parade.bonus), r.parade.bonus > 0.004 ? 'good' : '', null,
+        int(r.parade.served) + '/' + int(r.parade.groups) + ' ' + plural(r.parade.groups, 'group')] : null,
       ['lemon', 'Ingredients', r.ingredientCost > 0 ? '-' + money(r.ingredientCost) : money(0), r.ingredientCost > 0 ? 'bad' : ''],
       ['locStreet', 'Rent', r.rent > 0 ? '-' + money(r.rent) : 'Free', r.rent > 0 ? 'bad' : ''],
       r.boostCost > 0.004 ? ['dealer', 'Dex\'s deals', '-' + money(r.boostCost), 'bad', r.boosts] : null
     ].filter(Boolean).map(function (d) {
       var dots = d[4] && d[4].length ? h('span', { class: 'res-row-dots', 'aria-hidden': 'true' }, d[4].map(function (id) { return boostDot(boostDef(id)); })) : null;
       var note = d[5] ? h('span', { class: 'chip res-row-note num' }, d[5]) : null;
-      return h('div', { class: 'res-row' + (d[5] ? ' res-row--rush' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
+      return h('div', { class: 'res-row' + (d[5] ? ' res-row--chip' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
     });
     var totalRow = h('div', { class: 'res-row res-row--total' }, h('dt', null, tone === 'bad' ? 'Loss' : 'Profit'), h('dd', { class: 'num ' + tone }, money(profit)));
     var truckRows = safe('truck results', function () { return truckResultRows(raw, st); }) || [];
@@ -818,6 +818,50 @@
   }
   function stampEl() { return h('span', { class: 'shop-stamp', 'aria-hidden': 'true' }); }
   function reqChip(icon, text) { var t = h('span'); var el = h('span', { class: 'chip shop-reqchip' }, h('span', { class: 'shop-reqchip-ico' }), t); el.set = function (met, s) { txt(t, s || text); cls(el, 'is-met', met); var k = met ? 'check' : icon; if (el._k !== k) { el._k = k; el.firstChild.innerHTML = SS.icon(k); } }; return el; }
+  /** Spending takes two deliberate taps (core.js ITEMS AND BELL contract, 4): the first arms the button ("Confirm $30") for
+   *  3 s, the second does it. A second tap under 300 ms is a double-click's echo and only keeps it armed. */
+  function twoTap(btn, textEl, host) {
+    var c = { at: 0, base: '', conf: '', label: '', timer: 0 };
+    function show() {
+      txt(textEl, c.at ? c.conf : c.base);
+      cls(btn, 'is-confirm', !!c.at); cls(host, 'is-confirm', !!c.at);
+      if (c.label) btn.setAttribute('aria-label', c.at ? c.conf + '. ' + c.label : c.label);
+    }
+    c.set = function (base, conf, label) { c.base = base; c.conf = conf; c.label = label || ''; show(); };
+    c.reset = function () { clearTimeout(c.timer); if (c.at) { c.at = 0; show(); } };
+    c.tap = function () {                                   // -> true when this tap is the confirm
+      var now = Date.now();
+      if (c.at) { if (now - c.at < 300) return false; c.reset(); return true; }
+      c.at = now; show(); SS.sfx('click');
+      restart(btn, 'is-arming');
+      c.timer = setTimeout(c.reset, 3000);
+      return false;
+    };
+    return c;
+  }
+  var ITEMS5 = D.items5 || {}, IR = D.itemRules || { rarity: {}, swaps: [], maxEach: 3, maxRings: 9 };
+  function rarityOf(id) { var it = ITEMS5[id]; return (it && IR.rarity[it.rarity]) || { name: '', color: '#ffd83d' }; }
+  function itemArt(id, c) { return h('span', { class: 'item-art' + (c ? ' ' + c : ''), style: '--rc:' + rarityOf(id).color, html: SS.icon(ITEMS5[id].icon) }); }
+  function rarityChip(id) { return h('span', { class: 'chip item-rarity', style: '--rc:' + rarityOf(id).color }, rarityOf(id).name); }
+  function itemsText(id, n) { return n + ' ' + ITEMS5[id].name + (n === 1 ? '' : 's'); }
+  /** the item's icon flies from `from` into the bell icon `to`, which then rings (a trade-in at the bell) */
+  function flyToBell(id, from, to) {
+    var a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    restart(to, 'item-bell-ring');
+    if (SS.reduced() || !a.width || !b.width) return;
+    var el = h('span', { class: 'item-fly', 'aria-hidden': 'true', html: SS.icon(ITEMS5[id].icon) });
+    el.style.left = a.left + a.width / 2 + 'px'; el.style.top = a.top + a.height / 2 + 'px';
+    document.body.append(el);
+    var dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2;
+    var an = el.animate([{ transform: 'translate(-50%,-50%) scale(1.3)', opacity: 1 },
+      { transform: 'translate(calc(-50% + ' + dx * 0.5 + 'px), calc(-50% + ' + (dy * 0.5 - 70) + 'px)) scale(1) rotate(-20deg)', opacity: 1, offset: 0.55 },
+      { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.25) rotate(20deg)', opacity: 0.3 }], { duration: 620, easing: 'ease-in' });
+    an.onfinish = function () {
+      el.remove();
+      var FX = SS.FX, c = document.getElementById('fx');
+      if (FX && FX.burst && c) { var r = c.getBoundingClientRect(); safe('bell sparkle', function () { FX.burst('twinkle', b.left + b.width / 2 - r.left, b.top + b.height / 2 - r.top, { count: 10, power: 1.4 }); }); }
+    };
+  }
 
   /* ------------------------------------------------------------------ *
    * SHOP
@@ -914,15 +958,127 @@
     return { el: card, refresh: refresh };
   }
 
+  /* the Items tab: the five limited items (core.js ITEMS AND BELL contract), each with Buy (the cash ones) and Trade in at the
+     bell, then the swaps. Every action is two taps, and the Sim gets {confirmed: true} only on the second. */
+  /** a disabled button's reason, soft until a tap on it turns it red */
+  function softWhy(why, r) { if (why._r !== r) { why._r = r; why.classList.remove('is-alert'); } txt(why, r || ''); why.hidden = !r; }
+  function itemCard(id) {
+    var S = sim(), d = ITEMS5[id], why = h('p', { class: 'shop-why dex-why', role: 'alert', hidden: true });
+    var heldN = h('b', { class: 'num' }), ringsN = h('b', { class: 'num' }), bellI = I('bell', 'item-bell');
+    var buyT = h('span', { class: 'num' }), tradeT = h('span');
+    var buyB = d.cash > 0 ? h('button', { class: 'btn btn--primary shop-buy', type: 'button', onclick: buy }, I('coin'), buyT) : null;
+    var tradeB = h('button', { class: 'btn btn--gold shop-buy item-trade', type: 'button', onclick: trade }, I('bell'), tradeT);
+    var armBuy = buyB ? twoTap(buyB, buyT) : null, armTrade = twoTap(tradeB, tradeT), art = itemArt(id, 'shop-art');
+    var only = d.cash > 0 ? null : h('p', { class: 'item-only' }, I('dealer'), h('span', null, 'Only from Dex\'s Deals, the parade or a swap'));
+    var card = h('article', { class: 'panel shop-card item-card item-card--' + d.rarity, style: '--rc:' + rarityOf(id).color }, art,
+      h('div', { class: 'shop-main' },
+        h('div', { class: 'shop-top' }, h('h4', { class: 'display shop-name' }, d.name), rarityChip(id)),
+        h('p', { class: 'shop-desc' }, d.desc),
+        h('ul', { class: 'shop-facts item-facts' },
+          h('li', null, I('bag'), h('span', null, 'You hold ', heldN, ' of ' + IR.maxEach)),
+          h('li', { class: 'item-ring' }, bellI, h('span', null, h('b', null, d.ring.name + ': '), d.ring.desc, ' ', h('span', { class: 'item-ring-n' }, ringsN, ' on your bell'))))),
+      h('div', { class: 'shop-act' }, buyB, tradeB, only, why), stampEl());
+    var last = null;
+    function done(r, text) {
+      if (r && r.ok) { why.hidden = true; stamp(card, text); return true; }
+      refuse(card, why, r && r.reason); restart(why, 'is-alert');
+      return false;
+    }
+    function buy() {
+      if (buyB.getAttribute('aria-disabled') === 'true') { done(last && { reason: last.reason }); return; }
+      if (!armBuy.tap()) return;
+      done(S && S.buyItem ? safe('buyItem', function () { return S.buyItem(id, { confirmed: true }); }) : null, 'Yours!');
+    }
+    function trade() {
+      if (tradeB.getAttribute('aria-disabled') === 'true') { done(last && { reason: last.exchangeReason }); return; }
+      if (!armTrade.tap()) return;
+      var r = S && S.exchangeItem ? safe('exchangeItem', function () { return S.exchangeItem(id, { confirmed: true }); }) : null;
+      if (done(r, '+' + d.charges + ' ' + plural(d.charges, 'ring') + '!')) flyToBell(id, art, bellI);
+    }
+    function refresh(info) {
+      if (!info) return;
+      last = info;
+      txt(heldN, int(info.held)); txt(ringsN, int(info.rings));
+      cls(card, 'is-owned', info.held > 0);
+      if (buyB) {
+        armBuy.set('Buy for ' + moneyShort(d.cash), 'Confirm ' + moneyShort(d.cash), 'Buy a ' + d.name + ' for ' + money(d.cash));
+        buyB.setAttribute('aria-disabled', info.canBuy ? 'false' : 'true');
+        if (!info.canBuy) armBuy.reset();
+      }
+      armTrade.set('Trade in at the bell: +' + d.charges + ' ' + plural(d.charges, 'ring'), 'Confirm trade-in',
+        'Trade a ' + d.name + ' in at the bell for ' + d.charges + ' ' + d.ring.name + (d.charges === 1 ? '' : 's'));
+      tradeB.setAttribute('aria-disabled', info.canExchange ? 'false' : 'true');
+      if (!info.canExchange) armTrade.reset();
+      softWhy(why, buyB && !info.canBuy ? info.reason : info.canExchange ? '' : info.exchangeReason);
+    }
+    return { el: card, refresh: refresh, id: id };
+  }
+  /** one row per swap: what you give and what you get, with icons and counts, and a two-tap Swap */
+  function swapRow(sw) {
+    var S = sim(), why = h('p', { class: 'shop-why dex-why', role: 'alert', hidden: true }), t = h('span');
+    var b = h('button', { class: 'btn btn--sky item-swap-btn', type: 'button', onclick: go }, I('restart'), t), arm;
+    function side(label, bag) {
+      return h('div', { class: 'item-swap-side' }, h('span', { class: 'label' }, label),
+        h('div', { class: 'item-swap-list' }, Object.keys(bag).filter(function (k) { return ITEMS5[k]; }).map(function (k) {
+          return h('span', { class: 'item-swap-one', title: ITEMS5[k].name }, itemArt(k, 'item-art--sm'), h('b', { class: 'num' }, 'x' + bag[k]));
+        })));
+    }
+    function words(bag) { return listJoin(Object.keys(bag).filter(function (k) { return ITEMS5[k]; }).map(function (k) { return itemsText(k, bag[k]); })); }
+    var say = 'You give ' + words(sw.give) + ' and get ' + words(sw.get) + '.';
+    var row = h('article', { class: 'panel item-swap' },
+      side('You give', sw.give), h('span', { class: 'item-swap-arrow', 'aria-hidden': 'true' }, I('arrowRight')), side('You get', sw.get),
+      h('div', { class: 'item-swap-act' }, b, h('p', { class: 'item-swap-say' }, say), why), stampEl());
+    var last = null;
+    arm = twoTap(b, t, row);
+    function go() {
+      var r = null;
+      if (b.getAttribute('aria-disabled') !== 'true') {
+        if (!arm.tap()) return;
+        r = S && S.swapItems ? safe('swapItems', function () { return S.swapItems(sw.id, { confirmed: true }); }) : null;
+        if (r && r.ok) { why.hidden = true; stamp(row, 'Swapped!'); return; }
+      }
+      refuse(row, why, (r || last || {}).reason); restart(why, 'is-alert');
+    }
+    function refresh(info) {
+      if (!info) return;
+      last = info;
+      arm.set('Swap', 'Confirm swap', 'Swap. ' + say);
+      b.setAttribute('aria-disabled', info.can ? 'false' : 'true');
+      if (!info.can) arm.reset();
+      cls(row, 'is-can', info.can);
+      softWhy(why, info.can ? '' : info.reason);
+    }
+    return { el: row, refresh: refresh, id: sw.id };
+  }
+  function buildItems() {
+    var S = sim(), cards = (D.itemOrder5 || Object.keys(ITEMS5)).filter(function (id) { return ITEMS5[id]; }).map(itemCard);
+    var swaps = (IR.swaps || []).map(swapRow);
+    cards.forEach(function (c, i) { c.el.style.setProperty('--i', i); });
+    var el = h('div', { class: 'items', role: 'tabpanel', 'aria-label': 'Items' },
+      h('p', { class: 'items-note' }, I('goldBell'), h('span', null, 'Limited items are yours to keep. Trade one in at the bell for special rings, then tap a ring beside the bell on a busy day.')),
+      h('div', { class: 'shop-grid items-grid' }, cards.map(function (c) { return c.el; })),
+      swaps.length ? secHead('Swaps', 'restart', h('span', { class: 'items-sub' }, 'You get exactly what you see.')) : null,
+      swaps.length ? h('div', { class: 'items-swaps' }, swaps.map(function (s) { return s.el; })) : null);
+    function refresh() {
+      var info = S && S.itemInfo ? safe('itemInfo', S.itemInfo) : null, si = S && S.swapInfo ? safe('swapInfo', S.swapInfo) : null, held = 0;
+      (Array.isArray(info) ? info : []).forEach(function (x) { held += num(x.held); cards.forEach(function (c) { if (c.id === x.id) c.refresh(x); }); });
+      (Array.isArray(si) ? si : []).forEach(function (x) { swaps.forEach(function (s) { if (s.id === x.id) s.refresh(x); }); });
+      return held;
+    }
+    return { el: el, refresh: refresh };
+  }
+
   function buildShop() {
     var strip = cashStrip(), cards = [], tabs = {}, counts = {};
     var grids = { upgrades: h('div', { class: 'shop-grid', role: 'tabpanel', 'aria-label': 'Upgrades' }), flavors: h('div', { class: 'shop-grid', role: 'tabpanel', 'aria-label': 'Flavors' }) };
     D.upgrades.forEach(function (u, i) { var c = upgradeCard(u); c.el.style.setProperty('--i', i); cards.push(c); grids.upgrades.append(c.el); });
     D.flavors.forEach(function (f, i) { var c = flavorCard(f); c.el.style.setProperty('--i', i); cards.push(c); grids.flavors.append(c.el); });
+    var items = buildItems();
+    grids.items = items.el;
     function setTab(t) {
-      shopTab = t;
+      shopTab = t = grids[t] ? t : 'upgrades';
       cards.forEach(function (c) { c.el.classList.remove('shop-shake'); });
-      ['upgrades', 'flavors'].forEach(function (k) { var on = k === t; cls(tabs[k], 'is-on', on); tabs[k].setAttribute('aria-selected', on ? 'true' : 'false'); grids[k].hidden = !on; });
+      ['upgrades', 'flavors', 'items'].forEach(function (k) { var on = k === t; cls(tabs[k], 'is-on', on); tabs[k].setAttribute('aria-selected', on ? 'true' : 'false'); grids[k].hidden = !on; });
     }
     function tab(k, label, icon) {
       counts[k] = h('span', { class: 'num shop-tab-n' });
@@ -930,8 +1086,8 @@
     }
     var el = h('div', { class: 'shop' },
       h('div', { class: 'shop-bar' }, strip.el,
-        h('div', { class: 'shop-tabs', role: 'tablist' }, tab('upgrades', 'Upgrades', I('juicer')), tab('flavors', 'Flavors', tinted('drink', '#ff8fb3', 'shop-tab-drink')))),
-      grids.upgrades, grids.flavors);
+        h('div', { class: 'shop-tabs', role: 'tablist' }, tab('upgrades', 'Upgrades', I('juicer')), tab('flavors', 'Flavors', tinted('drink', '#ff8fb3', 'shop-tab-drink')), tab('items', 'Items', I('goldenClapper')))),
+      grids.upgrades, grids.flavors, grids.items);
     function refresh() {
       var st = SS.state;
       if (!st) return;
@@ -943,6 +1099,7 @@
       cards.forEach(function (c) { if (c.setStart) c.setStart(c === first); });
       txt(counts.upgrades, got + '/' + all);
       txt(counts.flavors, (st.flavors ? st.flavors.length : 1) + '/' + D.flavors.length);
+      txt(counts.items, int(items.refresh()));
     }
     if (firstUp()) shopTab = 'upgrades';                   // the first upgrade is what the Shop glow was about
     setTab(shopTab);
@@ -1229,12 +1386,26 @@
    * DEX THE DEALER
    * ------------------------------------------------------------------ */
   function dealCard(o, onBuy) {
-    var S = sim(), lim = o.kind === 'limited', fl = lim ? D.byId(D.flavors, o.id) : null;
+    var S = sim(), lim = o.kind === 'limited', fl = lim ? D.byId(D.flavors, o.id) : null, it = o.kind === 'item' ? ITEMS5[o.id] || null : null;
     var why = h('p', { class: 'shop-why dex-why', role: 'alert', hidden: true }), cost = h('span', { class: 'num' });
-    var btn = h('button', { class: 'btn ' + (lim ? 'btn--go' : 'btn--primary') + ' shop-buy dex-buy', type: 'button', onclick: buy }, I('coin'), cost);
+    var btn = h('button', { class: 'btn ' + (lim || it ? 'btn--go' : 'btn--primary') + ' shop-buy dex-buy', type: 'button', onclick: buy }, I('coin'), cost);
+    var arm = twoTap(btn, cost);
     var doneT = h('span'), done = h('span', { class: 'chip chip--good shop-maxed dex-done', hidden: true }, I('check'), doneT);
     var card;
-    if (lim) {
+    if (it) {                                              // a limited item: the big card, on its rarity's colour
+      var rc = rarityOf(o.id).color, isp = [];
+      for (var j = 0; j < 4; j++) isp.push(h('span', { class: 'dex-lim-spark', style: '--i:' + j, html: SS.icon('sparkle') }));
+      card = h('article', { class: 'panel dex-card dex-card--limited dex-card--item', style: '--fc:' + rc + ';--fc-pale:' + mixHex(rc, '#ffffff', 0.72) + ';--fc-mid:' + mixHex(rc, '#ffffff', 0.35) },
+        h('span', { class: 'dex-ribbon', 'aria-hidden': 'true' }, h('span', null, rarityOf(o.id).name + ' item')),
+        h('div', { class: 'dex-lim-art', 'aria-hidden': 'true' }, h('i', { class: 'dex-lim-rays' }), h('span', { class: 'dex-lim-glass', html: SS.icon(it.icon) }), isp),
+        h('div', { class: 'dex-lim-main' },
+          h('span', { class: 'label dex-lim-kicker' }, 'Limited item'),
+          h('h4', { class: 'display dex-lim-name' }, o.name),
+          h('div', { class: 'dex-lim-chips' }, rarityChip(o.id), h('span', { class: 'chip dex-chip-today' }, I('clock'), 'Today only'),
+            h('span', { class: 'chip' }, I('bell'), '+' + it.charges + ' ' + plural(it.charges, 'ring') + ' at the bell')),
+          h('p', { class: 'shop-desc dex-lim-blurb' }, o.desc || it.desc)),
+        h('div', { class: 'shop-act dex-lim-act' }, btn, done, why), stampEl());
+    } else if (lim) {
       var pct = fl ? Math.round(num(fl.wtp) * 100) : 0, extra = fl ? num(fl.extraCost) / 10 : 0, i, sparks = [];
       for (i = 0; i < 4; i++) sparks.push(h('span', { class: 'dex-lim-spark', style: '--i:' + i, html: SS.icon('sparkle') }));
       card = h('article', { class: 'panel dex-card dex-card--limited', style: '--fc:' + o.color + ';--fc-pale:' + mixHex(o.color, '#ffffff', 0.72) + ';--fc-mid:' + mixHex(o.color, '#ffffff', 0.35) },
@@ -1256,8 +1427,10 @@
         h('div', { class: 'shop-act' }, btn, done, why), stampEl());
     }
     function buy() {
-      var r = S && S.buyDeal ? safe('buyDeal', function () { return S.buyDeal(o.id); }) : null;
-      if (r && r.ok) { why.hidden = true; stamp(card, lim ? 'Yours!' : 'Bought!'); }
+      if (btn.getAttribute('aria-disabled') === 'true') { refuse(card, why, card._reason); restart(why, 'is-alert'); return; }
+      if (!arm.tap()) return;                              // the first tap only asks; the Sim refuses anything unconfirmed too
+      var r = S && S.buyDeal ? safe('buyDeal', function () { return S.buyDeal(o.id, { confirmed: true }); }) : null;
+      if (r && r.ok) { why.hidden = true; stamp(card, lim || it ? 'Yours!' : 'Bought!'); }
       else { refuse(card, why, (r && r.reason) || card._reason); restart(why, 'is-alert'); }
       onBuy();
     }
@@ -1265,10 +1438,10 @@
       var st = SS.state, on = !lim && (info.sold || (st && st.boosts && st.boosts.indexOf(info.id) >= 0));
       var finished = info.sold || on;
       btn.hidden = finished; done.hidden = !finished;
-      txt(doneT, lim ? 'Yours to keep' : on ? 'Active today' : 'Sold');
-      txt(cost, 'Buy for ' + moneyShort(info.cost));
-      btn.setAttribute('aria-label', 'Buy ' + info.name + ' for ' + money(info.cost));
+      txt(doneT, lim || it ? 'Yours to keep' : on ? 'Active today' : 'Sold');
+      arm.set('Buy for ' + moneyShort(info.cost), 'Confirm ' + moneyShort(info.cost), 'Buy ' + info.name + ' for ' + money(info.cost));
       btn.setAttribute('aria-disabled', info.canBuy ? 'false' : 'true');
+      if (finished || !info.canBuy) arm.reset();
       card._reason = info.reason;
       if (finished || info.canBuy) { why.hidden = true; why.classList.remove('is-alert'); }
       else { txt(why, info.reason || 'Dex cannot sell you this right now.'); why.hidden = false; }
@@ -1306,7 +1479,7 @@
       }
       txt(line, '“' + (d.line || 'Step right up! Fresh deals, today only.') + '”');
       txt(note.lastChild, st.phase === 'day' ? 'A boost you buy now works for the rest of today.' : 'A boost you buy now works for the whole day ahead. Dex brings new stock every time he visits.');
-      var offers = d.offers.slice().sort(function (a, b) { return (b.kind === 'limited') - (a.kind === 'limited'); });
+      var offers = d.offers.slice().sort(function (a, b) { return (b.kind !== 'boost') - (a.kind !== 'boost'); });
       var k = offers.map(function (o) { return o.id; }).join(',');
       if (k !== order) {
         order = k; cards = {}; grid.textContent = '';
@@ -2805,7 +2978,7 @@
       foot = sheet.querySelector('.sheet-foot') || sheet.appendChild(h('div', { class: 'sheet-foot' }));
       SS.on('phase', onPhase);
       ['cart', 'recipe', 'price', 'cash', 'gift', 'rescue', 'daily:claim', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
-        'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend']
+        'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend', 'item:get', 'item:swap', 'item:exchange']
         .forEach(function (e) { SS.on(e, onChange); });
       SS.on('dealer:setup', function (p) { if (p && p.step === 'ready') onChange(); });
       SS.on('franchise', function (p) { safe('franchise ceremony', function () { ceremony(p); }); });

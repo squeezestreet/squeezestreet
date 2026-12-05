@@ -531,17 +531,70 @@
     g('translate(24 14.5) rotate(-12) scale(.62 .55)', '<path d="' + LEMON + '" fill="' + Y + '" stroke-width="5"/>' + hi('M-9-7q4-2.5 9-2.5', 4, 0.9)) +
     mini(9.5, 13, 0.75, -50) + mini(38.5, 13, 0.75, 50) + p(spark(39, 4.5, 4, 1.4), AUP));
 
-  /* ---- Rush hour and the welcome back ---- */
-  I.rush = col(
-    l('M3 21h7M5.5 28.5h5M3 36h7', K, 3.2) +
-    r(25, 4, 8, 5, 2, CD) + r(27.5, 8.5, 3, 4.5, 1, T) + g('rotate(40 39 13)', r(36.5, 9, 5, 4, 1.5, CD)) +
-    disc(29, 28, 15.5, C, CD, 3.2) + cf(28.4, 27.4, 10.8, W) +
-    p('M30.5 17.5l-7 11h5.5l-2.5 9 8.5-12.5h-5.5l2.5-7.5z', Y) + hi('M17.5 22a12 12 0 0 1 5-5.5', 2.4, 0.8));
+  /* ---- the welcome back ---- */
   I.moneybag = col(
     o('M17.5 15C10 20.5 6 27.5 6 33.5 6 40 11.5 43.5 24 43.5S42 40 42 33.5c0-6-4-13-11.5-18.5z', G,
       f('M34 18.5c4.5 4.5 8 10 8 15 0 6.5-5.5 10-18 10 9-1.5 13.5-5 13.5-10.5 0-5-1.5-9.5-3.5-14.5z', GD) + hi('M12 30q1.5-6 6.5-10.5', 2.4, 0.7)) +
     p('M15.5 5.5c3.5 2.5 13.5 2.5 17 0L29 15H19z', G) + r(16.5, 13, 15, 4.5, 2.2, Y) +
     disc(24, 31.5, 7, Y, YD, 2.2) + rf(22.8, 27.8, 2.4, 7.4, 1.2, YD));
+
+  /* ---- the five limited items (core.js ITEMS AND BELL contract) and the golden bell ---- */
+  var PK = '#ff9f43';
+  I.megaphone = col(                                           // Brass Megaphone (common)
+    l('M40 16.5q3.5 7.5 0 15', K, 3) + l('M44.5 12.5q5.5 11.5 0 23', K, 3) +
+    g('rotate(-14 22 24)',
+      o('M15.5 27l-2.4 9.3a2.6 2.6 0 0 0 2.5 3.2h2.6a2.6 2.6 0 0 0 2.5-2l2.3-9.1z', C, f('M19 29l-2.3 10.5h1.5a2.6 2.6 0 0 0 2.5-2l2.3-9.1z', CD)) +
+      r(3.5, 19.5, 7, 9, 2.5, '#3d4a5c') +
+      o('M9.5 19.5L31 9.5v29L9.5 28.5z', AU, f('M9.5 25.5L31 31.5v7L9.5 28.5z', AUD) + hi('M13.5 20.5l13.5-6.3', 2.4, 0.85)) +
+      '<ellipse cx="31.5" cy="24" rx="5" ry="15" fill="' + AU + '"/>' + '<ellipse cx="32.4" cy="24" rx="2.4" ry="10.5" fill="' + AUD + '" stroke="none"/>' +
+      hi('M29.5 13q-1.6 4-1.6 8', 2, 0.85)));
+
+  I.chime = col(                                               // Sweet Wind Chime (common)
+    l('M24 4v6', K, 2.2) + co(24, 4.5, 2.2, K, 2.2) +
+    l('M12.5 15.5v5M19 15.5v5M29 15.5v5M35.5 15.5v5M24 15.5v15', K, 1.8) +
+    r(10, 19.5, 5, 16, 2.5, SP) + r(16.5, 19.5, 5, 21, 2.5, '#e6f6ff') + r(26.5, 19.5, 5, 19, 2.5, SP) + r(33, 19.5, 5, 13, 2.5, '#e6f6ff') +
+    hi('M12 22v8M18.5 22v12M28.5 22v10M35 22v5', 1.6, 0.9) +
+    o('M8.5 16.5c0-4 7-6.5 15.5-6.5s15.5 2.5 15.5 6.5z', B, f('M31 10.8c5 1 8.5 3 8.5 5.7H33c0-2.3-.7-4.1-2-5.7z', BD) + hi('M13 13.5q4-2 9-2.2', 2, 0.8)) +
+    c(24, 31, 3, Y) +
+    g('translate(24 40.5) scale(.3) translate(-24 -26)', '<path d="' + HEART + '" fill="' + C + '" stroke-width="8"/>') +
+    p(spark(42, 27, 4.5, 1.5), Y) + p(spark(5.5, 30, 3.5, 1.3), W));
+
+  function wedge(x0, x1) { return 'M24 6L' + x0 + ' 25.5q3.25 4.2 6.5 0z'; }
+  var BROLLY = 'M4.5 25.5C5 14 13.5 6 24 6S43 14 43.5 25.5q-3.25 4.2-6.5 0q-3.25 4.2-6.5 0q-3.25 4.2-6.5 0q-3.25 4.2-6.5 0q-3.25 4.2-6.5 0q-3.25 4.2-6.5 0z';
+  I.rainbowUmbrella = col(                                     // Rainbow Umbrella (rare)
+    tube('M24 26v12.5a4.2 4.2 0 0 1-8.4 0', O, 3) +
+    f('M24 6C13.5 6 5 14 4.5 25.5q3.25 4.2 6.5 0z', C) + f(wedge(11, 17.5), PK) + f(wedge(17.5, 24), Y) +
+    f(wedge(24, 30.5), G) + f(wedge(30.5, 37), S) + f('M24 6L37 25.5q3.25 4.2 6.5 0C43 14 34.5 6 24 6z', V) +
+    l('M24 6L11 25.5M24 6L17.5 25.5M24 6v19.5M24 6L30.5 25.5M24 6L37 25.5', K, 1.6, 0.4) +
+    hi('M9.5 19q2.5-7.5 10-11', 2.6, 0.8) + l(BROLLY) + c(24, 4, 2.2, Y) +
+    p(spark(41.5, 37.5, 5, 1.6), Y) + p(spark(7, 38, 3.5, 1.3), W));
+
+  I.bracelet = col(                                            // Friendship Bracelet (epic)
+    '<ellipse cx="24" cy="21" rx="17" ry="10.5" transform="rotate(-12 24 21)" stroke-width="11"/>' +
+    '<ellipse cx="24" cy="21" rx="17" ry="10.5" transform="rotate(-12 24 21)" stroke="' + V + '" stroke-width="5.5"/>' +
+    '<ellipse cx="24" cy="21" rx="17" ry="10.5" transform="rotate(-12 24 21)" stroke="' + B + '" stroke-width="5.5" stroke-dasharray="3.2 3.2" stroke-linecap="butt"/>' +
+    '<ellipse cx="24" cy="21" rx="17" ry="10.5" transform="rotate(-12 24 21)" stroke="' + Y + '" stroke-width="2" stroke-dasharray="3.2 3.2" stroke-dashoffset="3.2" stroke-linecap="butt"/>' +
+    disc(13.5, 29.5, 4, S, SD, 1.8) + disc(24, 31.5, 4.2, Y, YD, 1.8) + disc(34, 27, 4, G, GD, 1.8) +
+    l('M24 35.5v2.5', K, 2.2) +
+    g('translate(24 42) scale(.34) translate(-24 -26)', '<path d="' + HEART + '" fill="' + C + '" stroke-width="8.5"/>') +
+    p(spark(41.5, 8, 5, 1.6), W) + p(spark(6.5, 8.5, 3.5, 1.3), B));
+
+  I.goldenClapper = col(                                       // Golden Clapper (legendary)
+    f(burst(24, 31, 14, 21, 15.5, 0.1), AUP, 0.9) +
+    tube('M19.5 8.5a4.5 4.5 0 1 1 9 0a4.5 4.5 0 1 1 -9 0', AU, 2.6) +
+    o('M21.6 13h4.8l-.8 16h-3.2z', AU, f('M24.6 13h1.8l-.8 16h-1.2z', AUD)) +
+    gold(24, 33, 9.5, 3) + cf(24, 33, 3, AUP, 0.8) +
+    p(spark(40.5, 9.5, 5.5, 1.8), AUP) + p(spark(8, 15, 4, 1.4), W) + p(spark(41, 40, 3.5, 1.3), W));
+
+  I.goldBell = col(                                            // the golden bell: ring it for the parade
+    f(burst(24, 25, 12, 23, 17), AUP, 0.85) +
+    l('M5 17q-2 4.5-.5 9M43 10.5q3 3.5 3 8') +
+    g('rotate(-10 24 24)',
+      c(24, 39.5, 3.8, AUD) + c(24, 7, 2.6, AUD) +
+      o('M24 8c-7.5 0-11.5 5.5-11.5 12.5v7L8 34.5V37h32v-2.5l-4.5-7v-7C35.5 13.5 31.5 8 24 8z', AU,
+        f('M29 9c4.5 2 6.5 6.5 6.5 11.5v7l4.5 7V37H30.5v-2.5c1-2 1.5-4.5 1.5-7v-7c0-5-1-8.5-3-11.5z', AUD) +
+        hi('M17 19q.5-4.5 3.5-6.5'))) +
+    p(spark(40, 39, 4.5, 1.5), W) + p(spark(7.5, 37.5, 3.5, 1.3), AUP));
 
   SS.ICONS = I;
 })();

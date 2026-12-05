@@ -528,6 +528,23 @@
   }
 
   var rainArmed = false, rainbowT = 0, RAINBOW_SECS = 28;
+  /* the Rainbow ring (core.js ITEMS AND BELL contract): a full, bright rainbow over the street, the rain thinning under it */
+  var bowOn = false, bowA = 0;
+  if (SS.on) {
+    SS.on('ring:special', function (p) { if (p && p.id === 'rainbow') bowOn = true; });
+    SS.on('ring:end', function (p) { if (p && p.id === 'rainbow') bowOn = false; });
+    SS.on('phase', function () { bowOn = false; });
+  }
+  function drawRingBow(ctx, view) {
+    if (bowA <= 0.01) return;
+    var R = Math.min(L.horizonY * 0.82, view.w * 0.52), cx = view.w * 0.5, y = L.horizonY + R * 0.3;   // its top clear of the HUD
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = bowA * 0.38;      // a soft bright wash under the bands
+    ctx.drawImage(tinted('bowGlow', spr.soft, 255, 250, 225), cx - R * 1.1, y - R * 1.05, R * 2.2, R * 0.9);
+    ctx.globalAlpha = bowA * 0.95;
+    ctx.drawImage(spr.rainbow, cx - R * 1.016, y - R * 1.016, R * 2.032, R * 1.016);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = bowA * 0.3;
+    ctx.drawImage(spr.rainbow, cx - R * 1.016, y - R * 1.016, R * 2.032, R * 1.016);
+  }
   function drawRainbow(ctx, view) {
     if (rainbowT <= 0) return;
     var u = 1 - rainbowT / RAINBOW_SECS, a = smooth(u / 0.12) * (1 - smooth((u - 0.6) / 0.4));
@@ -605,6 +622,7 @@
     drawClouds(ctx, view, 3);
     drawClouds(ctx, view, 5);
     drawClouds(ctx, view, 4);
+    drawRingBow(ctx, view);                                                   // over the cloud deck: the clouds part for it
     if (L.flash > 0.01) drawBolt(ctx, view);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
@@ -726,7 +744,7 @@
   ];
   function drawRain(ctx, view, env) {
     var s = view.scale, w = view.w, h = view.h, t = env.t, wet = L.wet, wind = +env.wind || 0, i, li;
-    var dens = wet * Math.max(0.42, w * h / 921600) * (env.reduced ? 0.4 : 1), gy = view.groundY;
+    var dens = wet * Math.max(0.42, w * h / 921600) * (env.reduced ? 0.4 : 1) * (1 - 0.65 * bowA), gy = view.groundY;
 
     ctx.globalCompositeOperation = 'screen';                                // mist hanging over the pavement
     var mist = tinted('mist', spr.soft, 206, 222, 240), track = w + 600 * L.unit;
@@ -810,6 +828,7 @@
     if (wet > 0.35) { rainArmed = true; rainbowT = 0; }
     else if (rainArmed && wet < 0.12) { rainArmed = false; rainbowT = RAINBOW_SECS; }
     if (rainbowT > 0) rainbowT -= dt;
+    bowA = env.reduced ? (bowOn ? 1 : 0) : clamp(bowA + (bowOn ? dt * 0.8 : -dt * 0.6), 0, 1);
   }
 
   SS.Sky = { draw: draw, drawWeather: drawWeather, update: update };

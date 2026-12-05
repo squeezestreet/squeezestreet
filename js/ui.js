@@ -14,8 +14,10 @@
     rainy: 'The street is emptying out.', storm: 'Hardly anyone is about.'
   };
   // starter goals (core.js contract): an icon per kind, and a short how-to for the next-goal chip
-  var GOAL_ICON = { bells: 'bell', tipsTaken: 'tipjar', perfectRun: 'squeeze', rushServed: 'rush', upgrades: 'shop', regulars: 'regular', cups: 'cup', dayCups: 'cup' };
-  var GOAL_HOW = { tipsTaken: 'Tap a coin for a tip', perfectRun: 'Squeeze in the gold zone' };
+  var GOAL_ICON = { bells: 'bell', tipsTaken: 'tipjar', perfectRun: 'squeeze', paradeGroups: 'goldBell', upgrades: 'shop', regulars: 'regular', cups: 'cup', dayCups: 'cup' };
+  var GOAL_HOW = { tipsTaken: 'Tap a coin for a tip', perfectRun: 'Squeeze in the gold zone', paradeGroups: 'Ring the golden bell' };
+  var ITEMS5 = D.items5 || {}, IR = D.itemRules || { rarity: {} };
+  function rarityOf(id) { var it = ITEMS5[id]; return (it && IR.rarity && IR.rarity[it.rarity]) || { name: '', color: '#ffd83d' }; }
   function goalIcon(m) { return (m && m.starter && GOAL_ICON[m.kind]) || ''; }
   var BUMP = [{ transform: 'scale(1)' }, { transform: 'scale(1.28)', offset: 0.4 }, { transform: 'scale(1)' }];
   var SHAKE = [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }];
@@ -145,7 +147,7 @@
     R.hud.classList.toggle('has-deals', show);
     if (!show) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } return; }
     var act = (info.active || []).filter(function (id) { return D.boosts && D.byId(D.boosts, id); }), key = act.join(',');
-    var lim = info.offers.some(function (o) { return o.kind === 'limited' && !o.sold; });
+    var lim = info.offers.some(function (o) { return (o.kind === 'limited' || o.kind === 'item') && !o.sold; });
     if (hud.dealsKey !== key) {
       var grew = hud.dealsKey != null && key.length > hud.dealsKey.length;
       hud.dealsKey = key;
@@ -160,7 +162,7 @@
     hud.deals.classList.toggle('has-boosts', act.length > 0);
     hud.deals.classList.toggle('has-limited', lim);
     var names = act.map(function (id) { return D.byId(D.boosts, id).name; });
-    var label = 'Dex\'s deals' + (names.length ? '. Active today: ' + names.join(', ') : '') + (lim ? '. A limited edition is in today' : '');
+    var label = 'Dex\'s deals' + (names.length ? '. Active today: ' + names.join(', ') : '') + (lim ? '. Something limited is in today' : '');
     hud.deals.setAttribute('aria-label', label);
     hud.deals.title = label;
   }
@@ -296,8 +298,14 @@
   function buildDaybar() {
     var P = D.price;
     bar.bellCd = h('span', { class: 'daybar-bell-cd num', 'aria-hidden': 'true' });
-    bar.bell = btn('daybar-bell', [h('span', { class: 'daybar-bell-face' }, ico('bell')), bar.bellCd], onBell,
+    // the special ring at work: its icon and the seconds it has left
+    bar.bellFxIco = h('span', { class: 'daybar-bell-fx-ico' });
+    bar.bellFxN = h('b', { class: 'num' });
+    bar.bellFx = h('span', { class: 'daybar-bell-fx', 'aria-hidden': 'true', hidden: true }, bar.bellFxIco, bar.bellFxN);
+    bar.bell = btn('daybar-bell', [h('span', { class: 'daybar-bell-face' }, ico('bell')), bar.bellCd, bar.bellFx], onBell,
       { 'data-tut': 'bell', 'aria-label': 'Ring the bell', title: 'Ring the bell to call people over (B)' });
+    // the charged special rings: tap one to ring the bell with it
+    bar.rings = h('div', { class: 'daybar-rings', role: 'group', 'aria-label': 'Special rings', hidden: true });
     bar.price = SS.stepper({ value: P.start, min: P.min, max: P.max, step: P.step, fmt: SS.fmtMoney, label: 'price', onChange: function (v) { sim('setPrice', v); } });
     bar.speedBtns = [1, 2, 3].map(function (n) {
       return btn('daybar-speed-btn', n + '×', function () { onSpeed(n); },
@@ -326,19 +334,20 @@
     bar.floatMeter = h('div', { class: 'meter daybar-float-meter' }, h('i'));
     bar.closeBtn = btn('btn btn--sm btn--primary', 'Close up early', onCloseEarly);
     bar.float = h('div', { class: 'daybar-float', role: 'status', hidden: true }, bar.floatIco, bar.floatMeter, bar.floatText, bar.closeBtn);
-    // Rush hour: "Rush hour in 3" while it is coming, then a draining bar and the seconds left (the numbers stay out of the live region)
-    bar.rushL = h('span', { class: 'daybar-rush-l display' });
-    bar.rushN = h('b', { class: 'daybar-rush-n display num', 'aria-hidden': 'true' });
-    bar.rushFill = h('i', { class: 'daybar-rush-fill' });
-    bar.rushSr = h('span', { class: 'hud-sr' });
-    bar.rush = h('div', { class: 'daybar-rush', role: 'status', hidden: true },
-      h('span', { class: 'daybar-rush-ico' }, ico('rush')),
-      h('span', { class: 'daybar-rush-main', 'aria-hidden': 'true' }, bar.rushL, h('span', { class: 'daybar-rush-track' }, bar.rushFill)),
-      bar.rushN, bar.rushSr);
+    // the Golden Bell Parade: "Ring the golden bell!" and the seconds left while it glows, then a draining bar and the groups
+    // served while the band marches (the numbers stay out of the live region)
+    bar.parL = h('span', { class: 'daybar-par-l display' });
+    bar.parN = h('b', { class: 'daybar-par-n display num', 'aria-hidden': 'true' });
+    bar.parFill = h('i', { class: 'daybar-par-fill' });
+    bar.parSr = h('span', { class: 'hud-sr' });
+    bar.par = h('div', { class: 'daybar-par', role: 'status', hidden: true },
+      h('span', { class: 'daybar-par-ico' }, ico('goldBell')),
+      h('span', { class: 'daybar-par-main', 'aria-hidden': 'true' }, bar.parL, h('span', { class: 'daybar-par-track' }, bar.parFill)),
+      bar.parN, bar.parSr);
     bar.goalText = h('span', { class: 'daybar-goal-text' });
     bar.goalIco = h('span', { class: 'hud-ico' });
     bar.goal = h('div', { class: 'chip daybar-goal', hidden: true }, bar.goalIco, bar.goalText);
-    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.rush, bar.goal, ctl, stats);
+    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.par, bar.goal, ctl, bar.rings, stats);
     R.daybar.replaceChildren(bar.panel);
   }
 
@@ -346,11 +355,11 @@
    *  Chapter 2 goals wait until Chapter 2 is open; once Chapter 1 is done they come next, in gold. */
   function refreshGoal() {
     if (!bar.goal) return;
-    var m = null, p = null, i, ch2 = frCh2(), ri = sim('rushInfo');
-    if (ri && ri.state === 'on') {                             // in a rush its goal is the one to chase (no squeeze meter starts then)
-      m = D.milestones.filter(function (x) { return x.kind === 'rushServed'; })[0] || null;
+    var m = null, p = null, i, ch2 = frCh2(), pi = sim('paradeInfo'), par = pi && (pi.state === 'ready' || pi.state === 'on');
+    if (par) {                                               // the golden bell glows or the band is here: its goal is the one to chase
+      m = D.milestones.filter(function (x) { return x.kind === 'paradeGroups'; })[0] || null;
       p = m && sim('milestoneProgress', m.id);
-      if (!p || p.done) m = null;                            // 5/5 stays up until it pays at the rush's end
+      if (!p || p.done || p.value >= p.target) m = null;
     }
     for (i = 0; i < D.milestones.length && !m; i++) {
       if (D.milestones[i].chapter === 2 && !ch2) continue;
@@ -363,11 +372,7 @@
     var gold = m.chapter === 2, lead = gold ? 'Empire: ' : 'Next: ';
     bar.goal.classList.toggle('is-gold', gold);
     setIcon(bar.goalIco, gold ? 'crown' : goalIcon(m) || 'trophy');
-    if (m.kind === 'rushServed') {                           // counts the rush on now, and says what it is before the first one
-      var v = Math.min(p.target, Math.max(p.value, ri && ri.state === 'on' ? Number(ri.served) || 0 : 0));
-      put(bar.goalText, lead + (v > 0 ? m.title + ' ' + Math.floor(v) + '/' + p.target : 'Serve ' + p.target + ' in one Rush hour'));
-      return;
-    }
+    if (m.kind === 'paradeGroups' && pi && pi.state === 'on') { put(bar.goalText, lead + 'Serve a parade group'); return; }
     // a count shows when it means something now: best-day profit only moves at closing, and a yes/no goal ('Fresh air') needs its how
     if (p.target <= 1 || m.kind === 'dayProfit' || m.kind === 'franchises') { put(bar.goalText, lead + (p.target <= 1 && GOAL_HOW[m.kind] || String(m.desc || m.title).replace(/\.$/, ''))); return; }
     var cur = m.kind === 'lifetime' || m.kind === 'career' || m.kind === 'truckProfit' ? SS.CURRENCY : '';
@@ -378,6 +383,41 @@
   function onBell() {
     if (sim('ringBell') === true) anim(bar.bell, BUMP, 280);
     else refuse(bar.bell);
+  }
+  /** a special ring: only when the bell is ready, so a charge is never spent on a refused ring */
+  function onRing(id, b) {
+    var td = SS.state && SS.state.today, it = ITEMS5[id];
+    if (td && td.bell && td.bell.cd > 0) { refuse(b, 'The bell needs a moment. Try again when it is ready.', 'clock'); return; }
+    if (sim('ringBell', id) === true) { anim(bar.bell, BUMP, 280); anim(b, BUMP, 280); }
+    else refuse(b, it ? 'The ' + it.ring.name + ' can\'t ring right now.' : '');
+  }
+  /** the ring row beside the bell, from SS.Sim.ringInfo(): rebuilt only when a count or the active ring changes */
+  function refreshRings(cooling) {
+    var list = sim('ringInfo'), rows = Array.isArray(list) ? list.filter(function (r) { return r && ITEMS5[r.id] && (r.rings > 0 || r.active > 0); }) : [];
+    var key = rows.map(function (r) { return r.id + r.rings + (r.active > 0 ? '*' : ''); }).join(','), top = null, i, kids;
+    if (dv.rc !== cooling) {
+      dv.rc = cooling;
+      for (kids = bar.rings.children, i = 0; i < kids.length; i++) kids[i].setAttribute('aria-disabled', cooling ? 'true' : 'false');
+    }
+    rows.forEach(function (r) { if (r.active > 0 && (!top || r.active > top.active)) top = r; });
+    var n = top ? Math.ceil(top.active - 1e-6) : 0;
+    if (dv.fxn !== n || dv.fxi !== (top && top.id)) {
+      dv.fxn = n; dv.fxi = top && top.id;
+      bar.bellFx.hidden = !top;
+      if (top) { setIcon(bar.bellFxIco, ITEMS5[top.id].icon); bar.bellFxN.textContent = n; bar.bellFx.style.setProperty('--rc', rarityOf(top.id).color); }
+      bar.bell.classList.toggle('has-fx', !!top);
+    }
+    if (dv.rk === key) return;
+    dv.rk = key;
+    var a = document.activeElement, had = a && bar.rings.contains(a) ? a.getAttribute('data-ring') : null;
+    bar.rings.hidden = !rows.some(function (r) { return r.rings > 0; });
+    bar.panel.classList.toggle('has-rings', !bar.rings.hidden);
+    bar.rings.replaceChildren.apply(bar.rings, rows.filter(function (r) { return r.rings > 0; }).map(function (r) {
+      var it = ITEMS5[r.id], label = it.ring.name + ': ' + it.ring.desc + ' ' + r.rings + ' left.';
+      return btn('daybar-ring' + (r.active > 0 ? ' is-on' : ''), [ico(it.icon), h('b', { class: 'num' }, r.rings)], function (e, b) { onRing(r.id, b); },
+        { 'data-ring': r.id, 'aria-label': 'Ring the bell with the ' + label, title: label, 'aria-disabled': cooling ? 'true' : 'false', style: '--rc:' + rarityOf(r.id).color });
+    }));
+    if (had) { a = bar.rings.querySelector('[data-ring="' + had + '"]') || bar.bell; try { a.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ } }   // a keyboard player keeps their place
   }
   function onSpeed(n) {
     var cur = (SS.state && SS.state.settings && SS.state.settings.speed) || 1;
@@ -436,6 +476,7 @@
     }
     n = b && b.active > 0 ? 1 : 0;
     if (dv.ring !== n) { dv.ring = n; bar.bell.classList.toggle('is-ringing', n === 1); }
+    refreshRings(cd > 0);
 
     var P = td.pitcher || dv, brewing = P.brew != null, max = P.max || 0, cups = Math.floor((P.cups || 0) + 1e-6);
     n = brewing ? -1 : cups * 1000 + max;
@@ -481,38 +522,46 @@
     dv.wet = dv.wet || ((wx === 'rainy' || wx === 'storm') && t > 0.4 && !(td.queue && td.queue.length));
     var wet = dv.wet && t < 1;
     // (the mixing hint waits while the stand coach tip says the same thing)
-    // Rush hour takes the hint's spot (sold out still wins: nobody can buy, so the rush is moot)
-    var rm = td.soldOut ? 0 : refreshRush(td);
-    var out = td.soldOut || (wet ? wx : ''), mode = td.soldOut ? 2 : rm ? 0 : wet ? 3 : brewing && dv.brewLong && !tutOn('stand') ? 1 : 0;
+    // the parade pill takes the hint's spot (sold out still wins: nobody can buy, so the parade is moot)
+    var pm = td.soldOut ? 0 : refreshParade(td);
+    var out = td.soldOut || (wet ? wx : ''), mode = td.soldOut ? 2 : pm ? 0 : wet ? 3 : brewing && dv.brewLong && !tutOn('stand') ? 1 : 0;
     var sq = mode === 1 && squeezeOn() ? sim('squeezeInfo') : null, sqz = sq && !sq.judged ? 1 : 0;     // the first tap of a batch is judged on the meter
     if (dv.fm !== mode || dv.out !== out || dv.sqz !== sqz) setFloat(mode, out, sqz);
-    if (!rm && dv.rm) setRush(0);
+    if (!pm && dv.pm) setParade(0);
   }
-  /** the Rush hour pill above the day bar, from SS.Sim.rushInfo() every frame. -> 1 coming, 2 on, 0 neither */
-  function refreshRush(td) {
-    var ri = sim('rushInfo'), mode = ri && ri.state === 'soon' ? 1 : ri && ri.state === 'on' ? 2 : 0, n, len;
-    if (dv.rm !== mode) setRush(mode);
+  /** the Golden Bell Parade pill above the day bar, from SS.Sim.paradeInfo() every frame. -> 1 the bell glows, 2 the band is on, 0 neither */
+  function refreshParade(td) {
+    var pi = sim('paradeInfo'), mode = pi && pi.state === 'ready' ? 1 : pi && pi.state === 'on' ? 2 : 0, n, len;
+    if (dv.pm !== mode) setParade(mode);
     if (mode === 1) {
-      n = Math.max(1, Math.ceil((Number(ri.at) || 0) - (td.clock || 0) - 1e-6));
-      if (dv.rn !== n) { dv.rn = n; bar.rushN.textContent = n; anim(bar.rushN, BUMP, 260); SS.sfx('count', { pitch: n === 1 ? 1.5 : 1 }); }
+      n = Math.max(0, Math.ceil((Number(pi.until) || 0) - (td.clock || 0) - 1e-6));
+      if (dv.pn !== n) { dv.pn = n; bar.parN.textContent = n; bar.par.classList.toggle('is-last', n <= 3); if (n <= 3 && n > 0) { anim(bar.parN, BUMP, 260); SS.sfx('tick'); } }
     } else if (mode === 2) {
-      len = Number(ri.len) || 1;
-      n = Math.max(0, Math.ceil(Number(ri.left) - 1e-6));
-      if (dv.rn !== n) { dv.rn = n; bar.rushN.textContent = n; bar.rush.classList.toggle('is-last', n <= 3); if (n <= 3 && n > 0) anim(bar.rushN, BUMP, 260); }
-      n = Math.round(clamp(Number(ri.left) / len, 0, 1) * 200) / 200;
-      if (dv.rf !== n) { dv.rf = n; bar.rushFill.style.setProperty('--v', n); }
+      len = (D.parade && D.parade.len) || 1;
+      n = (Math.floor(Number(pi.served) || 0)) + '/' + (Math.floor(Number(pi.groups) || 0));
+      if (dv.pn !== n) { if (dv.pn !== -1) anim(bar.parN, BUMP, 260); dv.pn = n; bar.parN.textContent = n; put(bar.parSr, 'Golden Bell Parade. ' + n.replace('/', ' of ') + ' groups served.'); }
+      n = Math.round(clamp(Number(pi.left) / Math.max(len, Number(pi.left) || 0), 0, 1) * 200) / 200;
+      if (dv.pf !== n) { dv.pf = n; bar.parFill.style.setProperty('--v', n); }
     }
     return mode;
   }
-  function setRush(mode) {
-    dv.rm = mode; dv.rn = -1;
-    bar.rush.hidden = !mode;
-    bar.rush.classList.toggle('is-soon', mode === 1);
-    bar.rush.classList.toggle('is-on', mode === 2);
-    bar.rush.classList.remove('is-last');
-    R.game.classList.toggle('is-rush', mode === 2);
-    put(bar.rushL, mode === 1 ? 'Rush hour in' : 'Rush hour!');
-    put(bar.rushSr, mode === 1 ? 'Rush hour is coming. Get ready!' : mode === 2 ? 'Rush hour! Tap the stand fast for bonus coins.' : '');
+  function setParade(mode) {
+    var was = dv.pm;
+    dv.pm = mode; dv.pn = -1;
+    clearTimeout(bar.parT);
+    bar.par.classList.remove('is-gone');
+    if (!mode && was === 1 && !SS.reduced() && phase === 'day') {      // missed: the gold fades out instead of blinking off
+      bar.par.classList.add('is-gone');
+      bar.parT = setTimeout(function () { bar.par.hidden = true; bar.par.classList.remove('is-gone'); }, 700);
+    } else bar.par.hidden = !mode;
+    bar.par.classList.toggle('is-ready', mode === 1);
+    bar.par.classList.toggle('is-on', mode === 2);
+    bar.par.classList.remove('is-last');
+    bar.bell.classList.toggle('is-golden', mode === 1);
+    bar.bell.setAttribute('aria-label', mode === 1 ? 'Ring the golden bell to start the parade' : 'Ring the bell');
+    R.game.classList.toggle('is-parade', mode === 2);
+    put(bar.parL, mode === 1 ? 'Ring the golden bell!' : 'Golden Bell Parade');
+    put(bar.parSr, mode === 1 ? 'The bell is golden. Ring it to start a parade!' : mode === 2 ? 'The parade is here! Serve the groups for a bonus.' : '');
   }
 
   /* ------------------------------------------------------------------ *
@@ -595,7 +644,7 @@
       });
     }
     toggleMenu(false);
-    var L = { id: o.id || 'modal', opener: opener, closed: false }, tid = 'modal-title-' + (++uid);
+    var L = { id: o.id || 'modal', opener: opener, closed: false, t0: Date.now() }, tid = 'modal-title-' + (++uid);
     L.close = function (quiet) {
       if (L.closed) return;
       L.closed = true;
@@ -620,6 +669,8 @@
         o.confirm ? null : btn('btn btn--icon modal-x', ico('close'), function () { L.close(); }, { 'aria-label': 'Close' })),
       h('div', { class: 'modal-body' }, o.body || null));
     L.el = h('div', { class: 'modal-layer', 'data-modal': L.id }, h('div', { class: 'modal-backdrop', onclick: function () { L.close(); } }), L.card);
+    // the tap that opened it can never land on a button inside it (a touch's late click, a double tap)
+    L.el.addEventListener('click', function (e) { if (Date.now() - L.t0 < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
     layers.push(L);
     R.modal.append(L.el);
     syncModals();
@@ -879,6 +930,18 @@
     }
     t.timer = setTimeout(function () { dropToast(t); }, ms);
   }
+  /** a collectible card: the icon on its rarity colour, a label, a title and a line under it */
+  function cardToast(icon, color, label, title, sub) {
+    if (!inited) init();
+    if (!R.toast) return;
+    var t = { text: label + title, timer: 0, el: h('div', { class: 'toast toast--card', style: '--rc:' + color },
+      h('span', { class: 'toast-card-art' }, ico(icon)),
+      h('span', { class: 'toast-card-text' }, label ? h('span', { class: 'label' }, label) : null, h('b', { class: 'toast-card-title' }, title), sub ? h('span', { class: 'toast-card-sub' }, sub) : null)) };
+    toasts.push(t);
+    R.toast.append(t.el);
+    if (toasts.length > 3) dropToast(toasts[0]);
+    t.timer = setTimeout(function () { dropToast(t); }, 4600);
+  }
   /** above the day bar; over the top of an open modal, so a toast never hides what the player is tapping */
   function layoutToasts() {
     if (!R.toast) return;
@@ -1011,15 +1074,34 @@
     if (!(amt > 0)) return;
     banner({ icon: 'gift', label: 'A gift from Squeezy', title: 'Squeezy chipped in ' + SS.fmtMoney(amt).replace(/\.00$/, '') + ' for your first upgrade!', kind: 'gift', sq: 'cheer', coins: 6, ms: 4200 }, true);
   }
-  function onRushEnd(p) {
-    var b = Math.max(0, Number(p && p.bonus) || 0), best = Math.floor(Number(p && p.best) || 0), served = Math.floor(Number(p && p.served) || 0);
+  /* The Golden Bell Parade, limited items and special rings (core.js ITEMS AND BELL contract) */
+  function onParadeReady() {
+    var t = SS.state && SS.state.tutorial;
+    refreshGoal();
+    if (phase === 'day' && t && !t.parade) tutBegin('day', PARADE_TIP, 300);       // the first golden bell: point at it
+  }
+  function onParadeEnd(p) {
+    var b = Math.max(0, Number(p && p.bonus) || 0), served = Math.floor(Number(p && p.served) || 0), groups = Math.floor(Number(p && p.groups) || 0);
     refreshGoal();
     if (phase !== 'day') return;                               // ended by closing: the results card has the line
-    if (tutOn('rush')) tutNext();
-    banner({ icon: 'rush', label: b > 0.004 ? 'Rush hour bonus' : 'Rush hour', title: 'Rush hour over!', kind: 'rush', ms: 4200,
-      desc: b > 0.004 ? (best > 1 ? 'Best combo x' + best + '. ' : '') + served + (served === 1 ? ' customer' : ' customers') + ' served.'
-        : 'Tap the stand fast next time for bonus coins.',
-      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null });
+    banner({ icon: 'goldBell', label: b > 0.004 ? 'Parade bonus' : 'Golden Bell Parade', title: served && served >= groups ? 'What a parade!' : 'The band marched on', kind: 'parade', ms: 4600,
+      desc: 'You served ' + served + ' of ' + groups + ' ' + (groups === 1 ? 'group' : 'groups') + '.' + (p && p.item && ITEMS5[p.item] ? ' The band leader left you a thank-you gift!' : ''),
+      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null, sq: served ? 'cheer' : null, coins: b > 0.004 ? 6 : 0 });
+  }
+  /** a limited item arrives: a card-style toast with its icon on its rarity's colour */
+  var FROM = { dex: 'From Dex\'s Deals', shop: 'Bought in the Shop', parade: 'A thank-you gift from the band leader', swap: 'Swapped in' };
+  function onItemGet(p) {
+    var it = p && ITEMS5[p.id], ra = rarityOf(p && p.id), n = Math.max(1, Math.floor(Number(p && p.n) || 1));
+    if (!it) return;
+    cardToast(it.icon, ra.color, ra.name, (n > 1 ? n + ' x ' : '') + it.name, FROM[p.from] || 'Yours to keep');
+  }
+  function onRingSpecial(p) {
+    var it = p && ITEMS5[p.id];
+    if (it) cardToast(it.icon, rarityOf(p.id).color, it.ring.name, it.ring.desc, '');
+  }
+  function onRingEnd(p) {
+    var it = p && ITEMS5[p.id];
+    if (it && phase === 'day') toast('The ' + it.ring.name + ' wore off.', 'info', it.icon);
   }
   /* 'franchise:ready' comes right after the win: its banner waits until the win card is closed with Keep playing */
   var readyP = null;
@@ -1102,11 +1184,12 @@
   }
   /** a limited edition gets a banner; any other visit a short hello (the first one is the tip's job) */
   function dexMorning(first) {
-    var info = sim('dealerInfo'), lim = null;
+    var info = sim('dealerInfo'), lim = null, item = null;
     if (!info || !info.present || !Array.isArray(info.offers)) return;
-    info.offers.forEach(function (o) { if (o.kind === 'limited' && !o.sold) lim = o; });
+    info.offers.forEach(function (o) { if (o.kind === 'limited' && !o.sold) lim = o; if (o.kind === 'item' && !o.sold && ITEMS5[o.id]) item = o; });
     if (lim) banner({ icon: 'dealer', label: 'Dex has a limited edition today', title: lim.name, desc: 'Only from Dex. Tap Deals to see it.', kind: 'dex' });
-    else if (!first) toast('Psst! Dex rolled into town today with fresh boosts.', 'info', 'squeezy');
+    if (item) banner({ icon: ITEMS5[item.id].icon, badge: 'dealer', label: 'Dex has a ' + rarityOf(item.id).name.toLowerCase() + ' item today', title: ITEMS5[item.id].name, desc: 'Tap Deals to see it.', kind: 'dex' });
+    else if (!first && !lim) toast('Psst! Dex rolled into town today with fresh boosts.', 'info', 'squeezy');
   }
 
   /* ------------------------------------------------------------------ *
@@ -1132,7 +1215,7 @@
     ]
   };
   var SQUEEZE_TIP = [{ at: 'stand', act: true, once: 'squeeze', text: SQ_TIP }];
-  var RUSH_TIP = [{ at: 'rush', act: true, once: 'rush', ms: 6000, text: 'Tap the stand fast for bonus coins!' }];
+  var PARADE_TIP = [{ at: 'bell', act: true, once: 'parade', ms: 9000, text: 'The bell turned gold! Ring it now to start a parade.' }];
   /** nothing bought in the Shop yet, and the cheapest upgrade fits beside the morning's cart (from Squeezy's gift day on:
    *  on day 1 the $20 is the supplies money, and an upgrade would shrink the cart) */
   function firstUpgrade() {
@@ -1187,7 +1270,6 @@
     coach.timer = setTimeout(tutStep, ms);
   }
   function tutAnchor(name) {
-    if (name === 'rush') name = 'stand';                      // the first Rush hour's tip points at the stand
     if (name === 'stand' || name === 'coin') return SS.view && SS.view.w > 1 && phase === 'day' ? name : null;
     var el = document.querySelector('[data-tut="' + name + '"]');
     return el && el.getClientRects().length ? el : null;
@@ -1441,7 +1523,7 @@
     // the results card lists the day's goals and news itself: a banner left over from the last seconds would sit on its title
     if (to === 'title' || to === 'results' || (p && p.from === 'results')) clearBanners();
     if (to === 'day') resetDay();
-    else if (bar.rush) setRush(0);
+    else if (bar.par) setParade(0);
     refreshHud();
     refreshDeals();
     layoutToasts();
@@ -1517,17 +1599,17 @@
       SS.on(e, function () { if (phase === 'day' && !coach.el && (tutOn('stand') || tutOn('coin'))) tutStep(); });
     });
     SS.on('sale', refreshGoal);
-    // the first five minutes: Squeezy's gift, Rush hour, the Welcome back card
+    // the first five minutes: Squeezy's gift, the Welcome back card
     SS.on('gift', onGift);
     SS.on('rescue', onRescue);
-    SS.on('rush:start', function () {
-      var t = SS.state && SS.state.tutorial;
-      refreshGoal();
-      if (phase === 'day' && t && !t.rush && !coach.steps) tutBegin('day', RUSH_TIP, 1300);     // once the stamp has cleared
-    });
-    SS.on('rush:tap', function () { if (tutOn('rush')) tutNext(); });
-    SS.on('rush:bonus', refreshGoal);
-    SS.on('rush:end', onRushEnd);
+    // the Golden Bell Parade, limited items and special rings
+    SS.on('parade:ready', onParadeReady);
+    SS.on('parade:missed', function () { refreshGoal(); if (phase === 'day') toast('The golden bell faded. Maybe next time!', 'info', 'goldBell'); });
+    ['parade:start', 'parade:serve'].forEach(function (e) { SS.on(e, refreshGoal); });
+    SS.on('parade:end', onParadeEnd);
+    SS.on('item:get', onItemGet);
+    SS.on('ring:special', onRingSpecial);
+    SS.on('ring:end', onRingEnd);
     SS.on('ui:open', function (p) { if (p && p.name === 'shop' && tutOn('shop')) tutNext(); });
     SS.on('ui:close', function (p) { if (p && p.name === 'greet' && dexHeld) { dexHeld = false; setTimeout(onDexReady, 400); } });
 

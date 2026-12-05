@@ -12,7 +12,9 @@
  *                              groceries mom horn truckbuy travel paint equip rent (truck, customising, Mom's groceries)
  *                              perfect nice nope (the squeeze meter; perfect climbs with opts.combo)
  *                              franchise perk legend chapter (franchising, Golden Zest perks, Chapter 2)
- *                              count whistle combo (Rush hour: the 3-2-1, the whistle, each combo tap climbing with opts.combo)
+ *                              whistle parade goldbell cheer (the Golden Bell Parade: the drum major's whistle, the band
+ *                              striking up, the bell turning gold, a group served)
+ *                              megaphone windchime rainbow friendly golden ringend (the special rings) itemget swap exchange (items)
  * }
  * Listens to the bus by itself (sales, bells, weather, phases, settings, pause) and runs the
  * generative music and the location / weather ambience on a lookahead scheduler.
@@ -467,11 +469,7 @@
     hiss(m, d, 'highpass', 6000, t + 1.34, 1.6, 0.11, { a: 0.02 });
     sparkle(m, d, t + 1.4, 18, 1.8);
   };
-  /* Rush hour */
-  SFX.count = function (m, d, t, v) {                   // the 3-2-1 heads-up: a bright square beep
-    tone(m, d, 'square', 880 * v, t, 0.1, 0.12, { flt: ['lowpass', 2600, 0.7], a: 0.004 });
-    tone(m, d, 'sine', 1760 * v, t, 0.06, 0.06);
-  };
+  /* The Golden Bell Parade */
   SFX.whistle = function (m, d, t, v) {                 // a referee's pea whistle: a short blast, then a long one
     [[0, 0.16], [0.24, 0.5]].forEach(function (b) {
       tone(m, d, 'sine', 2650 * v, t + b[0], b[1], 0.2, { a: 0.012, hold: b[1] * 0.7, vib: [31, 150] });
@@ -479,15 +477,68 @@
       hiss(m, d, 'bandpass', 2700 * v, t + b[0], b[1], 0.1, { q: 4, a: 0.01, hold: b[1] * 0.6 });
     });
   };
-  SFX.combo = function (m, d, t, v, o) {                // each counted tap: a pluck one step up the pentatonic, an octave higher at x10
-    var n = clamp(Math.floor(o.combo) || 1, 1, 30), j = Math.min(14, n - 1);
-    pluck(m, d, mtof(KEY + 24 + 12 * Math.floor(j / 5) + PENTA[j % 5]) * v, t, 0.16, 0.16);
-    tone(m, d, 'sine', 380 * v, t, 0.06, 0.12, { to: 760 * v, glide: 0.04 });
-    if (n >= 10) hiss(m, d, 'highpass', 7000, t, 0.04, 0.05);
+  function snare(m, d, t, g) { hiss(m, d, 'bandpass', 1900, t, 0.09, g, { q: 1.2 }); tone(m, d, 'triangle', 330, t, 0.04, g * 0.4, { to: 200 }); }
+  SFX.goldbell = function (m, d, t, v) {               // the bell turns gold: a shimmering run up to a bright double strike
+    [0, 4, 7, 12, 16].forEach(function (k, i) { bell(m, d, t + i * 0.07, mtof(KEY + 24 + k) * v, 0.6, 0.09); });
+    for (var i = 0; i < 2; i++) bell(m, d, t + 0.4 + i * 0.16, 1760 * v, 1.2, 0.2, METAL);
+    sparkle(m, d, t + 0.3, 10, 0.9, 0.05);
+  };
+  SFX.parade = function (m, d, t, v) {                 // the drum major's whistle, a drum roll, and the band strikes up
+    SFX.whistle(m, d, t, v);
+    for (var i = 0; i < 14; i++) snare(m, d, t + 0.62 + i * 0.045, 0.1 + i * 0.012);
+    [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42]].forEach(function (n) { brass(m, d, n[0] * v, t + 1.3 + n[1], 0.14, 0.2); });
+    [698, 880, 1047].forEach(function (f) { brass(m, d, f * v, t + 1.86, 0.9, 0.13); });
+    tone(m, d, 'sine', 150, t + 1.86, 0.3, 0.4, { to: 50, glide: 0.12 });
+    sparkle(m, d, t + 1.9, 8, 0.7);
+  };
+  SFX.cheer = function (m, d, t, v) {                  // a group got its cups: a happy crowd and a couple of whoops
+    for (var i = 0; i < 4; i++) hiss(m, d, 'bandpass', (900 + 500 * rnd()) * v, t + i * 0.05, 0.55, 0.16, { to: (1400 + 600 * rnd()) * v, q: 2.2, a: 0.06 });
+    tone(m, d, 'sine', 620 * v, t + 0.08, 0.3, 0.09, { to: 1240 * v, glide: 0.22, a: 0.02 });
+    tone(m, d, 'sine', 720 * v, t + 0.22, 0.34, 0.07, { to: 1500 * v, glide: 0.25, a: 0.02 });
+    SFX.coin(m, d, t + 0.05, v, NONE);
+  };
+  SFX.megaphone = function (m, d, t, v) {              // through the brass megaphone: "hey!" twice, bouncing down the street
+    [0, 0.26].forEach(function (o, i) {
+      tone(m, d, 'sawtooth', (i ? 330 : 294) * v, t + o, 0.2, 0.42, { to: (i ? 262 : 247) * v, a: 0.01, hold: 0.08, flt: ['bandpass', 1300, 2.6], vib: [28, 9] });
+      hiss(m, d, 'bandpass', 2400, t + o, 0.08, 0.12, { q: 2 });
+    });
+    bell(m, d, t + 0.5, 1397 * v, 0.7, 0.12, METAL);
+  };
+  SFX.windchime = function (m, d, t, v) {              // the sweet wind chime: a tumble of glassy notes
+    for (var i = 0; i < 9; i++) bell(m, d, t + i * 0.09 + rnd() * 0.05, mtof(KEY + 31 + PENTA[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 2)) * v, 0.9, 0.07, TING);
+    hiss(m, d, 'highpass', 7000, t, 0.9, 0.04, { a: 0.2 });
+  };
+  SFX.rainbow = function (m, d, t, v) {                // the clouds part: a harp sweep two octaves up the scale
+    for (var i = 0; i < 15; i++) pluck(m, d, mtof(KEY + 12 + MAJOR[i % 7] + 12 * Math.floor(i / 7)) * v, t + i * 0.045, 0.5, 0.12);
+    bell(m, d, t + 0.7, 2093 * v, 1.2, 0.1);
+    hiss(m, d, 'highpass', 5000, t + 0.1, 1.2, 0.05, { a: 0.4 });
+  };
+  SFX.friendly = function (m, d, t, v) {               // friends on their way: a warm major chord, then two heart pops
+    [0, 4, 7, 12].forEach(function (k, i) { pluck(m, d, mtof(KEY + 12 + k) * v, t + i * 0.06, 0.8, 0.14); });
+    tone(m, d, 'sine', 420 * v, t + 0.35, 0.09, 0.22, { to: 860 * v, glide: 0.05 });
+    tone(m, d, 'sine', 520 * v, t + 0.5, 0.09, 0.22, { to: 1060 * v, glide: 0.05 });
+  };
+  SFX.golden = function (m, d, t, v) {                 // the golden clapper: a rich gold chord and a shower of glitter
+    [1047, 1319, 1568, 2093].forEach(function (f, i) { bell(m, d, t + i * 0.05, f * v, 1.5, 0.11); });
+    hiss(m, d, 'highpass', 6000, t + 0.05, 1.3, 0.08, { a: 0.03 });
+    sparkle(m, d, t + 0.1, 16, 1.3);
+  };
+  SFX.ringend = function (m, d, t, v) { bell(m, d, t, 1319 * v, 0.5, 0.1, TING); bell(m, d, t + 0.13, 988 * v, 0.7, 0.1, TING); };
+  SFX.itemget = function (m, d, t, v, o) {             // a limited item: a little reveal, brighter for the rarer ones
+    var k = clamp(o.tier | 0, 0, 3);
+    [0, 4, 7, 12, 16].slice(0, 3 + Math.min(2, k)).forEach(function (n, i) { pluck(m, d, mtof(KEY + 24 + n + k * 2) * v, t + i * 0.07, 0.4, 0.16); });
+    bell(m, d, t + 0.36, mtof(KEY + 43 + k * 2) * v, 1, 0.12);
+    sparkle(m, d, t + 0.4, 4 + k * 3, 0.6);
+  };
+  SFX.swap = function (m, d, t, v) { hiss(m, d, 'bandpass', 600 * v, t, 0.26, 0.4, { to: 2600 * v, q: 0.9, a: 0.1 }); SFX.pop(m, d, t + 0.24, v * 1.2); };
+  SFX.exchange = function (m, d, t, v) {               // the item flies into the bell, and it rings
+    hiss(m, d, 'bandpass', 500 * v, t, 0.4, 0.4, { to: 3000 * v, q: 0.9, a: 0.25 });
+    SFX.bell(m, d, t + 0.42);
+    sparkle(m, d, t + 0.5, 5, 0.4);
   };
   var LEVEL = { latch: 2.2, tada: 0.8, neon: 0.85, welcome: 0.7, farewell: 0.6, pour: 0.7, error: 0.6, bell: 0.7, ding: 0.85, trombone: 0.62, fanfare: 0.7, win: 0.7, chaching: 0.9, chime: 0.75, thunder: 0.75, grumble: 0.8, low: 0.75, hm: 0.6 };                                                                  // per-effect trim, tuned from the offline loudness table
   var VAR = { plink: 0, tada: 0, neon: 0.02, streak: 0, welcome: 0.02, trombone: 0, fanfare: 0, win: 0, chaching: 0, jingle: 0, chime: 0, bell: 0, thunder: 0, coin: 0.02, tally: 0.02, pop: 0.14, hm: 0.16, grumble: 0.14 };   // random pitch spread (default 0.05)
-  var GAP = { combo: 0.05, count: 0.3, tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
+  var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
   var ECHO = { tada: 1, neon: 1, welcome: 1, streak: 1, shield: 1, bell: 1, chime: 1, fanfare: 1, win: 1, ding: 1, chaching: 1, jingle: 1, tip: 1, ting: 1 };
   var DUCK = { whistle: 0.6, tada: 0.6, fanfare: 1.3, win: 3.4, jingle: 0.9, chime: 1.1, trombone: 1.5, chaching: 0.5 };   // seconds the music steps back
   LEVEL.groceries = 0.8; LEVEL.truckbuy = 0.7; LEVEL.travel = 0.6; LEVEL.paint = 0.45; LEVEL.horn = 0.85; LEVEL.rent = 1.6;   // paint is frequent and rent routine: kept under the coin
@@ -500,6 +551,11 @@
   GAP.perfect = 0.1; GAP.nice = 0.1; GAP.nope = 0.1; GAP.perk = 0.12; GAP.franchise = 1; GAP.legend = 2; GAP.chapter = 1;
   ECHO.perfect = 1; ECHO.franchise = 1; ECHO.perk = 1; ECHO.legend = 1; ECHO.chapter = 1;
   DUCK.franchise = 1.6; DUCK.legend = 3.6; DUCK.chapter = 2; DUCK.perk = 0.4;
+  LEVEL.parade = 0.7; LEVEL.goldbell = 0.85; LEVEL.cheer = 0.8; LEVEL.megaphone = 0.75; LEVEL.golden = 0.8;
+  VAR.parade = 0; VAR.goldbell = 0; VAR.golden = 0; VAR.rainbow = 0; VAR.itemget = 0;
+  GAP.cheer = 0.3; GAP.ringend = 0.3; GAP.itemget = 0.2; GAP.swap = 0.2; GAP.goldbell = 1; GAP.parade = 2;
+  ECHO.goldbell = 1; ECHO.parade = 1; ECHO.megaphone = 1; ECHO.windchime = 1; ECHO.rainbow = 1; ECHO.golden = 1; ECHO.itemget = 1; ECHO.exchange = 1;
+  DUCK.parade = 2.4; DUCK.goldbell = 0.8; DUCK.golden = 0.8; DUCK.rainbow = 0.8;
 
   /** Build one effect at time t. Shared by play() and the offline tests. */
   function fire(m, name, t, o) {
@@ -605,8 +661,8 @@
   function shaker(m, d, t, g) { hiss(m, d, 'highpass', 6000, t, 0.05, g); }
   function musicStep(mu, t) {
     var m = mu.m, M = MOODS[mu.mood], P = mu.part, s = mu.step, r = mu.rnd, i, n;
-    var hot = rushOn && mu.mood === 'day';                   // Rush hour: the band speeds up and the drums double
-    var want = M.bpm * (mu.mood === 'day' ? 1 + 0.07 * (speed() - 1) : 1) * (hot ? 1.3 : 1);
+    var hot = paradeOn && mu.mood === 'day';                 // the parade: the music marches, with a snare and a looping brass call
+    var want = M.bpm * (mu.mood === 'day' ? 1 + 0.07 * (speed() - 1) : 1) * (hot ? 1.08 : 1);
     mu.bpm = mu.bpm ? mu.bpm + (want - mu.bpm) * 0.12 : want;
     var sd = 15 / mu.bpm, at = t + (s & 1 ? sd * M.swing : 0), bar = sd * 16, vel = 0.85 + 0.3 * r();
     if (s === 0) {
@@ -631,9 +687,10 @@
       if (mu.whistle) tone(m, P.lead, 'sine', mtof(n), at, i, 0.22 * vel, { a: 0.03, hold: i * 0.45, vib: [5.5, mtof(n) * 0.006] });
       else pluck(m, P.lead, mtof(n), at, i, 0.27 * vel);
     }
+    if (hot && MARCH[s]) tone(m, P.lead, 'sawtooth', mtof(mu.stabN[MARCH[s] - 1] + 12), at, sd * (s === 12 ? 3.4 : 1.4), 0.07 * vel, { a: 0.015, hold: sd * 0.6, flt: ['lowpass', 2000, 0.8] });
     if (M.busy && (!mu.thin || hot)) {
       if (s === 0 || s === 8 || (s === 10 && mu.kx) || (hot && s % 4 === 0)) kick(m, P.drum, at, 0.3);
-      if (hot && s & 1) shaker(m, P.drum, at, 0.05);
+      if (hot && !(s & 1)) snare(m, P.drum, at, s % 4 ? 0.07 : 0.12);
       if (s === 4 || s === 12) { hiss(m, P.drum, 'bandpass', 1900, at, 0.1, 0.22, { q: 1.2 }); tone(m, P.drum, 'triangle', 330, at, 0.05, 0.1, { to: 200 }); }
       if (!(s & 1)) shaker(m, P.drum, at, s % 4 === 2 ? 0.1 : 0.055);
       else if ((mu.fill && s > 11) || r() < 0.2) shaker(m, P.drum, at, 0.035);
@@ -785,7 +842,8 @@
    * Live engine
    * ------------------------------------------------------------------ */
   var ctx = null, mix = null, mus = null, amb = null;
-  var rushOn = false;
+  var paradeOn = false, rings = {};
+  var MARCH = [1, 0, 0, 1, 2, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0];      // the band's call each bar: chord notes (1 = lowest), dotted like a march
   var mood = 'title', lastAt = {}, combo = 0, lastSale = -9, lastDeal = -9, ticks = 0, warned = false;
 
   function levels() {
@@ -863,6 +921,7 @@
     combo = now - lastSale < 1.4 ? Math.min(combo + 1, 7) : 0;
     lastSale = now;
     play('coin', { pitch: Math.pow(2, CLIMB[combo] / 12), qty: p.qty });
+    if (rings.chime || rings.golden) play('ting', { pitch: rings.golden ? 1.25 : 1, delay: 0.08 });   // a sweet or golden sale sparkles
   });
   on('tip:collect', function (p) { play('tip', { gain: p.auto ? 0.6 : 1 }); });
   say('tip:drop', 'ting');
@@ -932,14 +991,23 @@
   on('truck:arrive', function () { play('horn'); });
   on('custom:buy', function () { lastPaint = ctx ? ctx.currentTime : 0; play('paint'); });
   on('custom:set', function () { play('equip', { delay: ctx && ctx.currentTime - lastPaint < 0.2 ? 0.3 : 0 }); });   // after the spray when bought and put on at once
-  // Rush hour, Squeezy's gift, the Welcome back card
-  on('rush:start', function () { rushOn = true; play('whistle'); });
-  on('rush:tap', function (p) {
-    var n = Math.floor(p.combo) || 1;
-    play('combo', { combo: n });
-    if (n === 5 || n === 10 || n === 20) play('powerup', { pitch: n === 20 ? 1.5 : n === 10 ? 1.25 : 1 });   // the combo heats up
+  // the Golden Bell Parade, the special rings and the limited items
+  say('parade:ready', 'goldbell');
+  on('parade:missed', function () { play('low'); });
+  on('parade:start', function () { paradeOn = true; play('parade'); });
+  say('parade:group', 'chirp');
+  say('parade:serve', 'cheer');
+  on('parade:end', function () { paradeOn = false; play('fanfare'); });
+  var RING_SFX = { megaphone: 'megaphone', chime: 'windchime', rainbow: 'rainbow', friend: 'friendly', golden: 'golden' };
+  on('ring:special', function (p) { rings[p.id] = true; if (RING_SFX[p.id]) play(RING_SFX[p.id], { delay: 0.35 }); });   // after the bell itself
+  on('ring:end', function (p) { rings[p.id] = false; play('ringend'); });
+  on('item:get', function (p) {
+    var it = SS.DATA && SS.DATA.items5 && SS.DATA.items5[p.id];
+    play('itemget', { tier: it ? ['common', 'rare', 'epic', 'legendary'].indexOf(it.rarity) : 0 });
   });
-  on('rush:end', function (p) { rushOn = false; play(p.bonus > 0 ? 'chaching' : 'chime'); });
+  say('item:swap', 'swap');
+  say('item:exchange', 'exchange');
+  // Squeezy's gift, the Welcome back card
   say('gift', 'loyal');
   say('greet', 'welcome', { delay: 0.2 });
   say('daily:claim', 'chaching');
@@ -947,7 +1015,7 @@
   say('groceries', 'groceries');
   on('toast', function (p) { play('blip', { kind: p.kind }); });
   on('phase', function (p) {
-    if (p.to !== 'day') rushOn = false;
+    if (p.to !== 'day') { paradeOn = false; rings = {}; }
     if (!MOODS[p.to] || p.to === mood) return;
     mood = p.to;
     play('whoosh');

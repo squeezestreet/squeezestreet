@@ -757,45 +757,97 @@
 @media (max-height: 520px) { .title-badge { margin-top: -4px; padding: 2px 12px 2px 6px; font-size: var(--fs-xs); } }
 
 /* ====================================================================== *
- * The first five minutes: Rush hour, Squeezy's gift (core.js contract)
+ * The first five minutes: Squeezy's gift (core.js contract)
  * ====================================================================== */
-/* Rush hour: "Rush hour in 3" (dark), then the hot pill with a draining bar and the seconds left. It takes the mixing hint's spot. */
-.daybar-rush { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 1; display: flex; width: max-content; align-items: center; gap: 8px; padding: 4px 5px 4px 4px; white-space: nowrap; color: #fff; background: linear-gradient(180deg, #ff8a5c, var(--coral) 55%, var(--coral-deep)); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); transform: translateX(-50%); pointer-events: none; animation: rush-in .45s var(--spring) backwards; }
-.daybar-panel.has-goal .daybar-rush { bottom: calc(100% + 20px); }
-.daybar-rush.is-soon { background: var(--night); }
-.daybar-rush.is-on { animation: rush-in .45s var(--spring) backwards, rush-glow .9s ease-in-out .45s infinite; }
-.daybar-rush-ico { flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
-.daybar-rush-ico .ico { width: 30px; height: 30px; vertical-align: 0; }
-.daybar-rush.is-on .daybar-rush-ico .ico { animation: ss-wiggle .35s ease-in-out infinite; }
-.daybar-rush-main { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 112px; }
-.daybar-rush-l { font-size: var(--fs-lg); line-height: 1; letter-spacing: .01em; text-shadow: 0 2px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink); }
-.daybar-rush.is-soon .daybar-rush-main { min-width: 0; padding: 0 2px; }
-.daybar-rush.is-soon .daybar-rush-track { display: none; }
-.daybar-rush-track { position: relative; height: 12px; overflow: hidden; background: rgba(19, 26, 58, .45); border: 2px solid var(--ink); border-radius: 999px; }
-.daybar-rush-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v, 1) * 100%); background: repeating-linear-gradient(-45deg, var(--lemon) 0 7px, #ffb000 7px 14px); background-size: 200% 100%; border-radius: 999px; transition: width .15s linear; animation: daybar-stripes .45s linear infinite; }
-.daybar-rush-n { flex: 0 0 auto; display: grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; font-size: var(--fs-xl); line-height: 1; color: var(--ink); background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
-.daybar-rush.is-last .daybar-rush-n { color: var(--coral-deep); background: #fff; }
-@keyframes rush-in { 0% { opacity: 0; transform: translateX(-50%) translateY(14px) scale(.6); } 100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
-@keyframes rush-glow { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 159, 67, .7); } 50% { box-shadow: var(--drop), 0 0 0 8px rgba(255, 159, 67, 0), 0 0 22px 6px rgba(255, 120, 60, .55); } }
-@media (max-width: 479px), (max-height: 480px) {
-  .daybar-rush { gap: 6px; }
-  .daybar-rush-ico, .daybar-rush-n { width: 34px; min-width: 34px; height: 34px; }
-  .daybar-rush-ico .ico { width: 26px; height: 26px; }
-  .daybar-rush-l { font-size: var(--fs-md); }
-  .daybar-rush-main { min-width: 92px; }
-  .daybar-rush-n { font-size: var(--fs-lg); }
-}
-/* the whole screen runs hot while it is on: a warm glow around the edges */
-#ui::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 14vmin 2vmin rgba(255, 98, 60, .5); transition: opacity .5s; }
-#game.is-rush #ui::before { opacity: 1; animation: rush-edge 1.1s ease-in-out infinite; }
-@keyframes rush-edge { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
-
-.banner--rush { background: #ffeee2; }
-.banner--rush .banner-ico { background: var(--paper); }
-.banner--rush .banner-ico .ico { animation: ss-wiggle .4s ease-in-out .2s 3; }
 .banner--gift { background: var(--lemon-pale); }
 .banner--gift .banner-ico { background: #ffd9e6; }
 .banner--gift .banner-ico .ico { animation: ss-wiggle .5s ease-in-out .2s 3; }
 
-#game.reduced .daybar-rush, #game.reduced .daybar-rush .ico, #game.reduced #ui::before { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .daybar-rush, .daybar-rush .ico, #ui::before { animation: none !important; } }
+
+/* ====================================================================== *
+ * The bell's power: special rings and the Golden Bell Parade (core.js ITEMS AND BELL contract)
+ * ====================================================================== */
+/* the parade pill: "Ring the golden bell!" with the seconds left, then a draining bar and the groups served. It takes the mixing hint's spot. */
+.daybar-par { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 1; display: flex; width: max-content; max-width: calc(100vw - 24px); align-items: center; gap: 8px; padding: 4px 5px 4px 4px; white-space: nowrap; color: #fff; background: linear-gradient(180deg, #c0392b, #a72b20); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); transform: translateX(-50%); pointer-events: none; animation: par-in .45s var(--spring) backwards; }
+.daybar-panel.has-goal .daybar-par { bottom: calc(100% + 20px); }
+.daybar-par.is-ready { color: var(--gold-ink); background: var(--gold-metal); animation: par-in .45s var(--spring) backwards, par-glow 1s ease-in-out .45s infinite; }
+.daybar-par.is-gone { animation: par-out .7s ease-in forwards; }
+.daybar-par-ico { flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
+.daybar-par-ico .ico { width: 30px; height: 30px; vertical-align: 0; }
+.daybar-par.is-ready .daybar-par-ico .ico { animation: ss-wiggle .4s ease-in-out infinite; }
+.daybar-par-main { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 120px; }
+.daybar-par-l { font-size: var(--fs-lg); line-height: 1; letter-spacing: .01em; text-shadow: 0 2px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink); }
+.daybar-par.is-ready .daybar-par-l { color: #fff; }
+.daybar-par.is-ready .daybar-par-track { display: none; }
+.daybar-par-track { position: relative; height: 12px; overflow: hidden; background: rgba(19, 26, 58, .45); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-par-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v, 1) * 100%); background: repeating-linear-gradient(-45deg, #ffe27a 0 7px, #f2ae00 7px 14px); background-size: 200% 100%; border-radius: 999px; transition: width .15s linear; animation: daybar-stripes .6s linear infinite; }
+.daybar-par-n { flex: 0 0 auto; display: grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; font-size: var(--fs-xl); line-height: 1; color: var(--ink); background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-par.is-on .daybar-par-n { font-size: var(--fs-lg); }
+.daybar-par.is-last .daybar-par-n { color: var(--coral-deep); background: #fff; }
+@keyframes par-in { 0% { opacity: 0; transform: translateX(-50%) translateY(14px) scale(.6); } 100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+@keyframes par-out { 0% { opacity: 1; filter: none; } 100% { opacity: 0; filter: grayscale(1); transform: translateX(-50%) translateY(8px) scale(.9); } }
+@keyframes par-glow { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 216, 61, .8); } 50% { box-shadow: var(--drop), 0 0 0 8px rgba(255, 216, 61, 0), 0 0 24px 6px rgba(255, 200, 40, .6); } }
+@media (max-width: 479px), (max-height: 480px) {
+  .daybar-par { gap: 6px; }
+  .daybar-par-ico, .daybar-par-n { width: 34px; min-width: 34px; height: 34px; }
+  .daybar-par-ico .ico { width: 26px; height: 26px; }
+  .daybar-par-l { font-size: var(--fs-md); }
+  .daybar-par-main { min-width: 96px; }
+  .daybar-par-n { font-size: var(--fs-lg); }
+  .daybar-par.is-on .daybar-par-n { font-size: var(--fs-md); }
+}
+/* the golden bell: gold all over, pulsing, with a halo */
+.daybar-bell.is-golden::before { background: var(--gold-metal); animation: par-bell 1s ease-in-out infinite; }
+.daybar-bell.is-golden .daybar-bell-face { background: radial-gradient(circle at 35% 30%, #fff6c9, #ffd94a 45%, #f2ae00); }
+.daybar-bell.is-golden .daybar-bell-face .ico { opacity: 1; animation: ss-wiggle .4s ease-in-out infinite; }
+@keyframes par-bell { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 216, 61, .9); } 50% { box-shadow: var(--drop), 0 0 0 10px rgba(255, 216, 61, 0), 0 0 22px 8px rgba(255, 200, 40, .65); } }
+/* the special ring at work: its icon and seconds left on the bell's shoulder */
+.daybar-bell-fx { position: absolute; left: -6px; top: -7px; display: flex; align-items: center; gap: 1px; height: 24px; padding: 0 6px 0 1px; font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: var(--ink); background: var(--rc, var(--lemon)); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink); animation: ss-pop-in .35s var(--spring) backwards; }
+.daybar-bell-fx[hidden] { display: none; }
+.daybar-bell-fx-ico .ico { width: 20px; height: 20px; vertical-align: 0; }
+.daybar-bell.has-fx::before { box-shadow: var(--drop), 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
+/* the charged rings: a compact row of chunky round buttons, each with its count */
+.daybar-rings { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.daybar-rings[hidden] { display: none; }
+.daybar-ring { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; background: radial-gradient(circle at 35% 30%, #fff, var(--rc, var(--lemon)) 80%); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: var(--drop); transition: transform .09s var(--swift), box-shadow .09s var(--swift), opacity .2s; }
+.daybar-ring:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.daybar-ring .ico { width: 28px; height: 28px; vertical-align: 0; }
+.daybar-ring b { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; font-size: .6875rem; font-weight: 900; line-height: 1; color: #fff; background: var(--ink); border-radius: 999px; }
+.daybar-ring[aria-disabled="true"] { opacity: .55; }
+.daybar-ring.is-on { animation: ss-pulse 1s ease-in-out infinite; }
+.daybar-ring:focus-visible { outline: 3px solid var(--grape); outline-offset: 3px; }
+/* one-row bars have no room in the row: the rings ride in a tray over the bar's left end, clear of the goal chip */
+@media (min-width: 1100px), (min-width: 760px) and (max-height: 480px) {
+  .daybar-rings { position: absolute; left: 6px; bottom: calc(100% + 8px); padding: 5px 8px; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); }
+  .daybar-panel.has-goal .daybar-rings { bottom: calc(100% + 18px); }
+}
+@media (min-width: 760px) and (max-width: 1099px) and (max-height: 480px) {   /* narrow: the centred pills step aside for the tray */
+  .daybar-panel.has-rings .daybar-par, .daybar-panel.has-rings .daybar-float { left: calc(50% + 80px); }
+}
+@media (max-width: 380px), (max-height: 480px) and (orientation: landscape) {
+  .daybar-rings { gap: 5px; }
+  .daybar-ring { width: 36px; height: 36px; }
+  .daybar-ring .ico { width: 24px; height: 24px; }
+}
+
+/* a limited item arrives (or a special ring rings): a collectible card, the icon on its rarity colour */
+.toast--card { gap: 10px; padding: 6px 16px 6px 6px; border-radius: 18px; background: linear-gradient(100deg, color-mix(in srgb, var(--rc) 28%, #fff), #fff 62%); }
+.toast-card-art { flex: 0 0 auto; display: grid; place-items: center; width: 52px; height: 52px; background: radial-gradient(circle at 35% 30%, #fff, var(--rc) 78%); border: var(--line) solid var(--ink); border-radius: 14px; box-shadow: 0 3px 0 var(--ink); animation: ss-pop-in .45s var(--spring) .1s backwards; }
+.toast--card .toast-card-art .ico { width: 38px; height: 38px; }
+.toast-card-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.toast-card-text .label { font-size: .625rem; }
+.toast-card-title { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-md); }
+.toast-card-sub { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-soft); }
+@media (max-width: 479px) {                                   /* a phone: small enough to leave the stand in view */
+  .toast--card { gap: 8px; padding: 4px 12px 4px 4px; }
+  .toast-card-art { width: 40px; height: 40px; border-radius: 12px; }
+  .toast--card .toast-card-art .ico { width: 30px; height: 30px; }
+  .toast-card-title { font-size: var(--fs-sm); line-height: 1.2; }
+}
+
+.banner--parade { background: var(--gold-pale); }
+.banner--parade .banner-ico { background: var(--gold-metal); }
+.banner--parade .banner-ico .ico { animation: ss-wiggle .4s ease-in-out .2s 3; }
+
+#game.reduced .daybar-par, #game.reduced .daybar-par .ico, #game.reduced .daybar-bell.is-golden::before, #game.reduced .daybar-bell.is-golden .ico, #game.reduced .daybar-ring, #game.reduced .toast-card-art { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .daybar-par, .daybar-par .ico, .daybar-bell.is-golden::before, .daybar-bell.is-golden .ico, .daybar-ring, .toast-card-art { animation: none !important; } }
