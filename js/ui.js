@@ -1189,7 +1189,7 @@
     info.offers.forEach(function (o) { if (o.kind === 'limited' && !o.sold) lim = o; if (o.kind === 'item' && !o.sold && ITEMS5[o.id]) item = o; });
     if (lim) banner({ icon: 'dealer', label: 'Dex has a limited edition today', title: lim.name, desc: 'Only from Dex. Tap Deals to see it.', kind: 'dex' });
     if (item) banner({ icon: ITEMS5[item.id].icon, badge: 'dealer', label: 'Dex has a ' + rarityOf(item.id).name.toLowerCase() + ' item today', title: ITEMS5[item.id].name, desc: 'Tap Deals to see it.', kind: 'dex' });
-    else if (!first && !item) toast('Psst! Dex rolled into town today with fresh boosts.', 'info', 'squeezy');
+    else if (!first && !lim) toast('Psst! Dex rolled into town today with fresh boosts.', 'info', 'squeezy');
   }
 
   /* ------------------------------------------------------------------ *

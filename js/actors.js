@@ -1588,7 +1588,7 @@
       f = DATA.byId(o.kind === 'limited' ? DATA.flavors : DATA.boosts || EMPTY, o.id);
       dex.cols.push(o.color || (f && f.color) || '#ffd83d');
       if (!o.sold) dex.sold = false;
-      if (o.kind === 'limited' && !o.sold) dex.lim = true;
+      if (o.kind !== 'boost' && !o.sold) dex.lim = true;    // a limited flavor or a limited item
     }
     sh = document.getElementById('sheet'); sc = document.getElementById('scene');      // a sheet docked on the right hides that part of the scene
     if (sh && sc && !sh.hidden && sh.dataset.mode !== 'center') {
@@ -1822,20 +1822,20 @@
       ctx.globalCompositeOperation = 'lighter';
       for (i = 0; i < n; i++) {
         o = offers[i] || {}; k = A.bk[i]; f = A.fl[i] || 0;
-        if ((o.kind === 'limited' && o.sold) || !(k > 0)) continue;
+        if ((o.kind !== 'boost' && o.sold) || !(k > 0)) continue;
         bx = -24 + 48 * (i + 0.5) / n; g = glowT[o.id] || 0;
         a = act && act.indexOf(o.id) >= 0 ? 0.95 : red ? 0.55 : 0.5 + 0.22 * Math.sin(t * 3 + i * 1.7);
-        r = (o.kind === 'limited' ? 17 : 13) * (1 + (act && act.indexOf(o.id) >= 0 ? 0.25 : 0) + (g > 0 ? 0.9 * g / 1.6 * (red ? 0.6 : 1 + 0.25 * Math.sin(t * 18)) : 0));
+        r = (o.kind !== 'boost' ? 17 : 13) * (1 + (act && act.indexOf(o.id) >= 0 ? 0.25 : 0) + (g > 0 ? 0.9 * g / 1.6 * (red ? 0.6 : 1 + 0.25 * Math.sin(t * 18)) : 0));
         if (k < 1 || f > 0) r *= Math.min(1, k) * (1 + 1.4 * f);
         ctx.globalAlpha = Math.min(1, a + g + f); ctx.drawImage(glowOf(dex.cols[i]), bx - r, -54 - r, 2 * r, 2 * r);
       }
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       for (i = 0; i < n; i++) {
         o = offers[i] || {}; k = A.bk[i]; f = A.fl[i] || 0;
-        if ((o.kind === 'limited' && o.sold) || !(k > 0)) continue;
+        if ((o.kind !== 'boost' && o.sold) || !(k > 0)) continue;
         bx = -24 + 48 * (i + 0.5) / n;
-        if (k === 1) bottle(ctx, bx, -44, dex.cols[i], o.kind === 'limited');
-        else { ctx.save(); ctx.translate(bx, -44 + Math.max(0, 1 - k) * 10); ctx.scale(k, k); bottle(ctx, 0, 0, dex.cols[i], o.kind === 'limited'); ctx.restore(); }
+        if (k === 1) bottle(ctx, bx, -44, dex.cols[i], o.kind !== 'boost');
+        else { ctx.save(); ctx.translate(bx, -44 + Math.max(0, 1 - k) * 10); ctx.scale(k, k); bottle(ctx, 0, 0, dex.cols[i], o.kind !== 'boost'); ctx.restore(); }
         if (f > 0) twinkle(ctx, bx + 6, -66 - 6 * (1 - f), 9 * f, '#ffffff');
         if (k === 1 && act && act.indexOf(o.id) >= 0) {   // yours today: a gold twinkle over the bottle
           ctx.fillStyle = '#ffe14d'; ctx.beginPath(); ctx.moveTo(bx, -81); ctx.quadraticCurveTo(bx + 1, -76, bx + 5, -75); ctx.quadraticCurveTo(bx + 1, -74, bx, -69);

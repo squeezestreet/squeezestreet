@@ -1420,3 +1420,64 @@
 #game.reduced .wash-mud { transition: none; }
 #game.reduced .wash.is-done .wash-car { animation: none; }
 @media (prefers-reduced-motion: reduce) { .wash-mud { transition: none; } .wash.is-done .wash-car { animation: none; } }
+
+/* ====================================================================== *
+ * Limited items (core.js ITEMS AND BELL contract): the Shop's Items tab, the swaps, Dex's item card, and the two-tap confirm
+ * ====================================================================== */
+/* every buy, swap and trade-in: the first tap arms the button, the second does it */
+.btn.is-confirm { --btn-bg: var(--coral); color: #fff; text-shadow: 0 1px 0 rgba(27, 31, 59, .45); }
+.btn.is-confirm .ico { filter: brightness(0) invert(1); }
+.btn--gold.is-confirm::after { display: none; }
+.btn.is-arming { animation: buy-arm .3s var(--spring); }
+@keyframes buy-arm { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
+
+.item-art { display: grid; place-items: center; width: 64px; height: 64px; background: radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--rc) 55%, #fff) 72%); border: 2px solid var(--ink); border-radius: var(--r-md); }
+.item-art .ico { width: 48px; height: 48px; }
+.item-art--sm { width: 40px; height: 40px; border-radius: 12px; }
+.item-art--sm .ico { width: 30px; height: 30px; }
+.item-rarity { min-height: 24px; padding: 1px 10px; font-size: var(--fs-xs); font-weight: 900; background: var(--rc); }
+.item-card.is-owned .shop-art { background: radial-gradient(circle at 35% 30%, #fff, var(--rc) 78%); }
+.item-card--legendary .shop-art { background: var(--gold-metal); }
+.item-card--legendary .shop-art .ico, .item-card--epic .shop-art .ico { animation: ss-float 2.8s ease-in-out infinite; }
+.item-facts { gap: 4px; }
+.item-ring { padding: 5px 8px; background: color-mix(in srgb, var(--rc) 16%, #fff); border: 2px dashed color-mix(in srgb, var(--rc) 70%, var(--ink)); border-radius: var(--r-sm); }
+.item-ring-n { display: inline-block; padding: 0 7px; font-weight: 800; white-space: nowrap; background: var(--paper); border-radius: 999px; }
+.item-bell { flex: 0 0 auto; }
+.item-bell.item-bell-ring { animation: ss-wiggle .18s ease-in-out 4; }
+.item-trade { min-height: 44px; }
+.item-only { margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 4px 12px; font-size: var(--fs-sm); font-weight: 800; line-height: 1.25; color: var(--ink-soft); background: var(--paper-2); border: 2px dashed var(--ink-faint); border-radius: var(--r-md); }
+.item-only .ico { width: 26px; height: 26px; }
+.item-fly { position: fixed; z-index: 60; width: 56px; height: 56px; pointer-events: none; }
+.item-fly .ico { width: 100%; height: 100%; }
+
+.items { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.items[hidden] { display: none; }
+.items-note { margin: 0; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); font-size: var(--fs-sm); font-weight: 700; line-height: 1.3; background: var(--gold-pale); border: 2px solid var(--ink); border-radius: var(--r-md); }
+.items-note .ico { flex: 0 0 auto; width: 36px; height: 36px; }
+.items-sub { font-size: var(--fs-sm); font-weight: 700; color: var(--ink-soft); }
+.items-swaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: var(--s3); padding-bottom: var(--s2); }
+.item-swap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--s2) var(--s3); padding: var(--s3); transition: background-color .2s; }
+.item-swap.shop-shake { animation: ss-shake .35s; }
+.item-swap.is-confirm { background: var(--lemon-pale); }
+.item-swap-side { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.item-swap-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.item-swap-one { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-md); }
+.item-swap-arrow .ico { width: 30px; height: 30px; }
+.item-swap.is-confirm .item-swap-arrow .ico { animation: swap-nudge .6s ease-in-out infinite; }
+@keyframes swap-nudge { 0%, 100% { transform: translateX(-3px); } 50% { transform: translateX(4px); } }
+.item-swap-act { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
+.item-swap-btn { width: 100%; }
+.item-swap-say { display: none; margin: 0; font-size: var(--fs-sm); font-weight: 800; text-align: center; }
+.item-swap.is-confirm .item-swap-say { display: block; animation: ss-pop-in .3s var(--spring); }
+
+/* Dex's limited item: the big card, its art on the rarity's rays */
+.dex-card--item .dex-lim-glass .ico { width: 74px; height: 74px; }
+.dex-card--item .dex-ribbon { background: var(--fc); color: var(--ink); text-shadow: 0 1px 0 rgba(255, 255, 255, .6); }
+
+#game.reduced .btn.is-arming, #game.reduced .item-card .shop-art .ico, #game.reduced .item-bell, #game.reduced .item-swap .ico, #game.reduced .item-swap-say { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .btn.is-arming, .item-card .shop-art .ico, .item-bell, .item-swap .ico, .item-swap-say { animation: none !important; } }
+/* three tabs on a phone: the icon over the label */
+@container (max-width: 440px) {
+  .shop > .shop-bar .shop-tab { flex-direction: column; gap: 1px; min-height: 52px; padding: 4px 4px 5px; font-size: var(--fs-sm); line-height: 1.1; }
+  .shop > .shop-bar .shop-tab .ico { width: 22px; height: 22px; }
+}
