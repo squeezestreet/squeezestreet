@@ -38,6 +38,7 @@
   var sh = { x: 0, y: 0 }, shMag = 0, shDur = 0, shT = 0, shClock = 0;
   var P = { x: 0, y: 0 }, T = { x: 0, y: 0 };            // scratch points (source, target)
   var ptr = { x: 0, y: 0, at: -1e9 };
+  var rung = {}, coinK = 1;            // special ring effects running now (core.js ITEMS AND BELL contract); coins fly bigger in a sweet ring
   var tcache = new Map(), mctx = null, fxEl = null, fatFont = false;
   var seenPhase = false, wipeDir = -1, lastMilestone = -1e9;
 
@@ -407,7 +408,7 @@
       p.x2 = sx + dx * 0.65 + nx * bend; p.y2 = sy + dy * 0.65 + ny * bend;
       p.x3 = tx + (rnd() - 0.5) * 10; p.y3 = ty + (rnd() - 0.5) * 6;
       p.life = 0.52 + rnd() * 0.2 + dist / 2800; p.delay = i * 0.035;
-      p.s0 = U; p.s1 = 0.62 * U; p.pop = 1; p.fo = 0.04; p.end = END_POP; p.trail = trail ? 1 : 0;
+      p.s0 = U * coinK; p.s1 = 0.62 * U * coinK; p.pop = 1; p.fo = 0.04; p.end = END_POP; p.trail = trail ? 1 : 0;
       if (spr.length) { p.frames = spr; p.spr = spr[0]; p.fr = rnd() * 8; p.vf = 14 + rnd() * 10; }
       else { p.spr = spr; p.vr = 9; }
     }
@@ -525,6 +526,7 @@
       if (a.t >= a.max) { acts.splice(i, 1); continue; }
       if (a.t < 0) continue;
       if (a.hit && a.t >= a.hitAt) { k = a.hit; a.hit = 0; impact(a, k); }
+      if (a.type === 'parade' && (a.next -= dt) <= 0) { a.next = 0.3 + rnd() * 0.15; bandConfetti(); }
       if (a.type === 'show' && (a.next -= dt) <= 0) {
         launch(a.cols);
         a.next = a.t > a.max - 1.3 ? 0.1 + rnd() * 0.1 : 0.24 + rnd() * 0.36;
@@ -638,6 +640,13 @@
         blit(ctx, a.spr, dpr, a.x, y, sx, sy, rot, al);
         break;
       case 'wipe': drawWipe(ctx, a, V); break;
+      case 'wave':                                        // a megaphone's sound wave: two arcs rippling out along the street
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = (1 - k) * Math.min(1, t / 0.08);
+        q = a.r0 + (a.r1 - a.r0) * k; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(a.x, a.y, q, -0.42, 0.42);
+        ctx.moveTo(a.x - q * Math.cos(0.42), a.y - q * Math.sin(0.42)); ctx.arc(a.x, a.y, q, Math.PI + 0.42, Math.PI - 0.42, true);
+        ctx.strokeStyle = INK; ctx.lineWidth = a.lw + 4; ctx.stroke(); ctx.strokeStyle = a.col; ctx.lineWidth = a.lw; ctx.stroke();
+        break;
     }
   }
   function drawActs(ctx, V, z) {
@@ -657,6 +666,24 @@
     drawActs(ctx, view, 1);
     drawActs(ctx, view, 2);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The Golden Bell Parade and the special rings (core.js ITEMS AND BELL contract). Wired below with the rest of the bus.
+   * ------------------------------------------------------------------ */
+  /** confetti thrown up off the band's banner while it marches (the 'parade' act calls this every ~0.35 s) */
+  function bandConfetti() {
+    var A = SS.Actors, b = A && A.bandPos ? A.bandPos() : null;
+    if (!b || lowMo) return;
+    emit(R.confetti, 4, b.x + (rnd() - 0.5) * 140 * U, b.top - 6, -HALF, 0.5);
+  }
+  /** everyone on the street, as screen points a little over their heads */
+  function streetPeople(fn) {
+    var td = SS.state && SS.state.today, list = td && td.customers, V = SS.view, i, c, q;
+    for (i = 0; list && i < list.length; i++) {
+      c = list[i]; q = cust(c, 1.15);
+      if (q.x > -20 && q.x < V.w + 20) fn(c, q.x, q.y);
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -708,10 +735,14 @@
   }
 
   on('sale', function (p, V) {
-    var q = cust(p, 0.62), x = q.x, y = q.y, qty = num(p.qty) ? p.qty : 1, total = num(p.price) ? p.price * qty : NaN;
-    FX.coinsTo(x, y, null, clamp(Math.round(2 + qty * 2 + (total || 0) * 0.5), 3, 14));
+    var q = cust(p, 0.62), x = q.x, y = q.y, qty = num(p.qty) ? p.qty : 1, total = num(p.price) ? p.price * qty : NaN, sweet = !!rung.chime, gold = !!rung.golden;
+    coinK = sweet || gold ? 1.35 : 1;
+    FX.coinsTo(x, y, null, clamp(Math.round(2 + qty * 2 + (total || 0) * 0.5), 3, 14) + (sweet || gold ? 3 : 0));
+    coinK = 1;
     emit(R.spark, 5, x, y);
-    if (total === total) FX.floatText('+' + SS.fmtMoney(total), x, y - W.CHAR_H * V.scale * 0.5, { size: 23 + Math.min(qty, 4) * 3 });
+    if (total === total) FX.floatText('+' + SS.fmtMoney(total), x, y - W.CHAR_H * V.scale * 0.5, { size: 23 + Math.min(qty, 4) * 3 + (sweet || gold ? 5 : 0), color: gold ? '#ffe27a' : undefined });
+    if (sweet) { emit(R.note, 3, x, y - W.CHAR_H * V.scale * 0.5); emit(R.twinkle, 5, x, y - W.CHAR_H * V.scale * 0.45); }   // the Sweet ring: sparkly notes over the buyer
+    if (gold) { FX.floatText('x2', x + 40 * U, y - W.CHAR_H * V.scale * 0.85, { size: 32, color: '#ffd83d' }); emit(R.twinkle, 6, x, y); }
   });
   on('tip:drop', function (p) {
     var q = cust(p.tip || {}, 0.08);
@@ -757,8 +788,9 @@
     var q = stand(0, 60);
     stamp('SOLD OUT', clamp(q.x, V.w * 0.3, V.w * 0.7), q.y, { color: '#ff6257', size: stampSize(0.56), framed: true, slam: 1, rot: -0.12, max: 1.25, hit: lowMo ? 0 : 2 });
   });
+  function bellAt() { var cs = SS.state && SS.state.custom; return stand(cs && cs.stand && cs.stand.layout === 'flipped' ? 82 : BELL_DX, COUNTER_UP + 10); }   // actors.js layout(): the bell moves in 'flipped'
   on('bell', function (p, V) {
-    var cs = SS.state && SS.state.custom, q = stand(cs && cs.stand && cs.stand.layout === 'flipped' ? 82 : BELL_DX, COUNTER_UP + 10), x = q.x, y = q.y, i;   // actors.js layout(): the bell moves in 'flipped'
+    var q = bellAt(), x = q.x, y = q.y, i;
     for (i = 0; i < (lowMo ? 1 : 3); i++) ring(x, y, 6, (70 + i * 26) * V.scale, 0.6, i === 1 ? '#ffffff' : '#ffd83d', 5, i * 0.11);
     emit(R.note, 4, x, y - 8);
   });
@@ -821,6 +853,50 @@
     for (var i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'wipe') acts.splice(i, 1);
     act({ type: 'wipe', z: 2, t: 0, max: 0.38, dir: (wipeDir = -wipeDir) });
   });
+  // the Golden Bell Parade: a stamp and confetti off the banner while the band marches, a cheer for each group served
+  on('parade:start', function (p, V) {
+    var q = stage(), i;
+    stamp('PARADE!', q.x, q.y, { color: '#ffd83d', size: stampSize(0.62), framed: true, slam: 1, rot: -0.08, max: 1.5, hit: 1 });
+    flash('#ffd83d', 0.22, 0.45);
+    for (i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'parade') acts.splice(i, 1);
+    if (!lowMo) act({ type: 'parade', z: 0, t: 0, max: (num(p.len) ? p.len : 14) + 14, next: 0.5 });
+  });
+  on('parade:group', function (p) {
+    var q = cust(p, 1.1);
+    emit(R.twinkle, 8, q.x, q.y); emit(R.note, 3, q.x, q.y);
+  });
+  on('parade:serve', function (p) {
+    var q = cust(p, 1.15), x = q.x, y = q.y;
+    emit(R.confetti, lowMo ? 8 : 30, x, y, -HALF, 0.75); emit(R.star, 6, x, y); emit(R.heart, 3, x, y - 10);
+    FX.floatText('Hooray!', x, y - 40 * U, { size: 26, color: '#fff4b8' });
+  });
+  on('parade:end', function (p, V) {
+    for (var i = acts.length - 1; i >= 0; i--) if (acts[i].type === 'parade') acts[i].max = Math.min(acts[i].max, acts[i].t + 3);   // the band is on its way out
+    if (num(p.served) && p.served > 0 && SS.state && SS.state.phase === 'day') emit(R.goldRain, lowMo ? 20 : 50, V.w / 2, -12);
+  });
+  // the special rings: each one's own look, on top of the bell's usual rings
+  on('ring:special', function (p, V) {
+    var id = p.id, q = bellAt(), x = q.x, y = q.y, i, sp = stage();
+    if (num(p.len) && p.len > 0) rung[id] = true;
+    if (id === 'megaphone') {                             // sound waves rippling down the street, and everyone looks round
+      for (i = 0; i < (lowMo ? 2 : 6); i++) act({ type: 'wave', z: 0, t: -i * 0.2, max: 1.4, x: x, y: y - 14 * U, r0: 24, r1: Math.max(V.w, 700) * 0.85, col: i & 1 ? '#ffffff' : '#ffd83d', lw: 6 });
+      streetPeople(function (c, cx, cy) { if (c.state === 'walk') emit(R.note, 1, cx, cy); });
+    } else if (id === 'chime') {
+      emit(R.note, 8, x, y - 10, null, 1.3); emit(R.twinkle, 12, x, y - 10);
+      ring(x, y, 6, 90 * V.scale, 0.7, '#ff9fd0', 5); ring(x, y, 6, 120 * V.scale, 0.8, '#ffffff', 4, 0.12);
+    } else if (id === 'rainbow') {                         // sky.js draws the rainbow itself
+      emit(R.twinkle, 14, x, y - 10, null, 1.4); flash('#ffffff', 0.16, 0.5);
+    } else if (id === 'friend') {                          // hearts from the bell, and over every regular in sight
+      emit(R.heart, 10, x, y - 10, null, 1.4);
+      streetPeople(function (c, cx, cy) { if (c.regularId) emit(R.heart, 3, cx, cy); });
+    } else if (id === 'golden') {
+      flash('#ffd83d', 0.3, 0.5);
+      emit(R.goldRain, lowMo ? 24 : 60, q.x, -12);
+      stamp('x2', sp.x, sp.y, { color: '#ffd83d', size: stampSize(0.9), framed: true, slam: 1, rot: -0.1, max: 1.3, hit: 1 });
+    }
+  });
+  if (SS.on) SS.on('ring:end', function (p) { if (p) rung[p.id] = false; });
+  if (SS.on) SS.on('phase', function () { rung = {}; });
   // #fx sits above the pause card and every modal, and holds its last frame while paused: hide it until the game runs again
   if (SS.on) SS.on('pause', function (p) {
     fxEl = fxEl || (typeof document !== 'undefined' && document.getElementById('fx'));
