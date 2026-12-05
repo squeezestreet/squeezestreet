@@ -789,7 +789,8 @@
 @keyframes par-glow { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 216, 61, .8); } 50% { box-shadow: var(--drop), 0 0 0 8px rgba(255, 216, 61, 0), 0 0 24px 6px rgba(255, 200, 40, .6); } }
 @media (max-width: 479px), (max-height: 480px) {
   .daybar-par { gap: 6px; }
-  .daybar-par-ico, .daybar-par-n { width: 34px; min-width: 34px; height: 34px; }
+  .daybar-par-ico { width: 34px; height: 34px; }
+  .daybar-par-n { min-width: 34px; height: 34px; padding: 0 6px; }      /* grows to fit "0/2" */
   .daybar-par-ico .ico { width: 26px; height: 26px; }
   .daybar-par-l { font-size: var(--fs-md); }
   .daybar-par-main { min-width: 96px; }
