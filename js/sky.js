@@ -537,7 +537,7 @@
   }
   function drawRingBow(ctx, view) {
     if (bowA <= 0.01) return;
-    var R = Math.min(L.horizonY * 0.95, view.w * 0.58), cx = view.w * 0.5, y = L.horizonY + R * 0.12;
+    var R = Math.min(L.horizonY * 0.82, view.w * 0.52), cx = view.w * 0.5, y = L.horizonY + R * 0.3;   // its top clear of the HUD
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = bowA * 0.38;      // a soft bright wash under the bands
     ctx.drawImage(tinted('bowGlow', spr.soft, 255, 250, 225), cx - R * 1.1, y - R * 1.05, R * 2.2, R * 0.9);
     ctx.globalAlpha = bowA * 0.95;

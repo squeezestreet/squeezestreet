@@ -1320,7 +1320,7 @@
 .goal-item--starter .goal-mark .ico { filter: none; opacity: .8; }
 /* the results card: the parade bonus and the groups served */
 .res-row-note { min-height: 22px; padding: 0 8px; font-size: var(--fs-xs); background: var(--gold-pale); }
-@media (max-width: 380px) { .res-row--note .res-row-note { display: none; } }
+@media (max-width: 380px) { .res-row--chip .res-row-note { display: none; } }
 
 /* Welcome back: Squeezy with the takings, then the 7-day treat row (today glows, day 7 is the big gold one) */
 .greet { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: 5px; }
@@ -1426,7 +1426,6 @@
  * ====================================================================== */
 /* every buy, swap and trade-in: the first tap arms the button, the second does it */
 .btn.is-confirm { --btn-bg: var(--coral); color: #fff; text-shadow: 0 1px 0 rgba(27, 31, 59, .45); }
-.btn.is-confirm .ico { filter: brightness(0) invert(1); }
 .btn--gold.is-confirm::after { display: none; }
 .btn.is-arming { animation: buy-arm .3s var(--spring); }
 @keyframes buy-arm { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }

@@ -2524,9 +2524,14 @@
     if (!(goldT > 0.01)) return;
     var s = view.laneScale(W.STAND_LANE), x = view.toX(W.STAND_X), y = view.laneY(W.STAND_LANE), p = env.reduced ? 0 : Math.sin(env.t * 3);
     ctx.save(); ctx.globalAlpha = goldT;
-    glowAt(ctx, x, y - 100 * s, 190 * s, '255,206,70', 0.42 + 0.1 * p);
-    glowAt(ctx, x - 62 * s, y - 104 * s, 46 * s, '255,236,150', 0.7);      // the cups on the counter
-    glints(ctx, env, [x - 80 * s, y - 150 * s, x + 70 * s, y - 120 * s, x - 20 * s, y - 196 * s, x + 30 * s, y - 70 * s, x - 62 * s, y - 112 * s], 11 * s, 0.3);
+    ctx.save(); ctx.translate(x, y + 2 * s); ctx.scale(1, 0.24); glowAt(ctx, 0, 0, 230 * s, '255,196,30', 0.9); ctx.restore();   // a pool of gold light round the stand
+    glowAt(ctx, x, y - 110 * s, 180 * s, '255,190,40', 0.28 + 0.08 * p);
+    glowAt(ctx, x - 62 * s, y - 104 * s, 50 * s, '255,236,150', 0.8);      // the cups on the counter
+    glints(ctx, env, [x - 84 * s, y - 150 * s, x + 74 * s, y - 120 * s, x - 22 * s, y - 196 * s, x + 32 * s, y - 64 * s, x - 62 * s, y - 112 * s, x + 96 * s, y - 40 * s], 16 * s, 0.3);
+    var fs = Math.max(15, Math.round(24 * s)), bx = x + 84 * s, by = y - 196 * s + (env.reduced ? 0 : Math.sin(env.t * 4) * 3 * s);
+    ctx.font = fs + 'px ' + BAGEL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    pill(ctx, bx, by, fs * 2.4, fs * 1.45, '#ffd83d');                    // every cup counts double
+    inkText(ctx, 'x2', bx, by + 1, '#ffffff', Math.max(3, fs * 0.28));
     ctx.restore();
   }
 

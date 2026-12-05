@@ -603,7 +603,7 @@
     ].filter(Boolean).map(function (d) {
       var dots = d[4] && d[4].length ? h('span', { class: 'res-row-dots', 'aria-hidden': 'true' }, d[4].map(function (id) { return boostDot(boostDef(id)); })) : null;
       var note = d[5] ? h('span', { class: 'chip res-row-note num' }, d[5]) : null;
-      return h('div', { class: 'res-row' + (d[5] ? ' res-row--note' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
+      return h('div', { class: 'res-row' + (d[5] ? ' res-row--chip' : '') }, h('dt', null, I(d[0]), d[1], dots, note), h('dd', { class: 'num ' + d[3] }, d[2]));
     });
     var totalRow = h('div', { class: 'res-row res-row--total' }, h('dt', null, tone === 'bad' ? 'Loss' : 'Profit'), h('dd', { class: 'num ' + tone }, money(profit)));
     var truckRows = safe('truck results', function () { return truckResultRows(raw, st); }) || [];

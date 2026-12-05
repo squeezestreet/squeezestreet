@@ -831,6 +831,12 @@
 .toast-card-text .label { font-size: .625rem; }
 .toast-card-title { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-md); }
 .toast-card-sub { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-soft); }
+@media (max-width: 479px) {                                   /* a phone: small enough to leave the stand in view */
+  .toast--card { gap: 8px; padding: 4px 12px 4px 4px; }
+  .toast-card-art { width: 40px; height: 40px; border-radius: 12px; }
+  .toast--card .toast-card-art .ico { width: 30px; height: 30px; }
+  .toast-card-title { font-size: var(--fs-sm); line-height: 1.2; }
+}
 
 .banner--parade { background: var(--gold-pale); }
 .banner--parade .banner-ico { background: var(--gold-metal); }
