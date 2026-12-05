@@ -4,8 +4,8 @@
  * Run tools/covers/make.js first: its cover is frame 0 and the end card (portrait: work/frame0-portrait-1080x1620.png).
  * 1. record: tools/record.js plays Day 5 of a set-up save at 1x game time (no speed-up). Take A: the midday crowd, with a
  *            tip tapped; take B: the Golden Bell Parade (its golden bell moved to 42 s into the day): a second of the bell
- *            glowing gold, the tap that rings it, then 7 s of the band marching in and its first group heading for the
- *            stand -> work/rec-<fmt>/A, B
+ *            glowing gold, the tap that rings it and 2 s of the band striking up, then a hard cut 3.5 s on to 5.2 s of the
+ *            band marching past the stand (clear of the line on the left) as its groups head over -> work/rec-<fmt>/A, B
  * 2. cut:    cover 0.4 s | last 7 s of A | first 8 s of B | cover 1.6 s, hard cuts only (17 s; the video loops on the
  *            cover) -> work/cut-<fmt>/, frames linked, not re-encoded
  * 3. encode: tools/encode.swift, built into work/encode on first use -> outdir/video-<fmt>-<WxH>.mp4
@@ -48,7 +48,7 @@ for (const k of ONLY) {
     const steps = [f.view, { init: INIT }, { nav: NAV }, { adv: 3000 }, { click: 'Open for business' },
       { eval: 'var P=SS.state.today.parade;P.at=' + PARADE_AT + ';P.until=' + PARADE_AT + '+SS.DATA.parade.ready' }, { adv: 24000 },
       { rec: 5000, dir: 'A' }, { until: 'SS.state.today.tips.length>0', max: 6000, dir: 'A' }, { rec: 1200, dir: 'A' }, { tapAt: TIP }, { rec: 3500, dir: 'A' },
-      { until: "SS.Sim.paradeInfo()&&SS.Sim.paradeInfo().state==='ready'", max: 60000 }, { rec: 1000, dir: 'B' }, { tapAt: BELL }, { rec: 7400, dir: 'B' },
+      { until: "SS.Sim.paradeInfo()&&SS.Sim.paradeInfo().state==='ready'", max: 60000 }, { rec: 1000, dir: 'B' }, { tapAt: BELL }, { rec: 2000, dir: 'B' }, { adv: 3500 }, { rec: 5200, dir: 'B' },
       { log: "SS.state.phase==='day' && SS.Sim.paradeInfo().state==='on' ? ['ok', SS.Sim.paradeInfo()] : 'ERROR the parade was not on through take B'" }];
     const file = path.join(WORK, 'rec-' + k + '.json');
     fs.writeFileSync(file, JSON.stringify(steps));

@@ -816,7 +816,14 @@
 .daybar-ring[aria-disabled="true"] { opacity: .55; }
 .daybar-ring.is-on { animation: ss-pulse 1s ease-in-out infinite; }
 .daybar-ring:focus-visible { outline: 3px solid var(--grape); outline-offset: 3px; }
-@media (min-width: 1100px), (min-width: 760px) and (max-height: 480px) { .daybar-rings { order: 1; margin-left: -4px; } }
+/* one-row bars have no room in the row: the rings ride in a tray over the bar's left end, clear of the goal chip */
+@media (min-width: 1100px), (min-width: 760px) and (max-height: 480px) {
+  .daybar-rings { position: absolute; left: 6px; bottom: calc(100% + 8px); padding: 5px 8px; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); }
+  .daybar-panel.has-goal .daybar-rings { bottom: calc(100% + 18px); }
+}
+@media (min-width: 760px) and (max-width: 1099px) and (max-height: 480px) {   /* narrow: the centred pills step aside for the tray */
+  .daybar-panel.has-rings .daybar-par, .daybar-panel.has-rings .daybar-float { left: calc(50% + 80px); }
+}
 @media (max-width: 380px), (max-height: 480px) and (orientation: landscape) {
   .daybar-rings { gap: 5px; }
   .daybar-ring { width: 36px; height: 36px; }
