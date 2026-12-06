@@ -674,6 +674,11 @@
     ctx.stroke();
     ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-134, -60); ctx.lineTo(134, -60); ctx.moveTo(-134, -42); ctx.lineTo(134, -42); ctx.stroke();
   }
+  /** Mom in the driver's seat. The whole drawing is scaled (not the look's size), so her outline and face thin down with her
+      and she still reads through the glass. */
+  function momSeated(ctx, t) { ctx.save(); ctx.translate(27, -19); ctx.scale(0.62, 0.62); momFigure(ctx, 1, null, t * 2, false, 0, true); ctx.restore(); }
+  /** a door shape foreshortened about its hinge (x = 58). The path is built squashed and inked unsquashed, so the line keeps its weight. */
+  function swung(ctx, swing, path) { ctx.save(); ctx.translate(58, 0); ctx.scale(swing, 1); ctx.translate(-58, 0); path(ctx); ctx.restore(); }
   function drawCar(ctx, opts) {
     opts = opts || {};
     var rot = opts.wheel || 0, door = clamp(opts.door || 0, 0, 1), night = clamp(opts.night || 0, 0, 1), wet = clamp(opts.wet || 0, 0, 1), red = !!opts.reduced;
@@ -706,34 +711,36 @@
     ctx.beginPath(); ctx.moveTo(-110, -72); ctx.lineTo(-106, -94); ctx.lineTo(-74, -94); ctx.lineTo(-74, -72); ctx.closePath(); ink(ctx, glass, 2.5);
     box(ctx, -66, -94, 58, 22, 4, glass, 2.5);
     ctx.strokeStyle = 'rgba(255,255,255,.72)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-58, -77); ctx.lineTo(-51, -89); ctx.moveTo(-103, -77); ctx.lineTo(-99, -89); ctx.stroke();   // glass: diagonal glints
-    line(ctx, -70, -66, -70, -46, INK, 2.5);
+    line(ctx, -70, -72, -70, -44, INK, 2.5); box(ctx, -64, -66.5, 13, 4.5, 2.2, METAL, 2);       // the back door: seam and handle
     if (door > 0.02) {                                                                          // the cabin shows while the door is open
       doorPath(ctx); ctx.fillStyle = CABIN; ctx.fill();
       ctx.save(); ctx.clip();
       box(ctx, 6, -90, 24, 58, 9, SEAT, 2.5);
-      if (opts.driver) { ctx.save(); ctx.translate(27, -19); momFigure(ctx, 0.62, null, t * 2, false, 0, true); ctx.restore(); }
+      if (opts.driver) momSeated(ctx, t);
       box(ctx, 4, -46, 40, 14, 6, SEAT, 2.5);
       ctx.beginPath(); ctx.ellipse(47, -66, 4, 10, -0.3, 0, TAU); ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.restore();
       doorPath(ctx); ink(ctx, null, 2.5);
     }
     // the driver's door, hinged at its front edge: it swings toward us
-    ctx.save(); ctx.translate(58, 0); ctx.scale(swing, 1); ctx.translate(-58, 0);
-    doorPath(ctx);
+    swung(ctx, swing, doorPath);
     if (door > 0.02) {
       ctx.fillStyle = tint(CAR_COL, 0.16); ctx.fill();
       ctx.save(); ctx.clip(); woodBand(ctx); ctx.fillStyle = SHADE; ctx.fillRect(0, -40.5, 62, 12); ctx.restore();
-      doorPath(ctx);
+      swung(ctx, swing, doorPath);
     }
     ink(ctx, null, 2.5);
-    doorGlass(ctx); ink(ctx, glass, 2.5);
-    if (opts.driver && door <= 0.02) {                                                          // Mom at the wheel, sunhat and all
-      ctx.save(); ctx.clip(); ctx.translate(27, -19); momFigure(ctx, 0.62, null, t * 2, false, 0, true); ctx.restore();
-      doorGlass(ctx); ink(ctx, null, 2.5);
+    swung(ctx, swing, doorGlass); ink(ctx, glass, 2.5);
+    if (opts.driver) {                                                                          // Mom at the wheel, sunhat and all, still seen through the glass as the door opens
+      ctx.save(); ctx.clip(); momSeated(ctx, t); ctx.restore();
+      swung(ctx, swing, doorGlass); ink(ctx, null, 2.5);
     }
+    ctx.save(); ctx.translate(58, 0); ctx.scale(swing, 1); ctx.translate(-58, 0);
     line(ctx, 11, -73, 17, -89, 'rgba(255,255,255,.72)', 3.2);
-    box(ctx, 8, -66.5, 13, 4.5, 2.2, METAL, 2);
-    box(ctx, 49, -80, 9, 10, 3.5, METAL, 2.5);                                                    // wing mirror
+    if (swing > 0.55) {                                                                         // edge-on they would smear into blobs
+      box(ctx, 8, -66.5, 13, 4.5, 2.2, METAL, 2);
+      box(ctx, 49, -80, 9, 10, 3.5, METAL, 2.5);                                                  // wing mirror
+    }
     ctx.restore();
     circ(ctx, 123, -55, 7.5, METAL, 2.5); circ(ctx, 123, -55, 4.6, lamps && lit ? '#ffffff' : PAL.lemonPale, 0);   // head lamp
     ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(123, -55, 6, Math.PI * 1.1, Math.PI * 1.5); ctx.stroke();
@@ -814,7 +821,7 @@
   function drawSceneTruck(ctx, view, env, L) {
     if (tk.mode === NONE || tk.x == null) return;
     var s = view.scale * TRUCK_K, x = view.toX(tk.x), y = view.groundY + TRUCK_Y * view.scale;
-    if (x + 200 * s < 0 || x - 330 * s > view.w) return;
+    if (x + 400 * s < 0 || x - 330 * s > view.w) return;                                          // the head beam reaches 380 ahead
     var going = tk.mode === LEAVE ? (tk.t < 0.8 ? 0.6 : 1) : tk.mode === ARRIVE ? 1 - SS.smooth((tk.t - 2) / 0.8) : 0;
     var st = SS.state, look = st && st.custom && st.custom.truck;
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -924,7 +931,7 @@
     cs = view.scale * CAR_K; cx = view.toX(P.car); cy = view.groundY + CAR_Y * view.scale;
     var momFront = P.out && P.y > CAR_Y;
     if (P.out && !momFront) drawMom(ctx, view, env, P);
-    if (cx + 240 * cs > 0 && cx - 160 * cs < view.w) {
+    if (cx + 290 * cs > 0 && cx - 230 * cs < view.w) {                                            // beam ahead, exhaust behind
       ctx.save(); ctx.translate(cx, cy); ctx.scale(cs, cs);
       drawCar(ctx, { wheel: P.wheel, door: P.door, driver: P.driver, driving: clamp(Math.abs(M.vel) / 160, 0, 1), night: L.night, wet: env.weather ? env.weather.wet : 0,
         t: env.t, pitch: M.sus.p, env: env, reduced: env.reduced });
