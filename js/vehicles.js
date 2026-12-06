@@ -196,9 +196,10 @@
     MOM.s = s; MOM_O.phase = phase; MOM_O.breath = breath; MOM_O.hideLegs = !!seated;
     MOM_O.armUp = carry ? 0.42 : wave ? 0.78 + 0.22 * Math.sin(wave * 8) : 0;
     top = person(ctx, MOM, MOM_O) || 0.99 * H;
-    if (carry) {                                                     // hugged to her chest, a hand round the front
-      groceryBags(ctx, 0.05 * H, -0.36 * H, H);
-      circ(ctx, 0.27 * H, -0.5 * H, 0.045 * H, MOM.skin, 2.5);
+    if (carry) {                                                     // hugged to her chest, a hand round the front; they bounce a beat after her step
+      by = phase != null ? Math.abs(Math.cos(phase - 0.5)) * 3 : 0;
+      groceryBags(ctx, 0.05 * H, -0.36 * H - by, H);
+      circ(ctx, 0.27 * H, -0.5 * H - by, 0.045 * H, MOM.skin, 2.5);
     }
     cy = -top + r * 1.08 + 3.5; by = cy - 0.56 * r;                  // the rig's head centre (hair lifts the top by 0.08 r)
     rr(ctx, -0.96 * r, -top - 9 * s, 1.92 * r, by + top + 9 * s + 2, 0.5 * r); ink(ctx, HAT, 3);
@@ -841,7 +842,7 @@
     var st = SS.state, td = st && st.today, g = td && td.groceries, eta = Math.max(0, Number(p && p.eta) || 0);
     if (!td) return;
     var at = g && !g.done && isFinite(g.at) ? g.at : td.clock + eta;
-    mom = { A: at - eta, at: at, E: Math.max(0.001, eta), landed: false, exit: -1, x0: 0, seen: false, px: null, door0: 0, face: 1, vel: 0, acc: 0, sus: { p: 0, v: 0 } };
+    mom = { A: at - eta, at: at, E: Math.max(0.001, eta), landed: false, exit: -1, x0: 0, seen: false, px: null, door0: 0, out0: false, face: 1, vel: 0, acc: 0, sus: { p: 0, v: 0 } };
   });
   SS.on('groceries', function () { if (mom) mom.landed = true; });
   SS.on('phase', function (p) {
@@ -918,7 +919,7 @@
     if (M.px != null && !env.reduced) ride(M, M.px, P.car, env.dt, 5e-5);
     if (M.door0 > 0.05 && P.door <= 0.05) M.sus.v += 0.3;          // the door thumps shut and the car rocks
     M.px = P.car; M.door0 = P.door;
-    M.face = env.reduced ? P.dir : SS.damp(M.face, P.dir, 16, env.dt);
+    M.face = env.reduced || !M.out0 ? P.dir : SS.damp(M.face, P.dir, 16, env.dt); M.out0 = P.out;   // she steps out already facing her way, then turns smoothly
     P.wheel = P.car / (CAR_R * CAR_K);
     cs = view.scale * CAR_K; cx = view.toX(P.car); cy = view.groundY + CAR_Y * view.scale;
     var momFront = P.out && P.y > CAR_Y;
