@@ -801,7 +801,7 @@
   function grade(ctx, view) {
     var n = L.night, st = L.storm, ov = L.ov, dpr = view.dpr || 1, K = 1, cr = 0, cg = 0, cb = 0, a;
     function wash(r, g, b, al) { if (al > 0) { K *= 1 - al; cr = cr * (1 - al) + r * al; cg = cg * (1 - al) + g * al; cb = cb * (1 - al) + b * al; } }
-    wash(255, 150, 46, 0.14 * L.warm * (1 - ov * 0.8) * (1 - n * 0.6));   // golden hour
+    wash(255, 150, 46, 0.07 * L.warm * (1 - ov * 0.8) * (1 - n * 0.6));   // golden hour (the backdrops steep themselves; this ties the people in)
     wash(14, 28, 120, 0.36 * n);                                          // night
     wash(92 + 10 * st, 104 + 12 * st, 132 + 20 * st, ov * 0.2 + L.wet * 0.05 + st * 0.2);   // overcast, rain, storm
     wash(255, 240, 200, L.heat * (1 - n) * 0.1);                          // heat: pale, bleached air
@@ -812,10 +812,10 @@
       ctx.fillRect(-PAD, -PAD, view.w + PAD * 2, view.h + PAD * 2);
     }
     // low sun spills over the skyline and blooms across whatever is in front of it
-    var sp = L.sunVis * (0.4 * L.warm + 0.12 * L.hot);
+    var sp = L.sunVis * (0.26 * L.warm + 0.1 * L.hot);
     if (sp > 0.03) {
-      var big = L.horizonY * 1.15, g = tinted('spill', spr.glow, L.gr, L.gg, L.gb);
-      ctx.globalAlpha = Math.min(0.5, sp);
+      var big = L.horizonY * 0.95, g = tinted('spill', spr.glow, L.gr, L.gg, L.gb);
+      ctx.globalAlpha = Math.min(0.4, sp);
       put1(ctx, fitted('spill', g, tintKey('spill'), big * dpr, big * dpr), L.sunX - big / 2, L.sunY - big / 2, dpr);
     }
   }
@@ -943,7 +943,7 @@
     if (L.wet > 0.02) drawRain(ctx, view, env);
     if (!env.reduced) drawGusts(ctx, view, env);
     if (L.flash > 0.01) {                                                   // the strike lights the street for an instant
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = L.flash * 0.24; ctx.fillStyle = '#b9c4ff';
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = L.flash * 0.18; ctx.fillStyle = '#b9c4ff';
       ctx.fillRect(-PAD, -PAD, view.w + PAD * 2, view.h + PAD * 2);
     }
     drawCorners(ctx, view);

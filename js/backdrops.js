@@ -41,7 +41,9 @@
   function rgba(h, a) { var A = rgb(h); return 'rgba(' + A[0] + ',' + A[1] + ',' + A[2] + ',' + a + ')'; }
 
   /* Light for this frame, shared by every pass. */
-  var LT = { night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, side: 1, budget: 0, q: -1, d: 0.5 };
+  var LT = { night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, cloud: 0, storm: 0, side: 1, budget: 0, q: -1, d: 0.5, shA: 0, shX: 0, shY: 0, gold: 0 };
+  var GOLD_PM = '#ffd29a', GOLD_AM = '#ffe3d2', GOLD_COL = GOLD_PM;   // evening amber, and a paler rose for sunrise
+  var INK = (SS.ART && SS.ART.ink) || '#1b1f3b';
   var litMemo = {};
   /** a flat colour under tonight's light (memoised until the light moves a step) */
   function lit(hex, k) {
@@ -53,9 +55,15 @@
     LT.night = l.night; LT.warm = l.warm; LT.sun = l.sun; LT.d = d;
     // art starts to dim a little before the lamps come on, so sunset reads as sunset
     LT.dark = max(1 - Math.pow(1 - l.night, 1.8), d > 0.78 && d < 1.14 ? 0.3 * SS.smooth((d - 0.78) / 0.22) : 0);
-    LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1);
+    LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1); LT.cloud = clamp(w.cloud || 0, 0, 1); LT.storm = clamp(w.storm || 0, 0, 1);
+    // cast shadows: long at sunrise and sunset, short at noon, lying away from the sun and toward us; soft under cloud, gone in rain and at night
+    var len = lerp(1.5, 0.3, SS.smooth(l.sun * 1.15)), lat = d <= 1 ? cos(PI * d) : 0;
+    LT.shA = 0.2 * clamp(l.sun * 8, 0, 1) * (1 - clamp(l.night * 2.2, 0, 1)) * (1 - LT.wet) * (1 - 0.75 * SS.smooth((LT.cloud - 0.3) / 0.6));
+    LT.shX = lat * 0.6 * len; LT.shY = 0.08 + 0.3 * len * (0.55 + 0.45 * abs(lat));
     LT.rim = l.warm * 0.7 * (1 - 0.85 * clamp(w.cloud || 0, 0, 1)) * (1 - l.night * 0.7);
     LT.side = d < 0.5 || d > 1.45 ? -1 : 1;              // which side the low sun is on
+    GOLD_COL = LT.side < 0 ? GOLD_AM : GOLD_PM;
+    LT.gold = round(l.warm * (1 - 0.8 * LT.cloud) * (1 - l.night * 0.6) * 8) * (LT.side < 0 ? -1 : 1);   // golden hour, in eight steps: the art is steeped in warm light
     LT.budget = 5;                                        // tinted or fitted copies we may make this frame
     var q = round(LT.dark * 48);
     if (q !== LT.q) { LT.q = q; litMemo = {}; }
@@ -118,17 +126,24 @@
   /** the picture as it looks in this light: one canvas with tonight's tint and the low sun's rim on it, re-made when the
    *  light has moved a step (so dusk and golden hour are one draw, not a stack of cross-fades) */
   function toned(im) {
-    var q = round(LT.dark * im.nk * 32), ra = LT.rim * im.rk, rq = ra > 0.03 ? round(ra * 12) * LT.side : 0, key = q * 64 + rq, n, g, r;
-    if (!key) return im.c;
+    var q = round(LT.dark * im.nk * 32), ra = LT.rim * im.rk, rq = ra > 0.03 ? round(ra * 12) * LT.side : 0, wq = im.rk > 0 ? LT.gold : 0, key = (q * 64 + rq) * 32 + wq + 8, n, g, r;
+    if (!q && !rq && !wq) return im.c;
     if (im.nq === key && im.n) return im.n;
     if (LT.budget <= 0) return im.n || im.c;              // a step behind for a frame or two
     LT.budget--;
     n = im.n || (im.n = mk(im.c.width, im.c.height)); g = n.getContext('2d');
     g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.drawImage(im.c, 0, 0);
+    if (wq) warmth(g, im.c, 0, 0, n.width, n.height, wq);
     if (q) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, n.width, n.height); }
     if (rq && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, abs(rq) / 12); g.drawImage(r, 0, 0); }
     im.nq = key;
     return n;
+  }
+  /** golden hour: multiply what is drawn so far by a warm light (keeps the contrast a wash would flatten), then trim back to the art's own edge */
+  function warmth(g, src, x, y, w, h, wq) {
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = 1; g.fillStyle = mixHex('#ffffff', GOLD_COL, abs(wq) / 8); g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(src, x, y, w, h);
+    g.globalCompositeOperation = 'source-over';
   }
   function blit(ctx, im, x, y, w, h) { ctx.drawImage(toned(im), x, y, w, h); }
   /** rows r0..r1 of a picture, laid 1:1 at device pixel (X, Y + r0); the context is on the raw pixel grid */
@@ -206,11 +221,37 @@
     ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
     return true;
   }
+  /** a sprite's shadow: its own outline laid along the ground from (x, y), away from the sun */
+  function cast(ctx, im, x, y, sc) {
+    var sh = im.s, g;
+    if (LT.shA < 0.02) return;
+    if (!sh) {
+      if (LT.budget <= 0) return;
+      LT.budget--;
+      sh = im.s = mk(im.c.width, im.c.height); g = sh.getContext('2d');
+      g.drawImage(im.c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = INK; g.fillRect(0, 0, sh.width, sh.height);
+    }
+    sc = sc || 1;
+    ctx.save(); ctx.transform(1, 0, -LT.shX, -LT.shY, x, y); ctx.globalAlpha = LT.shA;
+    ctx.drawImage(sh, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  /** the contract's contact shadow under a prop standing at (x, y), `w` wide (world units) */
+  function contact(ctx, x, y, w, env) { if (SS.ART && SS.ART.shadow) SS.ART.shadow(ctx, x, y, w, env); }
+  /** note a tree (base x, y; crown `hgt` up, `rx` wide) so that its shade falls across the ground once the ground is drawn */
+  function caster(S, x, y, hgt, rx) { var c = S.cast, n = S.castN; c[n] = x; c[n + 1] = y; c[n + 2] = hgt; c[n + 3] = rx; S.castN = n + 4; }
+  /** the shade under something round and tall (a tree): a flat ellipse that stretches and slides away from the sun */
+  function shade(ctx, x, y, rx, ry, hgt, col) {
+    ctx.fillStyle = col; ctx.globalAlpha = 0.6 + 2 * LT.shA;
+    ctx.beginPath(); ctx.ellipse(x + LT.shX * hgt * 0.3, y + LT.shY * hgt * 0.04, rx * (1 + abs(LT.shX) * 0.6), ry * (1 + LT.shY), 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   /** wind sway at world x (world units of lean per unit of "bendiness") */
   function swayAt(x, env) {
     var w = env.wind || 0;
     if (env.reduced) return w * 0.5;
-    return w * 0.8 + sin(env.t * 1.15 + x * 0.013) * (0.3 + 0.5 * abs(w)) + sin(env.t * 2.4 + x * 0.031) * 0.12;
+    var gust = LT.storm * max(0, sin(env.t * 0.9 - x * 0.002) * sin(env.t * 0.37 + 1.3));   // a storm's gusts roll along the street
+    return w * (0.8 + 0.7 * gust) + sin(env.t * 1.15 + x * 0.013) * (0.3 + 0.5 * abs(w)) + sin(env.t * 2.4 + x * 0.031) * 0.12;
   }
 
   /* ------------------------------------------------------------------ scene */
@@ -222,7 +263,7 @@
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
     this.back = []; this.front = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
-    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1;
+    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1; this.cast = []; this.castN = 0;
     try { LOCS[loc](this); } catch (e) { warn(loc + ' setup', e); }
   }
   Scene.prototype.strip = function (o) {
@@ -234,16 +275,28 @@
     return st;
   };
   Scene.prototype.fn = function (p, fn, front) { (front ? this.front : this.back).push({ p: p, fn: fn, name: 'fn' }); };
-  /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0 */
+  /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0.
+   *  o.ink = width of an ink outline round the whole silhouette (the props that share the pavement with the people wear one, as they do) */
   Scene.prototype.sprite = function (w, h, ax, ay, paint, o) {
+    var ink = (o && o.ink) || 0;
+    if (ink) { w += 2 * ink + 2; h += 2 * ink + 2; ax += ink + 1; ay += ink + 1; }
     var ppu = this.pr * ((o && o.res) || 1), c = mk(w * ppu, h * ppu), im = new Img(c, w, h, ax, ay, ppu, o), S = this;
     S.steps.push(function () {
       var g = c.getContext('2d');
       g.setTransform(ppu, 0, 0, ppu, ax * ppu, ay * ppu);
       try { paint(g); } catch (e) { warn(S.loc + ' sprite', e); }
+      if (ink) outline(c, ink * ppu);
     });
     return im;
   };
+  /** put the art on a slightly larger copy of its own silhouette, in ink */
+  function outline(c, px) {
+    var t = mk(c.width, c.height), g = t.getContext('2d'), cg = c.getContext('2d'), i, n = 24;
+    for (i = 0; i < n; i++) g.drawImage(c, cos(i / n * TAU) * px, sin(i / n * TAU) * px);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = INK; g.fillRect(0, 0, t.width, t.height);
+    g.globalCompositeOperation = 'source-over'; g.drawImage(c, 0, 0);
+    cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'copy'; cg.drawImage(t, 0, 0); cg.globalCompositeOperation = 'source-over';
+  }
   /** a window or lamp that switches on at night; call while a strip is being painted */
   Scene.prototype.light = function (x, y, w, h, o) {
     if (!this.cur) return;
@@ -357,8 +410,8 @@
     var na = LT.dark * im.nk, ra = LT.rim * im.rk, c = ps.cache || (ps.cache = { key: null, want: null, geo: null, a: null, b: null, y0: 0, yg: 0, y1: 0 });
     var main = ps.ground && LT.wet > 0.02 ? mainOf(S, ps) : null;
     var geo = X + '|' + Y + '|' + Wd + '|' + CWd + '|' + (y1 - y0);
-    var key = geo + '|' + round(na * 32) + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > 0.2 ? round(LT.night * 60) : 0) +
-      (ps.ground ? '|' + round(LT.wet * 16) + (main && main.cache ? '|' + main.cache.key : '') : '');
+    var key = geo + '|' + round(na * 32) + '|' + LT.gold + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > 0.2 ? round(LT.night * 60) : 0) +
+      (ps.ground ? '|' + round(LT.wet * 16) + '|' + (LT.shA > 0.02 ? round(LT.shA * 24) + ',' + round(LT.shX * 14) + ',' + round(LT.shY * 14) : 0) + (main && main.cache ? '|' + main.cache.key : '') : '');
     if (c.key !== key) {
       if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
         S.cacheBudget--;
@@ -389,6 +442,10 @@
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     if (opaque) { g.fillStyle = S.frontCol; g.fillRect(0, 0, W, h); } else g.clearRect(0, 0, W, h);
     g.drawImage(im.c, X, Y - r0, Wd, Hd);
+    if (LT.gold) {
+      if (opaque) { g.globalCompositeOperation = 'multiply'; g.fillStyle = mixHex('#ffffff', GOLD_COL, abs(LT.gold) / 8); g.fillRect(0, 0, W, h); g.globalCompositeOperation = 'source-over'; }
+      else warmth(g, im.c, X, Y - r0, Wd, Hd, LT.gold);
+    }
     if (q > 0) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, W, h); }
     if (ra > 0.03 && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, ra); g.drawImage(r, X, Y - r0, Wd, Hd); }
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
@@ -400,6 +457,7 @@
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
     if (wetNow && main && main.cache && main.cache.a) mirror(g, W, h, main.cache, ps.cache, r0, k);
+    if (ps.ground && opaque && LT.shA > 0.02 && ps.cache.a && ps.cache.yg > ps.cache.y0) castTop(g, ps.cache);
     return cv;
   }
   /* Wet pavement mirrors what stands behind it: the bottom of the strip above (lit windows and all) and the fence,
@@ -422,6 +480,43 @@
     g.drawImage(refT, 0, 0, tw, th, 0, 0, W, min(h, round(Rh * 0.8)));
     g.globalAlpha = 1;
   }
+  /* By day whatever stands along the back edge of the walkway (fence, hedge, gate, mailboxes) throws its shadow across it. */
+  function castTop(g, gc) {
+    var W = gc.a.width, Ha = gc.yg - gc.y0, x;
+    if (!refT) refT = mk(W, Ha);
+    if (refT.width !== W || refT.height !== Ha) { refT.width = W; refT.height = Ha; }
+    x = refT.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'copy'; x.drawImage(gc.a, 0, 0);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = INK; x.fillRect(0, 0, W, Ha);
+    g.save(); g.setTransform(1, 0, -LT.shX, -LT.shY, LT.shX * Ha, LT.shY * Ha); g.globalAlpha = LT.shA;
+    g.drawImage(refT, 0, 0);
+    g.restore(); g.globalAlpha = 1;
+  }
+  /* On the ground, under the people: the shade of passing clouds on a bright day, and at night the pool of light the stand stands in. */
+  function groundFx(ctx, S, env, va, vb) {
+    var n = clamp((LT.night - 0.25) * 4, 0, 1), cs = LT.shA * 5 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
+    if (cs > 0.03) {
+      span = vb - va + 1100;
+      for (i = 0; i < 2; i++) {
+        x = va - 550 + (((H(i, 77) * span + (env.reduced ? 0 : env.t) * (9 + 50 * (env.wind || 0)) * (1 + 0.3 * i)) % span) + span) % span;
+        glow(ctx, INK, x, 56 + i * 84, 330 + 90 * i, cs * 0.17, 50 + 14 * i);
+      }
+    }
+    if (LT.shA > 0.02 && S.castN) {                       // the trees' shade, flat and long when the sun is low
+      var c = S.cast, cx, cy, k;
+      ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.globalAlpha = LT.shA * 0.8;
+      for (i = 0; i < S.castN; i += 4) {
+        cx = c[i] + LT.shX * c[i + 2]; cy = c[i + 1] + LT.shY * c[i + 2];
+        if (cy < 6) continue;
+        k = (3 - c[i + 1]) / (cy - c[i + 1]);             // the trunk's shadow starts where the walkway does
+        ctx.beginPath(); ctx.moveTo(lerp(c[i], cx, k), 3); ctx.lineTo(cx, cy); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(cx, cy, c[i + 3] * (1 + 0.45 * abs(LT.shX)), c[i + 3] * 0.2 * (1 + LT.shY), 0, 0, TAU); ctx.fill();
+      }
+      ctx.lineCap = 'butt';
+    }
+    if (n > 0.02) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, '#ffc56e', CX, WALK * 0.6, 250, n * 0.42, 52); glow(ctx, '#ffe6b0', CX, WALK * 0.5, 120, n * 0.24, 26); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.globalAlpha = 1;
+  }
   /** a picture laid down 1:1, except rows b0..b1, which waver sideways in the heat coming off the ground */
   function shimmerRows(ctx, cv, X, Y, b0, b1, amp, t, q) {
     var W = cv.width, Hc = cv.height, r0 = clamp(b0 - Y, 0, Hc), r1 = clamp(b1 - Y, 0, Hc), y, step = 2, f, wob;
@@ -435,6 +530,7 @@
 
   function drawScene(ctx, S, view, env, front) {
     var list = front ? S.front : S.back, i, ps;
+    if (!front) S.castN = 0;
     for (i = 0; i < list.length; i++) {
       ps = list[i];
       if (ps.dead) continue;
@@ -459,7 +555,7 @@
     dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
     wet = ps.ground && LT.wet > 0.02; lights = ps.lights.length && LT.night > 0.2;
     if (exact && cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb)) {
-      if (wet) { ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s); wetLive(ctx, S, env, va, vb); ctx.restore(); }
+      if (ps.ground) { ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s); if (wet) wetLive(ctx, S, env, va, vb); groundFx(ctx, S, env, va, vb); ctx.restore(); }
       return;
     }
     if (exact) { dx = round(dx * dpr) / dpr; dy = round(dy * dpr) / dpr; }
@@ -468,10 +564,11 @@
       var gy = dy + dh - 1;
       if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
     }
-    if (lights || wet) {
+    if (lights || ps.ground) {
       ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
       if (wet) { wetBase(ctx, S, va, vb, (view.h - view.groundY) / s + 4); wetLive(ctx, S, env, va, vb); }
       if (lights) drawLights(ctx, ps.lights, va, vb);
+      if (ps.ground) groundFx(ctx, S, env, va, vb);
       ctx.restore();
     }
   }
@@ -701,7 +798,6 @@
   /* ---- vehicles (origin: middle of the wheelbase on the road, facing right) ---- */
   function paintCar(g, col, kind) {
     var dk = mixHex(col, '#141826', 0.4), lt = mixHex(col, '#ffffff', 0.4), van = kind === 'van';
-    ell(g, 0, 1, 82, 5.5, 'rgba(10,14,26,.3)');
     g.fillStyle = vgrad(g, -64, -30, lt, col);            // cabin
     g.beginPath();
     if (van) { g.moveTo(-74, -34); g.lineTo(-74, -66); g.quadraticCurveTo(-74, -72, -66, -72); g.lineTo(34, -72); g.quadraticCurveTo(48, -70, 62, -40); g.lineTo(62, -34); }
@@ -726,7 +822,9 @@
      about 1.7 m): a car is about 0.85 of that tall and 2.25 long, a cyclist about as tall as a person, so cars, bikes,
      Mom's car (vehicles.js), the food truck and the people all agree. */
   var CAR_K = 1.62, BIKE_K = 1.1;
-  function carSprite(S, col, kind) { return S.sprite(176 * CAR_K, 82 * CAR_K, 88 * CAR_K, 74 * CAR_K, function (g) { g.scale(CAR_K, CAR_K); paintCar(g, col, kind); }); }
+  function carSprite(S, col, kind) { return S.sprite(176 * CAR_K, 82 * CAR_K, 88 * CAR_K, 74 * CAR_K, function (g) { g.scale(CAR_K, CAR_K); paintCar(g, col, kind); }, { ink: 3 }); }
+  /** a car on the road at (x, y), heading right (dir 1) or left, on its contact shadow */
+  function putCar(ctx, im, x, y, dir, env) { contact(ctx, x, y + 2, 262, env); if (dir < 0) putFlip(ctx, im, x, y, 1); else put(ctx, im, x, y, 1); }
   /** head-lamp beams and a tail-light glow for a car at x (wheels on y), heading dir */
   function carLights(ctx, x, y, dir, a) {
     if (a <= 0.01) return;
@@ -972,18 +1070,23 @@
   }
 
   function paintLamp(g, kind) {                           // base at 0,0; lantern at (18, -139)
-    var c = kind === 'city' ? '#2e3440' : '#2f4a3c';
+    var c = kind === 'city' ? '#2e3440' : kind === 'beach' ? '#2f6f7a' : '#2f4a3c';
     rr(g, -4.5, -8, 9, 8, 1.5, c); rect(g, -2.2, -132, 4.4, 126, c); rect(g, -0.4, -132, 1.2, 126, 'rgba(255,255,255,.18)');
     rr(g, -3.4, -74, 6.8, 3, 1, c);
     g.strokeStyle = c; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -130); g.quadraticCurveTo(0, -152, 18, -152); g.stroke(); g.lineCap = 'butt';
     poly(g, [10, -150, 26, -150, 23, -146, 13, -146], c);
     poly(g, [12.5, -146, 23.5, -146, 21.5, -133, 14.5, -133], '#f4edd2'); rect(g, 13.5, -133, 9, 2, c); rect(g, 17.4, -146, 1.2, 13, 'rgba(0,0,0,.25)');
   }
+  /** a lamp's light at night: the lantern's glow, a soft cone down to a pool on the ground, and on a wet night its streak in the pavement */
   function lampGlow(ctx, x, y, a, pool) {
     if (a <= 0.01) return;
     ctx.globalCompositeOperation = 'lighter';
-    glow(ctx, '#ffb347', x, y, 70, a * 0.6); glow(ctx, '#ffe2a0', x, y, 15, a);
-    if (pool) glow(ctx, '#ffb347', x, pool, 105, a * 0.34, 25);
+    glow(ctx, '#ffb347', x, y, 76, a * 0.6); glow(ctx, '#ffe2a0', x, y, 16, a);
+    if (pool) {
+      ctx.globalAlpha = a * 0.15; ctx.drawImage(beamSpr('#ffcf85'), x - 62, y + (pool - y) * 1.06, 124, (y - pool) * 1.06);   // drawn upside down: the source is the lantern
+      glow(ctx, '#ffb347', x, pool, 165, a * 0.5, 38); glow(ctx, '#ffe0a0', x, pool, 70, a * 0.36, 17);
+      if (LT.wet > 0.05) glow(ctx, '#ffd08a', x, pool + 34, 10, a * LT.wet * 0.8, 62);
+    }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   }
 
@@ -992,10 +1095,10 @@
     S.smokes = [];
     var trees = [treeSprite(S, 11, 290, LEAF.fresh, false), treeSprite(S, 23, 300, LEAF.deep, true), treeSprite(S, 37, 270, LEAF.lime, false)];
     var backTrees = [treeSprite(S, 51, 330, hazePal(LEAF.deep, '#9fc7c9', 0.2), true, { res: 0.7 }), treeSprite(S, 67, 300, hazePal(LEAF.fresh, '#9fc7c9', 0.24), false, { res: 0.7 })];
-    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); });
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); }, { ink: 2 });
     var cars = [carSprite(S, '#e2574c', 'car'), carSprite(S, '#4d9bb5', 'car'), carSprite(S, '#f1e6c8', 'van')];
     var bike = S.sprite(112 * BIKE_K, 128 * BIKE_K, 56 * BIKE_K, 124 * BIKE_K, function (g) { g.scale(BIKE_K, BIKE_K); paintCyclist(g); });
-    var wagon = S.sprite(64, 44, 32, 42, paintWagon);
+    var wagon = S.sprite(64, 44, 32, 42, paintWagon, { ink: 2.5 });
 
     S.strip({ name: 'hills', p: 0.22, top: 260, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b) {
       ridge(g, a, b, -160, 84, 980, 11, vgrad(g, -246, -60, '#a8c8de', '#c9deea'), 12);
@@ -1059,7 +1162,7 @@
           for (k = 1; k <= 14; k++) { u = k / 14; ctx.globalAlpha = 0.8 * (1 - u * 0.6); ctx.fillRect(s + sin(ang) * u * 40 + sin(k * 9 + t * 7) * 0.8, -22 - cos(ang) * u * 36 + u * u * 34, 1.5, 1.5); }
           ctx.globalAlpha = 1;
         }
-        ctx.fillStyle = 'rgba(30,70,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 14, -9, 70, 7, 0, 0, TAU); ctx.fill();
+        shade(ctx, x + 14, -9, 70, 7, 250, 'rgba(30,70,40,.2)'); caster(S, x, -11, 205, 96);
         putLean(ctx, trees[((i % 3) + 3) % 3], x, -11, 0.95 + H(i, 52) * 0.15, swayAt(x, env) * 7);
       }
     });
@@ -1070,21 +1173,21 @@
       var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
       for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) {
         x = 150 + i * 600;
-        put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30);
+        cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30);
       }
     });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: parked car, a toy wagon, traffic now and then
       var i, x, t = env.t, na = clamp((LT.night - 0.3) * 5, 0, 1), k, T, u, truck = SS.state && SS.state.truck;
       for (i = floor(va / 1150) - 1; i * 1150 < vb + 200; i++) {
-        x = i * 1150 + 900; if (x > va - 150 && x < vb + 150 && !(truck && i === 0)) put(ctx, cars[((i % 3) + 3) % 3], x, 168, 1);   // the food truck parks in that spot
-        x = i * 1150 + 96; if (x > va - 40 && x < vb + 40) put(ctx, wagon, x, 138, 1);
+        x = i * 1150 + 900; if (x > va - 150 && x < vb + 150 && !(truck && i === 0)) putCar(ctx, cars[((i % 3) + 3) % 3], x, 168, 1, env);   // the food truck parks in that spot
+        x = i * 1150 + 96; if (x > va - 40 && x < vb + 40) { contact(ctx, x, 139, 54, env); put(ctx, wagon, x, 138, 1); }
       }
       if (env.reduced) return;
       T = 17; k = floor(t / T); u = (t - k * T) / 5.2;    // a cyclist every so often
       if (u < 1) { x = lerp(va - 80, vb + 80, k % 2 ? 1 - u : u); if (k % 2) putFlip(ctx, bike, x, 134 + sin(t * 9) * 0.6, 1); else put(ctx, bike, x, 134 + sin(t * 9) * 0.6, 1); }   // wheels just above the day bar (140)
       T = 23; k = floor((t + 9) / T); u = ((t + 9) - k * T) / 3.4;   // and a car
-      if (u < 1) { x = lerp(va - 160, vb + 160, u); put(ctx, cars[(k + 1) % 3], x, 236, 1); carLights(ctx, x, 236, 1, na); }
+      if (u < 1) { x = lerp(va - 190, vb + 190, u); putCar(ctx, cars[(k + 1) % 3], x, 236, 1, env); carLights(ctx, x, 236, 1, na); }
     }, true);
   }
 
@@ -1123,7 +1226,6 @@
     g.lineCap = 'butt';
   }
   function paintWagon(g) {
-    ell(g, 0, 1, 26, 3, 'rgba(10,14,26,.25)');
     rr(g, -24, -24, 48, 14, 3, '#d8453c'); rect(g, -24, -24, 48, 3, '#ef6a5e'); rect(g, -22, -14, 44, 2, 'rgba(0,0,0,.15)');
     g.strokeStyle = '#2b2f38'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(24, -14); g.lineTo(31, -30); g.lineTo(27, -32); g.stroke(); g.lineCap = 'butt';
     circ(g, -15, -6, 6.5, '#262a31'); circ(g, -15, -6, 3, '#f1ede4'); circ(g, 15, -6, 6.5, '#262a31'); circ(g, 15, -6, 3, '#f1ede4');
@@ -1239,7 +1341,7 @@
     var trees = [treeSprite(S, 111, 300, LEAF.fresh, true), treeSprite(S, 123, 280, LEAF.pink, false), treeSprite(S, 137, 310, LEAF.deep, false)];
     var backTrees = [treeSprite(S, 151, 330, hazePal(LEAF.deep, '#a8d0c0', 0.22), true, { res: 0.7 }), treeSprite(S, 167, 300, hazePal(LEAF.lime, '#a8d0c0', 0.25), false, { res: 0.7 }),
       treeSprite(S, 171, 290, hazePal(LEAF.gold, '#b8d8c0', 0.18), false, { res: 0.7 })];
-    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); });
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); }, { ink: 2 });
     var clump = S.sprite(64, 44, 32, 42, paintClump);
 
     S.strip({ name: 'woods', p: 0.2, top: 250, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b) {
@@ -1367,7 +1469,7 @@
       for (i = floor(va / 620) - 1; i * 620 < vb + 620; i++) {               // big trees framing the view
         x = i * 620 + 20 + (H(i, 141) - 0.5) * 60;
         if (calmAt(x)) continue;
-        ctx.fillStyle = 'rgba(40,90,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 16, -10, 76, 7, 0, 0, TAU); ctx.fill();
+        shade(ctx, x + 16, -10, 76, 7, 250, 'rgba(40,90,40,.2)'); caster(S, x, -12, 205, 96);
         putLean(ctx, trees[((i % 3) + 3) % 3], x, -12, 0.95 + H(i, 142) * 0.15, swayAt(x, env) * 7);
       }
     });
@@ -1376,7 +1478,7 @@
 
     S.fn(1, function (ctx, va, vb) {                      // lamps
       var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
-      for (i = floor((va - 176) / 640) - 1; 176 + i * 640 < vb + 100; i++) { x = 176 + i * 640; put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
+      for (i = floor((va - 176) / 640) - 1; 176 + i * 640 < vb + 100; i++) { x = 176 + i * 640; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
     });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: tall grass and flowers leaning over the path edge
@@ -1502,6 +1604,7 @@
   }
 
   function beach(S) {
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'beach'); }, { ink: 2 });
     S.frontCol = '#dfc48c'; S.wetCol = '#4a3414'; S.puddles = [[18, 78, 230]];
     var palms = [palmSprite(S, 3, 262), palmSprite(S, 8, 236), palmSprite(S, 15, 286)];
     var warmGrad = null, coolGrad = null;
@@ -1668,12 +1771,17 @@
       for (i = floor(va / 250) - 1; i * 250 < vb + 250; i++) {
         x = i * 250 + 30 + H(i, 431) * 120; if (calmAt(x) || H(i, 432) < 0.2) continue;
         k = ((i % 3) + 3) % 3;
-        ctx.fillStyle = 'rgba(120,90,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 16, -4, 44, 5, 0, 0, TAU); ctx.fill();
+        shade(ctx, x + 16, -4, 44, 5, 200, 'rgba(120,90,40,.2)'); caster(S, x, -5, 170, 58);
         putLean(ctx, palms[k], x, -5, 0.92 + H(i, 433) * 0.16, swayAt(x, env) * 9);
       }
     });
 
     S.strip({ name: 'boardwalk', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveBeach });
+
+    S.fn(1, function (ctx, va, vb) {                      // lamps along the boardwalk
+      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
+      for (i = floor((va - 96) / 700) - 1; 96 + i * 700 < vb + 100; i++) { x = 96 + i * 700; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
+    });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: a crab crossing the sand now and then
       if (env.reduced || LT.night > 0.6) return;
@@ -1967,8 +2075,8 @@
   function downtown(S) {
     S.frontCol = '#3f444f'; S.puddles = [[16, 80, 170], [122, 190, 230]];
     var hi = S.dpr > 1.5 ? 0.62 : 0.9;
-    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'city'); });
-    var signal = S.sprite(34, 204, 20, 200, paintSignal);
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'city'); }, { ink: 2 });
+    var signal = S.sprite(34, 204, 20, 200, paintSignal, { ink: 2 });
     var cars = [carSprite(S, '#f2c230', 'taxi'), carSprite(S, '#f2c230', 'taxi'), carSprite(S, '#d9dde3', 'car'), carSprite(S, '#3f5a9a', 'car'), carSprite(S, '#c64a43', 'car'), carSprite(S, '#2f3440', 'van'), carSprite(S, '#f4f1ea', 'van')];
     var planeT = [0, 0];
 
@@ -2131,10 +2239,10 @@
         for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) if (!dGap(i)) glow(ctx, '#ffc978', DOFF + i * DPITCH + DPITCH / 2, 16, 96, sa * 0.26, 20);
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
-      for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) { x = 150 + i * 600; put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
+      for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) { x = 150 + i * 600; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
       for (i = floor(va / DGAP) - 1; i * DGAP < vb + 200; i++) {
         x = i * DGAP + 962; if (x < va - 40 || x > vb + 40) continue;
-        put(ctx, signal, x, 3, 1);
+        cast(ctx, signal, x, 3, 1); put(ctx, signal, x, 3, 1);
         ph = (t + i * 3) % 15; k = ph < 6.5 ? 2 : ph < 8 ? 1 : 0;      // green, amber, red
         ctx.fillStyle = ['#ff5346', '#ffc13d', '#52e07c'][k]; ctx.beginPath(); ctx.arc(x, -183 + k * 14, 4.6, 0, TAU); ctx.fill();
         ctx.fillStyle = k === 0 ? '#52e07c' : '#ff5346'; ctx.fillRect(x - 11, -93 + (k === 0 ? 5.5 : 0), 5, 5);
@@ -2147,15 +2255,15 @@
       var t = env.t, na = clamp((LT.night - 0.25) * 5, 0, 1), j, k, u, x, n, im, tt;
       for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 62; if (x > va - 60 && x < vb + 60 && LT.wet < 0.6) smoke(ctx, x, 144, env, j + 5, 1.05); }
       if (env.reduced) {                                  // nothing sweeping past: a cab waits at the kerb instead
-        for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 150; if (x > va - 150 && x < vb + 150) { put(ctx, cars[0], x, 172, 1); carLights(ctx, x, 172, 1, na * 0.6); } }
+        for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 150; if (x > va - 150 && x < vb + 150) { putCar(ctx, cars[0], x, 172, 1, env); carLights(ctx, x, 172, 1, na * 0.6); } }
         return;
       }
       for (k = 0; k < 4; k++) {                           // two streams a lane; a lane shares one speed so nobody overtakes
         var near = k > 1, T = near ? 8.4 : 7, dur = near ? 3.0 : 3.5;
         tt = t + [0, 3.1, 1.3, 5.2][k]; n = floor(tt / T); u = (tt - n * T) / dur;
         if (u >= 1 || H(n, 950 + k) < 0.12) continue;
-        im = cars[floor(H(n, 960 + k) * cars.length)]; x = lerp(va - 160, vb + 160, near ? 1 - u : u);
-        if (near) { putFlip(ctx, im, x, 252, 1); carLights(ctx, x, 252, -1, na); } else { put(ctx, im, x, 174, 1); carLights(ctx, x, 174, 1, na); }
+        im = cars[floor(H(n, 960 + k) * cars.length)]; x = lerp(va - 190, vb + 190, near ? 1 - u : u);
+        putCar(ctx, im, x, near ? 252 : 174, near ? -1 : 1, env); carLights(ctx, x, near ? 252 : 174, near ? -1 : 1, na);
       }
     }, true);
   }
@@ -2383,7 +2491,6 @@
 
   function paintBale(g) {                                 // sits on 0,0
     var k;
-    ell(g, 2, 1, 27, 3.4, 'rgba(30,60,30,.3)');
     g.fillStyle = vgrad(g, -27, 0, '#f0d47c', '#d9b558'); rr(g, -24, -27, 48, 27, 4); g.fill();
     g.strokeStyle = 'rgba(150,110,40,.45)'; g.lineWidth = 0.7; for (k = 0; k < 16; k++) { g.beginPath(); g.moveTo(-22 + H(k, 1201) * 40, -25 + H(k, 1202) * 22); g.lineTo(-22 + H(k, 1201) * 40 + 5, -24 + H(k, 1202) * 22); g.stroke(); }
     g.strokeStyle = 'rgba(255,244,200,.7)'; for (k = 0; k < 10; k++) { g.beginPath(); g.moveTo(-22 + H(k, 1203) * 40, -25 + H(k, 1204) * 22); g.lineTo(-22 + H(k, 1203) * 40 + 4, -25.4 + H(k, 1204) * 22); g.stroke(); }
@@ -2391,7 +2498,6 @@
   }
   function paintBarrel(g) {
     var k;
-    ell(g, 2, 1, 17, 3, 'rgba(30,60,30,.3)');
     g.save(); g.beginPath(); g.moveTo(-12, 0); g.quadraticCurveTo(-16.5, -19, -12, -38); g.lineTo(12, -38); g.quadraticCurveTo(16.5, -19, 12, 0); g.closePath(); g.clip();
     for (k = 0; k < 7; k++) rect(g, -16 + k * 4.7, -40, 4.8, 42, k % 2 ? CCREAM : CRED);
     g.fillStyle = hgrad(g, -16, 16, 'rgba(255,255,255,.2)', 'rgba(255,255,255,0)', 'rgba(40,20,70,.3)'); g.fillRect(-17, -40, 34, 42);
@@ -2400,7 +2506,6 @@
   }
   function paintCrate(g) {
     var k;
-    ell(g, 2, 1, 22, 3, 'rgba(30,60,30,.3)');
     circ(g, -5, -30, 7.6, '#c9925e'); circ(g, -10.6, -36, 2.8, '#c9925e'); circ(g, 0.6, -36, 2.8, '#c9925e'); circ(g, -7.4, -31, 0.9, '#2a2030'); circ(g, -2.6, -31, 0.9, '#2a2030'); ell(g, -5, -27.6, 2.6, 1.8, '#f0d9b8');
     circ(g, 9, -27, 5.6, '#ffd24a'); poly(g, [13.6, -27.6, 18, -26, 13.6, -24.6], '#ff9f43'); circ(g, 10.6, -28.6, 0.8, '#2a2030');
     rect(g, -18, -24, 36, 24, '#c79a66'); rect(g, -18, -24, 36, 3, '#e1bd8c');
@@ -2429,7 +2534,7 @@
     S.frontCol = '#5f9d58'; S.wetCol = '#1a2a1c'; S.puddles = [[18, 78, 200]];
     var R = WHEEL_R, wheel = S.sprite(2 * R + 20, 2 * R + 20, R + 10, R + 10, function (g) { paintWheel(g, R); }, { rk: 0, nk: 0.7, res: S.dpr > 1.5 ? 0.8 : 1 });
     var horses = [S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#fbf6ee', CRED); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#f1d9b0', CBLUE); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#e9e3f2', '#8a5cc0'); })];
-    var bale = S.sprite(60, 36, 30, 32, paintBale), barrel = S.sprite(40, 46, 20, 42, paintBarrel), crate = S.sprite(48, 46, 24, 42, paintCrate);
+    var bale = S.sprite(60, 36, 30, 32, paintBale, { ink: 2.5 }), barrel = S.sprite(40, 46, 20, 42, paintBarrel, { ink: 2.5 }), crate = S.sprite(48, 46, 24, 42, paintCrate, { ink: 2.5 });
     var bulbGlow = [], bi, bj;                           // the glow of every third bulb on a string, for each of the 8 colour orders
     function bulbPaint(ph, grp) {
       return function (g) {
@@ -2621,12 +2726,12 @@
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     });
 
-    S.fn(1, function (ctx, va, vb) {                      // FRONT: hay bales, a barrel and a crate of prizes off to the sides
+    S.fn(1, function (ctx, va, vb, env) {                 // FRONT: hay bales, a barrel and a crate of prizes off to the sides
       for (var j = floor(va / CPER) - 1, X; j * CPER < vb + 200; j++) {
         X = j * CPER;
-        if (X + 130 > va && X < vb) { put(ctx, bale, X + 50, 139, 1); put(ctx, bale, X + 97, 142, 0.92); }
-        if (X + 1010 > va && X + 900 < vb) { put(ctx, barrel, X + 934, 141, 1); put(ctx, crate, X + 972, 143, 1); }
-        if (X + 1420 > va && X + 1300 < vb) put(ctx, bale, X + 1360, 140, 1);
+        if (X + 130 > va && X < vb) { contact(ctx, X + 52, 140, 56, env); put(ctx, bale, X + 50, 139, 1); contact(ctx, X + 99, 143, 52, env); put(ctx, bale, X + 97, 142, 0.92); }
+        if (X + 1010 > va && X + 900 < vb) { contact(ctx, X + 936, 142, 36, env); put(ctx, barrel, X + 934, 141, 1); contact(ctx, X + 974, 144, 46, env); put(ctx, crate, X + 972, 143, 1); }
+        if (X + 1420 > va && X + 1300 < vb) { contact(ctx, X + 1362, 141, 56, env); put(ctx, bale, X + 1360, 140, 1); }
       }
     }, true);
   }
