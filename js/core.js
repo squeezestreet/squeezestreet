@@ -117,6 +117,87 @@
     return { night: night, warm: warm, sun: d <= 1 ? Math.sin(Math.PI * d) : 0 };
   };
 
+  /* ------------------------------------------------------------------ *
+   * ART DIRECTION CONTRACT: one look for the whole game. Every art, UI and sound module follows it.
+   * The identity (keep it, level it up): a sunny sticker-book cartoon. Chunky navy ink outlines, flat bright fills with ONE soft
+   * highlight and ONE soft shade per form, rounded friendly shapes, lemon yellow as the hero colour, Squeezy the lemon mascot
+   * as the brand's face. Nothing photoreal, no thin grey lines, no pure black, no unoutlined floating shapes.
+   *
+   * COLOUR: SS.ART.pal is the palette (the same values as the CSS tokens in css/base.css). New colours are tints or shades of
+   *   these made with SS.ART.tint / shade / mix, so every screen and scene stays in one family. Skin and hair tables stay varied.
+   * LINE: SS.ART.ink for every outline. Weight at scale 1: 3 px for characters, props and UI cards, 2.5 px for small details,
+   *   4 px for hero objects (the stand, the truck, the mascot). Round caps and joins. Outlines scale with the object.
+   * LIGHT: by day the sun is up and to the LEFT: highlights sit top-left, shades bottom-right, on every object and character.
+   *   SS.light(dayT) says how dark it is; at night (night > 0.3) lamps, windows, the stand and vehicles glow warm and the
+   *   scene takes a cool blue grade. Golden hour (warm > 0.4) warms highlights. All layers use SS.light, never their own clock.
+   * SHADOW: everything that stands on the ground has a contact shadow: SS.ART.shadow(ctx, x, y, w, env) (a soft flat ellipse,
+   *   stretched and faded by the sun's height, gone in rain's flat light, replaced by lamp pools at night). No hard black blobs.
+   * MATERIALS: wood shows grain lines, glass a diagonal glint, metal a bright rim, fabric a fold or two, liquid a meniscus and
+   *   bubbles, wet ground (rain) mirrors lights and colours as soft vertical smears. Each material is drawn the same way
+   *   everywhere (the stand's wood = a bench's wood = a cart's wood).
+   * MOTION: nothing snaps and nothing slides stiffly. Use SS.ease and SS.damp. Characters: weight shift, arm swing opposite the
+   *   legs, a head bob, hair and props that follow through a beat late, an anticipation before a jump or a pour, squash and
+   *   stretch up to ~12%. Idle things breathe (2-4 s loops, offset by SS.hash so a crowd never moves in sync).
+   *   SS.ART.time: ui 0.12 s (press), base 0.22 s (most transitions), slow 0.42 s (screens, big reveals), with ease-out entrances
+   *   and ease-in exits. #game.reduced / env.reduced: no loops, shakes or parallax; state changes cross-fade or cut.
+   * FEEDBACK: every tap answers within one frame (press squash + sound). Rewards build: anticipation, a burst, coins or stars
+   *   flying to where they count, then a settle. Small wins small, big wins big; never two full-screen celebrations at once.
+   * SOUND: one family too: soft mallets, plucks, pops and whistles, no harsh noise; every UI action and every reward has a sound,
+   *   scaled like the visuals; nothing clips or stacks into a wall when many things happen in one frame.
+   * UI: sticker cards (paper fill, 3 px ink border, hard ink drop shadow, 12-16 px radius), one primary action per card in
+   *   green or lemon, generous touch targets (44 px+), text never under 12 px, numbers in the tabular face, and the same
+   *   component for the same job on every screen. On a phone only one banner or toast shows at a time.
+   * PERFORMANCE BUDGET (measure with the probe in tools/play.js: N x { SS.Sim.update(1/60); SS.Render.frame(1/60) } in headless
+   *   Chrome, software rendering): a busy sunny day stays under 4 ms a frame at 1280x720@1x and 6 ms at 390x844@2x; rain, the
+   *   parade, the carnival at night and any celebration stay under 8 ms and 12 ms. Baseline before this overhaul: sunny 2.7 / 3.6,
+   *   rain on a phone 55 (!), parade 22 / 35 (!). Rules: paint static or slow-changing art once into offscreen canvases (keyed by
+   *   look, size bucket and light bucket) and blit; no createLinearGradient/createRadialGradient, shadowBlur, getImageData or
+   *   text measuring inside per-frame loops; pool particles with hard caps; skip what is off screen or covered.
+   * SAVES: looks are seeded. A saved regular must keep their face, hair and clothes: the meaning of every existing SS.hash index
+   *   in a look never changes; new variety comes from new indices. No save field changes for art.
+   * ------------------------------------------------------------------ */
+  SS.ART = (function () {
+    function rgb(hex) { var n = parseInt(String(hex).slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+    function hex(r, g, b) { return '#' + ((1 << 24) + (Math.round(r) << 16) + (Math.round(g) << 8) + Math.round(b)).toString(16).slice(1); }
+    var memo = {}, deep = {};
+    /** a blend of two #rrggbb colours, t 0..1 (memoised: safe to call per frame) */
+    function mix(a, b, t) {
+      var k = a + b + (Math.round(SS.clamp(t, 0, 1) * 64) / 64), v = memo[k];
+      if (v) return v;
+      var x = rgb(a), y = rgb(b); t = Math.round(SS.clamp(t, 0, 1) * 64) / 64;
+      return (memo[k] = hex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t));
+    }
+    var pal = {
+      ink: '#1b1f3b', inkSoft: '#5a5f85', inkFaint: '#c9cde6', paper: '#ffffff', paper2: '#f1f4ff',
+      lemon: '#ffd83d', lemonDeep: '#f2ae00', lemonPale: '#fff4b8', leaf: '#35c977', leafDeep: '#1c9655',
+      coral: '#ff6257', coralDeep: '#d83a30', berry: '#ff5d8f', sky: '#4cc3f0', skyDeep: '#2487d1', grape: '#7a5cff',
+      night: '#131a3a', gold: '#f2c230', goldDeep: '#b07a00', goldPale: '#fff3c4', royal: '#4b2378',
+      wood: '#c98f55', woodDeep: '#96633a', stone: '#cfd6c4', asphalt: '#4a4f66', warmLight: '#ffd27a', coolShade: '#2a3566'
+    };
+    return {
+      pal: pal, ink: pal.ink,
+      line: { detail: 2.5, base: 3, hero: 4 },
+      time: { ui: 0.12, base: 0.22, slow: 0.42 },
+      mix: mix,
+      /** lighter (toward white) / darker (the same hue, deepened a touch cool: yellow shades to amber, never to olive), amt 0..1 */
+      tint: function (c, amt) { return mix(c, '#ffffff', amt); },
+      shade: function (c, amt) { var d = deep[c]; if (!d) { var x = rgb(c); d = deep[c] = hex(x[0] * 0.5, x[1] * 0.46, x[2] * 0.6); } return mix(c, d, amt); },
+      /** 'rgba(r,g,b,a)' of a #rrggbb colour */
+      alpha: function (c, a) { var x = rgb(c); return 'rgba(' + x[0] + ',' + x[1] + ',' + x[2] + ',' + a + ')'; },
+      /** the contact shadow under anything standing on the ground: x, y = where it touches (screen px), w = its width.
+       *  env = SS.env (dayT and weather decide the stretch and strength). Cheap: one ellipse fill, no blur. */
+      shadow: function (ctx, x, y, w, env) {
+        var L = SS.light(env ? env.dayT : 0.5), wet = env && env.weather ? (env.weather.wet || 0) : 0;
+        var a = (0.2 - 0.08 * L.night) * (1 - 0.6 * wet), lean = (1 - L.sun) * 0.35 * (1 - L.night);
+        if (a <= 0.01) return;
+        ctx.save();
+        ctx.fillStyle = 'rgba(27,31,59,' + a.toFixed(3) + ')';
+        ctx.beginPath(); ctx.ellipse(x + w * lean * 0.5, y, w * (0.5 + lean * 0.3), Math.max(2, w * 0.13), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    };
+  })();
+
   /* Formatting -------------------------------------------------------- */
   SS.fmtMoney = function (n) {
     n = Number(n) || 0;
