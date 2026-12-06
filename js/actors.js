@@ -4,8 +4,9 @@
  * SS.Actors.dealerPos() tells FX where Dex is; dealerReady() says he is open for business.
  * While a batch mixes, the perfect-squeeze meter floats over the stand (meterPos() tells FX where); the franchise plaque
  * and the Chapter 2 gold looks are drawn with the stand.
- * shortcut: one compact rig for all nine customer kinds (props tell them apart), upgrade to
- * per-kind rigs and richer stand tiers if the art needs to carry more. */
+ * People share one rig, person(): two-part limbs with knees and elbows, a body and a head. Each kind has its own gait (GAIT), and
+ * figure() gives every customer a pose for what they are doing: walking, waiting, ordering, and how the drink went down. A look's
+ * head and body are painted once (part()) and blitted; limbs, ponytails and whatever is in a hand stay live. */
 (function () {
   'use strict';
   var SS = window.SS, W = SS.W, DATA = SS.DATA, INK = '#1b1f3b', TAU = Math.PI * 2;
@@ -31,7 +32,7 @@
   var HL = { side: 'swoop', pony: 'swoop', long: 'long', quiff: 'high', spiky: 'high', buns: 'fringe', pigtails: 'fringe', bob: 'bob' };   // hairline per style, else 'crop'
   var FRONT = { crop: -0.55, swoop: -0.24, long: -0.24, high: -0.7, fringe: -0.3, bob: -0.3 };   // where the hairline meets the face's edge, y in head radii
   var PROP = ['#7a5cff', '#ff6257', '#35c977', '#4cc3f0', '#ff9f43', '#ff5d8f'];   // caps, backpacks, headphones, headbands, hair ties
-  var BLUSH = 'rgba(255,107,129,.42)', FRECK = 'rgba(150,84,46,.8)', SHINE = {};
+  var BLUSH = 'rgba(255,107,129,.42)', FRECK = 'rgba(150,84,46,.8)';
   var TOPS = { kid: ['tee', 'stripe', 'overalls', 'hoodie', 'dress', 'tee'], teen: ['hoodie', 'tee', 'stripe', 'jacket', 'dress', 'hoodie'],
     parent: ['tee', 'polo', 'stripe', 'jacket', 'dress', 'hoodie', 'overalls'], jogger: ['tee'], elder: ['jacket', 'polo', 'dress', 'jacket'],
     tourist: ['stripe', 'tee', 'polo'], office: ['jacket'], skater: ['hoodie', 'tee', 'stripe'], vip: ['jacket', 'dress'] };
@@ -805,7 +806,7 @@
       w = c.state !== 'leave' ? 0 : st < 1.25 ? hump(st, 0.3, 1.2, 0.2) : mood > 0.1 && !red ? hump((t * 0.27 + n * 0.11) % 1, 0, 0.2, 0.05) : 0;
       if (GOOD[bt]) {                                        // loved it: a little hop, the cup held high
         busy = true; o.expr = bt === 'love' ? 'love' : bt === 'star' ? 'star' : 'beam';
-        q = hump(rt, 0, 1.5, 0.16); o.nx = SS.lerp(o.nx, 0.3 * H, q); o.ny = SS.lerp(o.ny, 0.01 * H, q); o.cupA = -0.15 * q;                        // cheers: held out under the chin, never across the face
+        q = hump(rt, 0.05, 0.95, 0.18); o.nx = SS.lerp(o.nx, 0.29 * H, q); o.ny = SS.lerp(o.ny, 0.02 * H, q); o.cupA = -0.15 * q; q = hump(rt, 0, 1.6, 0.16);                        // cheers: held out under the chin, never across the face
         if (!o.fhold) { o.fhead = true; o.fx = 1.25 * r; o.fy = -1.15 * r + (red ? 0 : Math.sin(rt * 14) * 0.12 * r); o.fw = q; o.fthumb = q > 0.5; }   // and a thumbs up
         if (!red) {
           e = rt < 0.12 ? -rt / 0.12 : rt < 0.52 ? Math.sin(Math.PI * (rt - 0.12) / 0.4) : rt < 0.62 ? -(0.62 - rt) / 0.1 * 0.6 : rt < 1.0 && bt !== 'happy' ? Math.sin(Math.PI * (rt - 0.62) / 0.38) * 0.6 : 0;
