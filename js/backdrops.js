@@ -565,14 +565,22 @@
     g.drawImage(refT, 0, 0);
     g.restore(); g.globalAlpha = 1;
   }
+  /** a cloud's soft shadow at the size it lies on screen, so that sliding it along is a straight copy */
+  function cloudShade(S) {
+    var w = 760, h = 116, k = S.pr, c = mk(w * k, h * k), g = c.getContext('2d');
+    g.setTransform(k, 0, 0, k, w / 2 * k, h / 2 * k); glow(g, INK, 0, 0, w / 2, 1, h / 2);
+    return new Img(c, w, h, w / 2, h / 2, k, { nk: 0, rk: 0 });
+  }
   /* On the ground, under the people: the shade of passing clouds on a bright day, and of the trees. */
   function groundFx(ctx, S, env, va, vb) {
     var cs = LT.shA * 5 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
     if (cs > 0.03) {
       span = vb - va + 1100;
+      if (!S.cloudIm) S.cloudIm = cloudShade(S);
+      ctx.globalAlpha = min(1, cs * 0.17);
       for (i = 0; i < 2; i++) {
         x = va - 550 + (((H(i, 77) * span + (env.reduced ? 0 : env.t) * (9 + 50 * (env.wind || 0)) * (1 + 0.3 * i)) % span) + span) % span;
-        glow(ctx, INK, x, 56 + i * 84, 330 + 90 * i, cs * 0.17, 50 + 14 * i);
+        put(ctx, S.cloudIm, x, 56 + i * 84, 1);
       }
     }
     if (LT.shA > 0.02 && S.castN) {                       // the trees' shade, flat and long when the sun is low
