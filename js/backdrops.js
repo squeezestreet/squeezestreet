@@ -5,11 +5,13 @@
  *   SS.Backdrops.drawBack(ctx, view, env)  far, mid and near layers plus the ground, to the bottom of the canvas
  *   SS.Backdrops.drawFront(ctx, view, env) low props and traffic in front of the actors
  *
- * How it works: a location is a list of passes, back to front. A "strip" pass is static art painted
- * once (in world units) onto an offscreen canvas wide enough for the view plus a margin; an "fn" pass
- * draws the moving things every frame. Night is a cross-fade to a tinted copy of each strip, golden
- * hour adds a rim-light copy, and both copies are only made when first needed. When the view zooms the
- * old strips are stretched for a moment and repainted a few milliseconds per frame.
+ * How it works: a location is a list of passes, back to front. A "strip" pass is static art painted once (in world
+ * units) onto an offscreen canvas wide enough for the view plus a margin; an "fn" pass draws the moving things every
+ * frame. Once the camera is still, what is on screen of each strip is composed once more at device size on the pixel
+ * grid, with the light of the hour in it (night tint, golden-hour warmth, rim light, lit windows; for the ground the
+ * shadows of what stands on it and, in rain, the wet sheen and its reflections), and a frame lays each one down as a
+ * straight copy. Sprites are drawn from copies at their exact size on screen, pixel-snapped; a sway is a stack of
+ * whole-pixel slices. While the view zooms the old art is stretched for a moment and repainted a few ms per frame.
  *
  * Coordinates inside painters: x = world x, y = 0 on the back edge of the walkway, negative is up.
  */
@@ -716,7 +718,11 @@
     g.fillStyle = hgrad(g, -tw * 1.3, tw * 1.4, '#7b563c', '#94694a', '#5e402d');
     g.beginPath(); g.moveTo(-tw * 1.5, 0); g.quadraticCurveTo(-tw * 0.7, -th * 0.35, -tw * 0.62, -th); g.lineTo(tw * 0.62, -th);
     g.quadraticCurveTo(tw * 0.7, -th * 0.35, tw * 1.6, 0); g.closePath(); g.fill();
-    g.strokeStyle = '#6a4832'; g.lineCap = 'round'; g.lineWidth = tw * 0.75;
+    g.strokeStyle = 'rgba(60,36,22,.4)'; g.lineCap = 'round'; g.lineWidth = max(0.8, tw * 0.14);          // bark: a few long grooves, as on every piece of wood
+    g.beginPath(); g.moveTo(-tw * 0.5, -th * 0.08); g.quadraticCurveTo(-tw * 0.28, -th * 0.4, -tw * 0.3, -th * 0.74);
+    g.moveTo(tw * 0.2, -th * 0.16); g.quadraticCurveTo(tw * 0.12, -th * 0.5, tw * 0.22, -th * 0.9); g.moveTo(tw * 0.74, -th * 0.05); g.lineTo(tw * 0.52, -th * 0.36); g.stroke();
+    g.strokeStyle = 'rgba(255,236,200,.22)'; g.beginPath(); g.moveTo(-tw * 0.86, -th * 0.12); g.quadraticCurveTo(-tw * 0.54, -th * 0.5, -tw * 0.5, -th * 0.92); g.stroke();
+    g.strokeStyle = '#6a4832'; g.lineWidth = tw * 0.75;
     g.beginPath(); g.moveTo(-tw * 0.1, -th * 0.8); g.lineTo(-cw * 0.5, -th * 1.22); g.moveTo(tw * 0.1, -th * 0.88); g.lineTo(cw * 0.55, -th * 1.3); g.stroke();
     g.lineCap = 'butt';
     crown(g, -cw * 0.55, -ht * 0.57, cw * 0.56, ht * 0.17, seed + 1, pal);
@@ -849,6 +855,20 @@
       ctx.moveTo(x - s, y - f); ctx.quadraticCurveTo(x - s * 0.45, y - f * 0.3 - 1.6, x, y); ctx.quadraticCurveTo(x + s * 0.45, y - f * 0.3 - 1.6, x + s, y - f);
     }
     ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  }
+  /** butterflies drifting about on a fine day, away from the line; n of them between y and y - span */
+  function butterflies(ctx, va, vb, env, n, y0, span, seed) {
+    var day = clamp(1 - LT.night / 0.5, 0, 1) * (1 - LT.wet), t = env.reduced ? 4 : env.t, k, x, y, u;
+    if (day <= 0.02) return;
+    for (k = 0; k < (env.reduced ? min(n, 3) : n); k++) {
+      x = va + H(k, seed) * (vb - va) + sin(t * 0.6 + k * 1.3) * 36 + sin(t * 1.7 + k * 3) * 9;
+      if (calmAt(x)) continue;
+      y = y0 - H(k, seed + 1) * span + sin(t * 1.1 + k * 2) * 12; u = env.reduced ? 0.8 : abs(sin(t * 13 + k * 2));
+      ctx.globalAlpha = day; ctx.fillStyle = lit(['#ff9f43', '#ffffff', '#7fc8ff', '#ffe066'][k % 4]);
+      ctx.beginPath(); ctx.ellipse(x - 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, -0.3, 0, TAU); ctx.ellipse(x + 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, 0.3, 0, TAU); ctx.fill();
+      ctx.fillStyle = lit('#3a3340'); ctx.fillRect(x - 0.4, y - 3, 0.8, 5);
+    }
+    ctx.globalAlpha = 1;
   }
   function smoke(ctx, x, y, env, seed, scale) {
     var k, u, a = 0.5 * (1 - LT.night * 0.55), n = env.reduced ? 3 : 6, t = env.reduced ? 2 : env.t;
@@ -1165,6 +1185,7 @@
         shade(ctx, x + 14, -9, 70, 7, 250, 'rgba(30,70,40,.2)'); caster(S, x, -11, 205, 96);
         putLean(ctx, trees[((i % 3) + 3) % 3], x, -11, 0.95 + H(i, 52) * 0.15, swayAt(x, env) * 7);
       }
+      butterflies(ctx, va, vb, env, 5, -34, 40, 931);
     });
 
     S.strip({ name: 'pavement', p: 1, top: 52, bot: 300, ground: true, rk: 0.25, paint: paveStreet });
@@ -1448,14 +1469,7 @@
           ctx.fillStyle = lit('#f2a73b'); ctx.fillRect(x + dir * 6.4 - (dir < 0 ? 3 : 0), y - 4.4, 3, 1.3);
         }
       }
-      if (day > 0.02) for (k = 0; k < (env.reduced ? 3 : 7); k++) {          // butterflies, away from the line
-        x = va + H(k, 911) * (vb - va) * 1.0 + sin(t * 0.6 + k * 1.3) * 36 + sin(t * 1.7 + k * 3) * 9;
-        if (calmAt(x)) continue;
-        y = -24 - H(k, 912) * 54 + sin(t * 1.1 + k * 2) * 12; u = env.reduced ? 0.8 : abs(sin(t * 13 + k * 2));
-        ctx.globalAlpha = day; ctx.fillStyle = lit(['#ff9f43', '#ffffff', '#7fc8ff', '#ffe066'][k % 4]);
-        ctx.beginPath(); ctx.ellipse(x - 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, -0.3, 0, TAU); ctx.ellipse(x + 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, 0.3, 0, TAU); ctx.fill();
-        ctx.fillStyle = lit('#3a3340'); ctx.fillRect(x - 0.4, y - 3, 0.8, 5);
-      }
+      butterflies(ctx, va, vb, env, 7, -24, 54, 911);
       if (ff > 0.02) {                                    // fireflies at dusk
         ctx.globalCompositeOperation = 'lighter';
         for (k = 0; k < (env.reduced ? 7 : 20); k++) {
