@@ -1191,10 +1191,17 @@
     }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   }
+  /** something tall standing on wet pavement: its own picture upside down under its foot, squashed and faint */
+  function wetTwin(ctx, im, x, y) {
+    if (LT.wet <= 0.05) return;
+    ctx.save(); ctx.translate(x, y + 2); ctx.scale(1, -0.5); ctx.globalAlpha = 0.3 * LT.wet;
+    blit(ctx, im, -im.ax, -im.ay, im.w, im.h);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
   /** a row of lamps along the back of the walkway, one every `gap` from x0 */
   function lampRow(S, lamp, x0, gap) {
     onGround(S, function (S, a, b) { for (var i = floor((a - x0) / gap) - 1; x0 + i * gap < b + 200; i++) S.wash(x0 + i * gap + 18, 30, 165, 38, '#ffb04a', 0.85, 0.3); });
-    S.fn(1, function (ctx, va, vb) { for (var i = floor((va - x0) / gap) - 1, x; x0 + i * gap < vb + 100; i++) { x = x0 + i * gap; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); } });
+    S.fn(1, function (ctx, va, vb) { for (var i = floor((va - x0) / gap) - 1, x; x0 + i * gap < vb + 100; i++) { x = x0 + i * gap; cast(ctx, lamp, x, 3, 1); wetTwin(ctx, lamp, x, 3); put(ctx, lamp, x, 3, 1); } });
     S.lightFn(1, function (ctx, va, vb) {
       var a = clamp((LT.night - 0.3) * 6, 0, 1), i;
       if (a > 0.01) for (i = floor((va - x0 - 170) / gap); x0 + i * gap < vb + 170; i++) lampGlow(ctx, x0 + i * gap + 18, -136, a, 30);
@@ -2152,7 +2159,8 @@
     for (i = floor((a - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < b + DPITCH; i++) {
       if (dGap(i)) continue;
       B = dShop(i); if (B.calm) continue;
-      topiary(g, B.door - 9, i + 5); topiary(g, B.door + 41, i + 6);
+      if (B.door - 9 > B.x0 + 14) topiary(g, B.door - 9, i + 5);       // a pot either side of the door, but none crowding the next shop's
+      if (B.door + 41 < B.x1 - 14) topiary(g, B.door + 41, i + 6);
       if (B.kind === 0 || B.kind === 2 || B.kind === 5) bistro(g, B.door > B.x0 + 60 ? B.x0 + 38 : B.x1 - 46);
       else if (B.kind === 1 || B.kind === 4) { x = B.door > B.x0 + 60 ? B.x0 + 30 : B.x1 - 34; rr(g, x - 8, -27, 16, 24, 2, '#2b6fb0'); rect(g, x - 6, -24, 12, 8, '#dfeaf2'); rect(g, x - 6, -3, 2, 3, '#22252c'); rect(g, x + 4, -3, 2, 3, '#22252c'); rect(g, x - 8, -27, 16, 1.4, 'rgba(255,255,255,.3)'); }
     }
@@ -2403,7 +2411,7 @@
     S.fn(1, function (ctx, va, vb, env) {                 // the traffic signal
       for (var i = floor(va / DGAP) - 1, x, k; i * DGAP < vb + 200; i++) {
         x = i * DGAP + 962; if (x < va - 40 || x > vb + 40) continue;
-        cast(ctx, signal, x, 3, 1); put(ctx, signal, x, 3, 1); k = signalNow(env, i);
+        cast(ctx, signal, x, 3, 1); wetTwin(ctx, signal, x, 3); put(ctx, signal, x, 3, 1); k = signalNow(env, i);
         ctx.fillStyle = SIGNAL[k]; ctx.beginPath(); ctx.arc(x, -183 + k * 14, 4.6, 0, TAU); ctx.fill();
         ctx.fillStyle = k === 0 ? SIGNAL[2] : SIGNAL[0]; ctx.fillRect(x - 11, -93 + (k === 0 ? 5.5 : 0), 5, 5);
         ctx.globalCompositeOperation = 'lighter'; glow(ctx, SIGNAL[k], x, -183 + k * 14, 15, 0.5 * (1 - LT.night));       // by day; the night's glow is in the light pass
