@@ -802,7 +802,7 @@
     var n = L.night, st = L.storm, ov = L.ov, dpr = view.dpr || 1, K = 1, cr = 0, cg = 0, cb = 0, a;
     function wash(r, g, b, al) { if (al > 0) { K *= 1 - al; cr = cr * (1 - al) + r * al; cg = cg * (1 - al) + g * al; cb = cb * (1 - al) + b * al; } }
     wash(255, 150, 46, 0.07 * L.warm * (1 - ov * 0.8) * (1 - n * 0.6));   // golden hour (the backdrops steep themselves; this ties the people in)
-    wash(14, 28, 120, 0.36 * n);                                          // night
+    wash(14, 28, 120, 0.26 * n);                                          // night (the backdrops darken themselves; this is for the people, and light enough that lamps still glow)
     wash(92 + 10 * st, 104 + 12 * st, 132 + 20 * st, ov * 0.2 + L.wet * 0.05 + st * 0.2);   // overcast, rain, storm
     wash(255, 240, 200, L.heat * (1 - n) * 0.1);                          // heat: pale, bleached air
     a = 1 - K;
@@ -931,11 +931,16 @@
     for (i = 0; i < 4; i++) put1(ctx, corners[i], i & 1 ? 0 : w - cw / dpr, i & 2 ? 0 : h - ch / dpr, dpr);
   }
 
+  var lightsWarned = false;
   function drawWeather(ctx, view, env) {
     if (!ok(ctx, view, env)) return;
     look(view, env);
     drawLeaves(ctx, view, env);                                             // solid things first, so the grade tints them too
     grade(ctx, view);
+    if (SS.Backdrops && SS.Backdrops.drawLights) {                          // lamps, bulbs and neon shine over the graded frame
+      try { SS.Backdrops.drawLights(ctx, view, env); } catch (e) { if (!lightsWarned) { lightsWarned = true; console.error('[SS.Sky] lights failed', e); } }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
     drawHeat(ctx, view, env);
     // steam off the wet street for a while after the rain has passed
     var after = rainbowT > 0 ? smooth(rainbowT / RAINBOW_SECS * 2.5) * (1 - L.night * 0.5) : 0;

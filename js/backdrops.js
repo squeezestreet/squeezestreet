@@ -21,7 +21,7 @@
   var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, abs = Math.abs;
   var floor = Math.floor, ceil = Math.ceil, round = Math.round, min = Math.min, max = Math.max;
   var CX = W.STAND_X, WALK = W.SIDEWALK_H;
-  var NIGHT_COL = '#0d1a50', NIGHT_A = 0.48, RIM_COL = '#ffae5e';
+  var NIGHT_COL = '#0d1a50', NIGHT_A = 0.54, RIM_COL = '#ffae5e';
   var FONT = '"Figtree", system-ui, sans-serif';
   var NODASH = [];
 
@@ -89,6 +89,19 @@
     ry = ry || rx;
     ctx.globalAlpha = a > 1 ? 1 : a;
     ctx.drawImage(glowSpr(hex), x - rx, y - ry, rx * 2, ry * 2);
+  }
+  /* A pool of light: even in the middle and soft at the rim, with no hot spot. */
+  var poolCache = {};
+  function pool(ctx, hex, x, y, rx, a, ry) {
+    if (a <= 0.004) return;
+    var c = poolCache[hex], g, gr;
+    if (!c) {
+      c = poolCache[hex] = mk(96, 96); g = c.getContext('2d'); gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+      gr.addColorStop(0, rgba(hex, 0.92)); gr.addColorStop(0.3, rgba(hex, 0.76)); gr.addColorStop(0.6, rgba(hex, 0.34)); gr.addColorStop(0.85, rgba(hex, 0.07)); gr.addColorStop(1, rgba(hex, 0));
+      g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
+    }
+    ctx.globalAlpha = a > 1 ? 1 : a;
+    ctx.drawImage(c, x - rx, y - (ry || rx), rx * 2, (ry || rx) * 2);
   }
   var puffC = null;
   function puff(ctx, x, y, r, a) {
@@ -264,19 +277,27 @@
     this.loc = loc; this.scale = scale; this.dpr = view.dpr || 1; this.pr = scale * this.dpr;
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
-    this.back = []; this.front = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
+    this.back = []; this.front = []; this.glows = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
     this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1; this.cast = []; this.castN = 0;
     try { LOCS[loc](this); } catch (e) { warn(loc + ' setup', e); }
+    onGround(this, function (S) { S.wash(CX, WALK * 0.56, 240, 50, '#ffc56e', 0.75, 0.25); });   // the stand stands in its own light at night
+  }
+  /** add something to the painting of the ground strip (night washes, mostly) */
+  function onGround(S, more) {
+    var st = S.groundSt, paint = st && st.paint;
+    if (paint) st.paint = function (g, a, b, S) { paint(g, a, b, S); more(S, a, b); };
   }
   Scene.prototype.strip = function (o) {
     var S = this, st = { p: o.p == null ? 1 : o.p, top: o.top, bot: o.bot || 0, res: o.res || 1, paint: o.paint, im: null, a: 0, b: 0,
-      lights: [], ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
+      lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
     if (!o.hidden) (o.front ? S.front : S.back).push(st);   // hidden strips are built but drawn by an fn pass
-    if (st.ground) S.groundBot = st.bot;
+    if (st.ground) { S.groundBot = st.bot; S.groundSt = st; }
     S.steps.push(function () { buildStrip(S, st); });
     return st;
   };
   Scene.prototype.fn = function (p, fn, front) { (front ? this.front : this.back).push({ p: p, fn: fn, name: 'fn' }); };
+  /** a pass of pure light (lamps, bulbs, neon), drawn additively over the finished, graded scene: see SS.Backdrops.drawLights */
+  Scene.prototype.lightFn = function (p, fn) { this.glows.push({ p: p, fn: fn, name: 'light' }); };
   /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0.
    *  o.ink = width of an ink outline round the whole silhouette (the props that share the pavement with the people wear one, as they do) */
   Scene.prototype.sprite = function (w, h, ax, ay, paint, o) {
@@ -303,10 +324,21 @@
   Scene.prototype.light = function (x, y, w, h, o) {
     if (!this.cur) return;
     o = o || {};
-    var tf = this.tf, gl = o.g || 0;
-    if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; w *= tf.k; h *= tf.k; gl *= tf.k; }
-    this.cur.lights.push({ x: x, y: y, w: w, h: h, thr: o.thr == null ? 0.3 + H(x * 3.1 + y, 5) * 0.42 : o.thr, c: o.c || '#ffd98f',
-      k: o.k == null ? 0.92 : o.k, g: gl, gc: o.gc || o.c || '#ffd98f', a: 0 });
+    var tf = this.tf, gl = o.g || 0, gy = o.gy || 0;
+    if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; w *= tf.k; h *= tf.k; gl *= tf.k; gy *= tf.k; }
+    var thr = o.thr == null ? 0.3 + H(x * 3.1 + y, 5) * 0.42 : o.thr;
+    if (thr < this.cur.lo) this.cur.lo = thr;             // the strip's first light comes on here
+    this.cur.lights.push({ x: x, y: y, w: w, h: h, thr: thr, c: o.c || '#ffd98f',
+      k: o.k == null ? 0.92 : o.k, g: gl, gy: gy, ga: o.ga == null ? 0.42 : o.ga, gc: o.gc || o.c || '#ffd98f', arch: !!o.arch, a: 0 });
+  };
+  /** light falling on the ground or up a wall at night: inside it the strip shows its daytime colours again, warmed by the
+   *  lamp's own (centre, radii, colour, strength 0..1, the dusk level it comes on at). Call while a strip is being painted. */
+  Scene.prototype.wash = function (x, y, rx, ry, c, a, thr) {
+    var st = this.cur, tf = this.tf;
+    if (!st) return;
+    if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; rx *= tf.k; ry *= tf.k; }
+    st.washes.push({ x: x, y: y, rx: rx, ry: ry, c: c, a: a });
+    if (thr != null && thr < st.revThr) st.revThr = thr;
   };
   function buildStrip(S, st) {
     var v = S.v, camP = CX + (v.camX - CX) * st.p;
@@ -320,7 +352,22 @@
     S.cur = st;
     try { st.paint(g, a, b, S); } catch (e) { warn(S.loc + ' ' + st.name, e); }
     S.cur = null; S.tf = null;
+    if (st.washes.length) reveal(st);
   }
+  /* What a strip's night lights show: its own daytime art inside each pool of light, tinted by the lamp. Made once; at
+   * night it is laid over the darkened strip, so lit ground and lit canvas keep their colour and texture. */
+  function reveal(st) {
+    var im = st.im, k = im.ppu, c = mk(im.c.width, im.c.height), g = c.getContext('2d'), m = mk(im.c.width, im.c.height), mg = m.getContext('2d'), ws = st.washes, i, w;
+    mg.setTransform(k, 0, 0, k, -st.a * k, st.top * k); mg.globalCompositeOperation = 'lighter';
+    for (i = 0; i < ws.length; i++) { w = ws[i]; pool(mg, '#ffffff', w.x, w.y, w.rx, w.a, w.ry); }
+    g.drawImage(im.c, 0, 0);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0);
+    g.globalCompositeOperation = 'source-atop'; g.setTransform(k, 0, 0, k, -st.a * k, st.top * k);
+    for (i = 0; i < ws.length; i++) { w = ws[i]; pool(g, w.c, w.x, w.y, w.rx, w.a * 0.3, w.ry); }
+    st.rev = c;
+  }
+  /** how strongly a strip's pools of light show tonight */
+  function revA(ps) { return ps.rev ? clamp((LT.night - ps.revThr) * 5, 0, 1) : 0; }
   function runSteps(S, budgetMs) {
     var t0 = now();
     while (S.steps.length && (budgetMs <= 0 || now() - t0 < budgetMs)) S.steps.shift()();
@@ -331,16 +378,20 @@
     var i, l, a, n = LT.night, any = false;
     for (i = 0; i < ls.length; i++) {
       l = ls[i]; l.a = 0;
-      if (l.x > vb || l.x + l.w < va) continue;
+      if (l.x - l.g > vb || l.x + l.w + l.g < va) continue;
       a = (n - l.thr) * 7;
       if (a <= 0) continue;
       l.a = a > 1 ? 1 : a;
-      ctx.globalAlpha = l.a * l.k; ctx.fillStyle = l.c; ctx.fillRect(l.x, l.y, l.w, l.h);
       if (l.g) any = true;
+      ctx.globalAlpha = l.a * l.k; ctx.fillStyle = l.c;
+      if (l.arch) { ctx.beginPath(); ctx.moveTo(l.x, l.y + l.h); ctx.lineTo(l.x, l.y + l.w * 0.42); ctx.quadraticCurveTo(l.x + l.w / 2, l.y - l.w * 0.42, l.x + l.w, l.y + l.w * 0.42); ctx.lineTo(l.x + l.w, l.y + l.h); ctx.fill(); }
+      else ctx.fillRect(l.x, l.y, l.w, l.h);
     }
     if (any) {
       ctx.globalCompositeOperation = 'lighter';
-      for (i = 0; i < ls.length; i++) { l = ls[i]; if (l.g && l.a > 0) glow(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, l.g, l.a * 0.42); }
+      for (i = 0; i < ls.length; i++) {
+        l = ls[i]; if (l.g && l.a > 0) glow(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, l.g, l.a * l.ga, l.gy);
+      }
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.globalAlpha = 1;
@@ -412,7 +463,7 @@
     var na = LT.dark * im.nk, ra = LT.rim * im.rk, c = ps.cache || (ps.cache = { key: null, want: null, geo: null, a: null, b: null, y0: 0, yg: 0, y1: 0 });
     var main = ps.ground && LT.wet > 0.02 ? mainOf(S, ps) : null;
     var geo = X + '|' + Y + '|' + Wd + '|' + CWd + '|' + (y1 - y0);
-    var key = geo + '|' + round(na * 32) + '|' + LT.gold + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > 0.2 ? round(LT.night * 60) : 0) +
+    var key = geo + '|' + round(na * 32) + '|' + LT.gold + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > ps.lo ? round(LT.night * 60) : 0) + '|' + round(revA(ps) * 24) +
       (ps.ground ? '|' + round(LT.wet * 16) + '|' + (LT.shA > 0.02 ? round(LT.shA * 24) + ',' + round(LT.shX * 14) + ',' + round(LT.shY * 14) : 0) + (main && main.cache ? '|' + main.cache.key : '') : '');
     if (c.key !== key) {
       if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
@@ -450,8 +501,10 @@
     }
     if (q > 0) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, W, h); }
     if (ra > 0.03 && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, ra); g.drawImage(r, X, Y - r0, Wd, Hd); }
-    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-    var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > 0.2;
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = revA(ps);
+    if (g.globalAlpha > 0.01) g.drawImage(ps.rev, X, Y - r0, Wd, Hd);
+    g.globalAlpha = 1;
+    var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > ps.lo;
     if (wetNow || lights) {
       g.setTransform(k, 0, 0, k, X - ps.a * k, Y + ps.top * k - r0);
       if (wetNow) wetBase(g, S, va, vb, h / k + 4);
@@ -494,9 +547,9 @@
     g.drawImage(refT, 0, 0);
     g.restore(); g.globalAlpha = 1;
   }
-  /* On the ground, under the people: the shade of passing clouds on a bright day, and at night the pool of light the stand stands in. */
+  /* On the ground, under the people: the shade of passing clouds on a bright day, and of the trees. */
   function groundFx(ctx, S, env, va, vb) {
-    var n = clamp((LT.night - 0.25) * 4, 0, 1), cs = LT.shA * 5 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
+    var cs = LT.shA * 5 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
     if (cs > 0.03) {
       span = vb - va + 1100;
       for (i = 0; i < 2; i++) {
@@ -516,7 +569,6 @@
       }
       ctx.lineCap = 'butt';
     }
-    if (n > 0.02) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, '#ffc56e', CX, WALK * 0.6, 250, n * 0.42, 52); glow(ctx, '#ffe6b0', CX, WALK * 0.5, 120, n * 0.24, 26); ctx.globalCompositeOperation = 'source-over'; }
     ctx.globalAlpha = 1;
   }
   /** a picture laid down 1:1, except rows b0..b1, which waver sideways in the heat coming off the ground */
@@ -531,7 +583,7 @@
   }
 
   function drawScene(ctx, S, view, env, front) {
-    var list = front ? S.front : S.back, i, ps;
+    var list = front === 2 ? S.glows : front ? S.front : S.back, i, ps;
     if (!front) S.castN = 0;
     for (i = 0; i < list.length; i++) {
       ps = list[i];
@@ -555,13 +607,14 @@
     if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
     es = exact ? S.scale : s;
     dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
-    wet = ps.ground && LT.wet > 0.02; lights = ps.lights.length && LT.night > 0.2;
+    wet = ps.ground && LT.wet > 0.02; lights = ps.lights.length && LT.night > ps.lo;
     if (exact && cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb)) {
       if (ps.ground) { ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s); if (wet) wetLive(ctx, S, env, va, vb); groundFx(ctx, S, env, va, vb); ctx.restore(); }
       return;
     }
     if (exact) { dx = round(dx * dpr) / dpr; dy = round(dy * dpr) / dpr; }
     blit(ctx, im, dx, dy, dw, dh);
+    if (revA(ps) > 0.01) { ctx.globalAlpha = revA(ps); ctx.drawImage(ps.rev, dx, dy, dw, dh); ctx.globalAlpha = 1; }
     if (ps.ground) {                                      // flat colour on to the bottom of the canvas, then rain
       var gy = dy + dh - 1;
       if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
@@ -1098,16 +1151,27 @@
     poly(g, [12.5, -146, 23.5, -146, 21.5, -133, 14.5, -133], '#f4edd2'); rect(g, 13.5, -133, 9, 2, c); rect(g, 17.4, -146, 1.2, 13, 'rgba(0,0,0,.25)');
   }
   /** a lamp's light at night: the lantern's glow, a soft cone down to a pool on the ground, and on a wet night its streak in the pavement */
-  function lampGlow(ctx, x, y, a, pool) {
+  function lampGlow(ctx, x, y, a, py) {
     if (a <= 0.01) return;
     ctx.globalCompositeOperation = 'lighter';
-    glow(ctx, '#ffb347', x, y, 76, a * 0.6); glow(ctx, '#ffe2a0', x, y, 16, a);
-    if (pool) {
-      ctx.globalAlpha = a * 0.15; ctx.drawImage(beamSpr('#ffcf85'), x - 62, y + (pool - y) * 1.06, 124, (y - pool) * 1.06);   // drawn upside down: the source is the lantern
-      glow(ctx, '#ffb347', x, pool, 165, a * 0.5, 38); glow(ctx, '#ffe0a0', x, pool, 70, a * 0.36, 17);
-      if (LT.wet > 0.05) glow(ctx, '#ffd08a', x, pool + 34, 10, a * LT.wet * 0.8, 62);
+    glow(ctx, '#ffb347', x, y, 70, a * 0.5); glow(ctx, '#ffe2a0', x, y, 15, a);
+    if (py) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, -1);                    // the cone hangs down from the lantern: the sprite's source end is its bottom
+      ctx.globalAlpha = a * 0.2; ctx.drawImage(beamSpr('#ffcf85'), -70, (y - py) * 1.04, 140, (py - y) * 1.04);
+      ctx.restore();
+      pool(ctx, '#ffb04a', x, py, 120, a * 0.16, 26);
+      if (LT.wet > 0.05) glow(ctx, '#ffd08a', x, py + 34, 10, a * LT.wet * 0.8, 62);
     }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
+  /** a row of lamps along the back of the walkway, one every `gap` from x0 */
+  function lampRow(S, lamp, x0, gap) {
+    onGround(S, function (S, a, b) { for (var i = floor((a - x0) / gap) - 1; x0 + i * gap < b + 200; i++) S.wash(x0 + i * gap + 18, 30, 165, 38, '#ffb04a', 0.85, 0.3); });
+    S.fn(1, function (ctx, va, vb) { for (var i = floor((va - x0) / gap) - 1, x; x0 + i * gap < vb + 100; i++) { x = x0 + i * gap; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); } });
+    S.lightFn(1, function (ctx, va, vb) {
+      var a = clamp((LT.night - 0.3) * 6, 0, 1), i;
+      if (a > 0.01) for (i = floor((va - x0 - 170) / gap); x0 + i * gap < vb + 170; i++) lampGlow(ctx, x0 + i * gap + 18, -136, a, 30);
+    });
   }
 
   function street(S) {
@@ -1190,13 +1254,7 @@
 
     S.strip({ name: 'pavement', p: 1, top: 52, bot: 300, ground: true, rk: 0.25, paint: paveStreet });
 
-    S.fn(1, function (ctx, va, vb) {                      // street lamps
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
-      for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) {
-        x = 150 + i * 600;
-        cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30);
-      }
-    });
+    lampRow(S, lamp, 150, 600);
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: parked car, a toy wagon, traffic now and then
       var i, x, t = env.t, na = clamp((LT.night - 0.3) * 5, 0, 1), k, T, u, truck = SS.state && SS.state.truck;
@@ -1490,10 +1548,7 @@
 
     S.strip({ name: 'path', p: 1, top: 48, bot: 300, ground: true, rk: 0.25, paint: pavePark });
 
-    S.fn(1, function (ctx, va, vb) {                      // lamps
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
-      for (i = floor((va - 176) / 640) - 1; 176 + i * 640 < vb + 100; i++) { x = 176 + i * 640; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
-    });
+    lampRow(S, lamp, 176, 640);
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: tall grass and flowers leaning over the path edge
       for (var i = floor(va / 120) - 1, x; i * 120 < vb + 120; i++) {
@@ -1792,10 +1847,7 @@
 
     S.strip({ name: 'boardwalk', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveBeach });
 
-    S.fn(1, function (ctx, va, vb) {                      // lamps along the boardwalk
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
-      for (i = floor((va - 96) / 700) - 1; 96 + i * 700 < vb + 100; i++) { x = 96 + i * 700; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
-    });
+    lampRow(S, lamp, 96, 700);
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: a crab crossing the sand now and then
       if (env.reduced || LT.night > 0.6) return;
@@ -1817,12 +1869,14 @@
   var AWN = [['#e2574c', '#fff6e6'], ['#2f7f8a', '#fff6e6'], ['#f0b445', '#fff6e6'], ['#3f5a9a', '#fff6e6'], ['#5f9e55', '#fff6e6'], ['#d76a9a', '#fff6e6']];
   var SHOPS = ['BAKERY', 'BOOKS', 'CAFE', 'FLORIST', 'RECORDS', 'GELATO', 'TOYS', 'DELI'];
   var GOODS = ['#e2574c', '#f0b445', '#4fb7d8', '#8cd16a', '#d76a9a', '#fff6e6', '#7a5cc0'];
-  var SIGN_FONT = '800 11px ' + FONT, DASH = [3, 4];
+  var SIGN_FONT = '800 11px ' + FONT, DASH = [3, 4], SIGNAL = ['#ff5346', '#ffc13d', '#52e07c'];
   var GLASS = [{ g: ['#5f9fd6', '#86bfe6', '#b9def0'], side: 'rgba(16,44,90,.22)', v: 'rgba(255,255,255,.3)', hz: 'rgba(24,56,104,.2)', sh: 'rgba(255,255,255,.17)' },
     { g: ['#4fa5a8', '#79c6c0', '#b6e4d6'], side: 'rgba(10,60,70,.22)', v: 'rgba(255,255,255,.26)', hz: 'rgba(255,255,255,.3)', sh: 'rgba(255,255,255,.15)' },
     { g: ['#7886cc', '#9fb0e2', '#cfdcf3'], side: 'rgba(30,30,100,.2)', v: 'rgba(255,255,255,.3)', hz: 'rgba(40,44,120,.18)', sh: 'rgba(255,255,255,.18)' }];
   var GLASS_WARM = { g: ['#ff8f6b', '#ffb37a', '#ffdca4'], side: 'rgba(120,40,70,.2)', v: 'rgba(255,246,220,.32)', hz: 'rgba(150,60,50,.18)', sh: 'rgba(255,250,228,.34)' };
 
+  /** most signs burn steadily; a few have a tube that stutters */
+  function neonFlicker(B, t, i, env) { return env.reduced || H(B.sd, 31) > 0.3 ? 1 : (sin(t * 23 + i) > 0.86 || sin(t * 3.1 + i) > 0.97 ? 0.45 : 1); }
   /** the plaza opens up behind the stand: three lots in every twelve are left empty */
   function dGap(i) { var m = ((i % 12) + 12) % 12; return m >= 2 && m <= 4; }
   function dShop(i) {
@@ -2010,8 +2064,9 @@
     crown(g, x, -33, 11, 12, seed, LEAF.hedge);
   }
 
-  function pavePlaza(g, a, b) {
+  function pavePlaza(g, a, b, S) {
     var i, j, x, k, y, r, B, rows = [7, 22, 40, 62, 83], tw, off, px;
+    for (i = floor((a - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < b + DPITCH; i++) if (!dGap(i)) S.wash(DOFF + i * DPITCH + DPITCH / 2, 14, 96, 22, '#ffc070', 0.6, 0.22);   // light from the shop windows
     // back edge: planters behind the stand and the line, bollards by the fountain, cafe tables and pots by the shops
     for (j = floor(a / DGAP) - 1; j * DGAP < b + 200; j++) {
       x = j * DGAP + 270;
@@ -2203,9 +2258,8 @@
         try { ctx.letterSpacing = '2.5px'; } catch (e) { /* no tracking */ }
         for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) {
           if (dGap(i)) continue;
-          B = dShop(i); fl = env.reduced || H(B.sd, 31) > 0.3 ? 1 : (sin(t * 23 + i) > 0.86 || sin(t * 3.1 + i) > 0.97 ? 0.45 : 1);
+          B = dShop(i); fl = neonFlicker(B, t, i, env);
           ctx.globalAlpha = na * fl * (B.calm ? 0.7 : 1); ctx.fillStyle = B.neon; ctx.fillText(SHOPS[B.kind], B.x0 + DPITCH / 2 + 1.2, -82);
-          ctx.globalCompositeOperation = 'lighter'; glow(ctx, B.neon, B.x0 + DPITCH / 2, -82, 52, na * fl * (B.calm ? 0.2 : 0.34), 17); ctx.globalCompositeOperation = 'source-over';
         }
         try { ctx.letterSpacing = '0px'; } catch (e2) { /* same */ }
         ctx.globalAlpha = 1;
@@ -2244,25 +2298,40 @@
       }
     });
 
+    S.lightFn(1, function (ctx, va, vb, env) {            // the neon names' glow, and the fountain's
+      var t = env.reduced ? 2 : env.t, na = clamp((LT.night - 0.26) * 5, 0, 1), i, B, fl, x;
+      if (na <= 0.02) return;
+      ctx.globalCompositeOperation = 'lighter';
+      for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) {
+        if (dGap(i)) continue;
+        B = dShop(i); fl = neonFlicker(B, t, i, env);
+        glow(ctx, B.neon, B.x0 + DPITCH / 2, -82, 56, na * fl * (B.calm ? 0.16 : 0.3), 18);
+      }
+      for (i = floor(va / DGAP) - 1; i * DGAP < vb + 200; i++) { x = i * DGAP + 270 + FOUNT; if (x > va - 90 && x < vb + 90) glow(ctx, '#7fe0ff', x, -30, 74, na * 0.28, 40); }
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    });
+
     S.strip({ name: 'plaza', p: 1, top: 52, bot: 300, ground: true, rk: 0.25, paint: pavePlaza });
 
-    S.fn(1, function (ctx, va, vb, env) {                 // light spilling from the shops, lamps, the traffic signal
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1), sa = clamp((LT.night - 0.22) * 5, 0, 1), t = env.reduced ? 0 : env.t, ph, k;
-      if (sa > 0.02) {
-        ctx.globalCompositeOperation = 'lighter';
-        for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) if (!dGap(i)) glow(ctx, '#ffc978', DOFF + i * DPITCH + DPITCH / 2, 16, 96, sa * 0.26, 20);
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      }
-      for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) { x = 150 + i * 600; cast(ctx, lamp, x, 3, 1); put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
-      for (i = floor(va / DGAP) - 1; i * DGAP < vb + 200; i++) {
+    lampRow(S, lamp, DOFF + DPITCH, DPITCH * 4);          // on the seams between shops, so no lamp stands in front of a shop's name
+    function signalNow(env, i) { var ph = ((env.reduced ? 0 : env.t) + i * 3) % 15; return ph < 6.5 ? 2 : ph < 8 ? 1 : 0; }   // green, amber, red
+    S.fn(1, function (ctx, va, vb, env) {                 // the traffic signal
+      for (var i = floor(va / DGAP) - 1, x, k; i * DGAP < vb + 200; i++) {
         x = i * DGAP + 962; if (x < va - 40 || x > vb + 40) continue;
-        cast(ctx, signal, x, 3, 1); put(ctx, signal, x, 3, 1);
-        ph = (t + i * 3) % 15; k = ph < 6.5 ? 2 : ph < 8 ? 1 : 0;      // green, amber, red
-        ctx.fillStyle = ['#ff5346', '#ffc13d', '#52e07c'][k]; ctx.beginPath(); ctx.arc(x, -183 + k * 14, 4.6, 0, TAU); ctx.fill();
-        ctx.fillStyle = k === 0 ? '#52e07c' : '#ff5346'; ctx.fillRect(x - 11, -93 + (k === 0 ? 5.5 : 0), 5, 5);
-        ctx.globalCompositeOperation = 'lighter'; glow(ctx, ['#ff5346', '#ffc13d', '#52e07c'][k], x, -183 + k * 14, 15 + LT.night * 12, 0.5 + LT.night * 0.4);
+        cast(ctx, signal, x, 3, 1); put(ctx, signal, x, 3, 1); k = signalNow(env, i);
+        ctx.fillStyle = SIGNAL[k]; ctx.beginPath(); ctx.arc(x, -183 + k * 14, 4.6, 0, TAU); ctx.fill();
+        ctx.fillStyle = k === 0 ? SIGNAL[2] : SIGNAL[0]; ctx.fillRect(x - 11, -93 + (k === 0 ? 5.5 : 0), 5, 5);
+        ctx.globalCompositeOperation = 'lighter'; glow(ctx, SIGNAL[k], x, -183 + k * 14, 15, 0.5 * (1 - LT.night));       // by day; the night's glow is in the light pass
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
+    });
+    S.lightFn(1, function (ctx, va, vb, env) {            // the signal's colour glowing in the dark
+      ctx.globalCompositeOperation = 'lighter';
+      for (var i = floor(va / DGAP) - 1, x, k; i * DGAP < vb + 200; i++) {
+        x = i * DGAP + 962; if (x < va - 40 || x > vb + 40) continue;
+        k = signalNow(env, i); glow(ctx, SIGNAL[k], x, -183 + k * 14, 27, 0.9 * LT.night);
+      }
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: steam off a manhole, traffic both ways
@@ -2390,6 +2459,8 @@
     valance(g, cx - 100, cx + 100, -147, 8.4, CCREAM, CRED);
     bulbRow(g, S, cx - 94, cx + 94, -149.4, 11.75, 0.03);
     rect(g, cx - 1, -216, 2, 19, '#d99a2e'); circ(g, cx, -198.6, 4.4, CGOLD); circ(g, cx - 1.2, -199.8, 1.4, '#ffe9b0');
+    S.light(cx - 90, -136, 180, 122, { thr: 0.08, c: '#ffd493', k: 0.2 });                                           // lit from inside after dark
+    S.wash(cx, -84, 150, 110, '#ffb95e', 0.6, 0.05);
   }
 
   function paintBigTop(g, S, cx, j) {
@@ -2403,7 +2474,8 @@
     g.fillStyle = vgrad(g, -12, 0, 'rgba(40,20,70,0)', 'rgba(40,20,70,.18)'); g.fillRect(cx - hw, -12, 2 * hw, 12);
     g.fillStyle = CPLUM; g.beginPath(); g.moveTo(cx - 25, 0); g.lineTo(cx - 25, -40); g.quadraticCurveTo(cx, -62, cx + 25, -40); g.lineTo(cx + 25, 0); g.fill();   // the way in
     g.fillStyle = vgrad(g, -50, 0, 'rgba(255,190,110,.12)', 'rgba(255,190,110,.4)'); g.fillRect(cx - 14, -44, 28, 44);
-    S.light(cx - 15, -45, 30, 45, { thr: 0.08, c: '#ffcf80', k: 0.7, g: 76, gc: '#ffb04e' });
+    S.light(cx - 15, -47, 30, 47, { thr: 0.08, c: '#ffcf80', k: 0.7, g: 76, gc: '#ffb04e', arch: true });
+    S.wash(cx, -50, 140, 100, '#ffa95a', 0.55);
     for (k = -1; k <= 1; k += 2) { g.fillStyle = mixHex(c1, '#2a1030', 0.18); g.beginPath(); g.moveTo(cx + k * 25, -41); g.quadraticCurveTo(cx + k * 8, -50, cx + k * 5, -50); g.quadraticCurveTo(cx + k * 9, -22, cx + k * 21, 0); g.lineTo(cx + k * 25, 0); g.fill(); rect(g, cx + k * 17 - 3, -24, 6, 2, CGOLD); }
     fairSign(g, cx, -78, 62, 14, 'BIG TOP', CPLUM, '#ffe9a8');
     bulbRow(g, S, cx - 28, cx + 28, -80.6, 8, 0.04);
@@ -2424,6 +2496,7 @@
       circ(g, x, -63.4, 6.4, pc); circ(g, x, -72, 4.6, pc); circ(g, x - 3.6, -75.6, 1.8, pc); circ(g, x + 3.6, -75.6, 1.8, pc); circ(g, x - 1.5, -72.6, 0.7, '#2a2030'); circ(g, x + 1.5, -72.6, 0.7, '#2a2030'); ell(g, x, -70.4, 1.6, 1.1, 'rgba(255,255,255,.6)');
     }
     S.light(cx - 62, -112, 124, 76, { thr: 0.08, c: '#ffd98a', k: 0.3, g: 84, gc: '#ffb95e' });
+    S.wash(cx, -66, 112, 96, '#ffc978', 0.6);
     for (k = -1; k <= 1; k += 2) { x = cx + k * 63; rect(g, x - 3, -116, 6, 116, '#fbf6ea'); g.fillStyle = CRED; for (var y = -114; y < -6; y += 10) { g.beginPath(); g.moveTo(x - 3, y); g.lineTo(x + 3, y + 5); g.lineTo(x + 3, y + 9); g.lineTo(x - 3, y + 4); g.fill(); } rect(g, x + 1.6, -116, 1.4, 116, 'rgba(0,0,0,.1)'); }
     stripes(g, cx - 68, cx + 68, -34, 0, 12.4, CCREAM, c1);
     g.fillStyle = vgrad(g, -34, 0, 'rgba(40,20,70,.2)', 'rgba(40,20,70,0)', 'rgba(40,20,70,.14)'); g.fillRect(cx - 68, -34, 136, 34);
@@ -2448,6 +2521,7 @@
     g.fillStyle = CPLUM; g.beginPath(); g.moveTo(cx - 3, -52); g.lineTo(cx + 16, 0); g.lineTo(cx - 22, 0); g.fill();
     g.fillStyle = mixHex(c1, '#ffffff', 0.25); g.beginPath(); g.moveTo(cx - 3, -52); g.quadraticCurveTo(cx - 14, -30, cx - 30, -10); g.lineTo(cx - 22, 0); g.fill();
     S.light(cx - 14, -30, 22, 30, { thr: 0.1, c: '#ffcf80', k: 0.5, g: 50, gc: '#ffb04e' });
+    S.wash(cx, -34, 96, 76, '#ffb95e', 0.5);
     tentRoof(g, cx, top, hw + 6, eave, c1, CCREAM, 10);
     valance(g, cx - hw - 6, cx + hw + 6, eave, 6.8, c1, CCREAM);
     rect(g, cx - 0.8, top - 26, 1.6, 27, '#ece6da'); circ(g, cx, top - 0.4, 3, CGOLD);
@@ -2459,6 +2533,7 @@
     g.fillStyle = hgrad(g, cx - 27, cx + 27, 'rgba(255,255,255,.1)', 'rgba(255,255,255,0)', 'rgba(40,20,70,.2)'); g.fillRect(cx - 27, -92, 54, 92);
     g.fillStyle = CPLUM; g.beginPath(); g.moveTo(cx - 15, -40); g.lineTo(cx - 15, -62); g.quadraticCurveTo(cx, -80, cx + 15, -62); g.lineTo(cx + 15, -40); g.fill();
     S.light(cx - 13, -62, 26, 22, { thr: 0.1, c: '#ffd98a', k: 0.7, g: 30 });
+    S.wash(cx, -50, 56, 70, '#ffc978', 0.5);
     rect(g, cx - 19, -41, 38, 4, '#c79a66'); rect(g, cx - 19, -41, 38, 1.2, '#e1bd8c');
     fairSign(g, cx, -30, 48, 13, 'TICKETS', CBLUE, '#fff6d8');
     rect(g, cx - 31, -96, 62, 5, CGOLD);
@@ -2467,8 +2542,12 @@
     rect(g, cx - 0.8, -150, 1.6, 17, '#ece6da'); circ(g, cx, -134.6, 2.8, CGOLD);
   }
 
-  function paveCarnival(g, a, b) {
+  function paveCarnival(g, a, b, S) {
     var i, x, k, y, an, CONF = ['#ff6f7d', '#ffd24a', '#4fb7d8', '#8cd16a', '#c58cff', '#ffffff'];
+    for (i = floor((a - POLE0) / POLE_GAP) - 1; POLE0 + i * POLE_GAP < b + POLE_GAP; i++) S.wash(POLE0 + (i + 0.5) * POLE_GAP, 30, 175, 38, '#ffc070', 0.6, 0.05);   // light pooling under the strings of bulbs
+    for (i = floor(a / CPER) - 1; i * CPER < b + 400; i++) {                                                        // and spilling out of the tents
+      x = i * CPER; S.wash(x + 888, 14, 80, 20, '#ffb04e', 0.8); S.wash(x + 95, 12, 136, 22, '#ffc978', 0.6); S.wash(x + 1112, 12, 100, 20, '#ffc978', 0.6); S.wash(x + 1284, 12, 58, 15, '#ffb95e', 0.6);
+    }
     for (x = floor(a / 9) * 9; x < b + 9; x += 9) {       // grass creeping out from under the fence
       i = x / 9; ell(g, x, -0.5, 5 + H(i, 1001) * 4, 1.5 + H(i, 1002) * 1.8, '#86b862');
       if (!calmAt(x) && H(i, 1003) < 0.22) tuft(g, x, 1, 3.4 + H(i, 1004) * 2, '#6ea552');
@@ -2547,7 +2626,8 @@
   function carnival(S) {
     S.frontCol = '#5f9d58'; S.wetCol = '#1a2a1c'; S.puddles = [[18, 78, 200]];
     var R = WHEEL_R, wheel = S.sprite(2 * R + 20, 2 * R + 20, R + 10, R + 10, function (g) { paintWheel(g, R); }, { rk: 0, nk: 0.7, res: S.dpr > 1.5 ? 0.8 : 1 });
-    var horses = [S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#fbf6ee', CRED); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#f1d9b0', CBLUE); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#e9e3f2', '#8a5cc0'); })];
+    var lamplit = { nk: 0.4 };                            // the carousel's own lights keep its horses bright after dark
+    var horses = [S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#fbf6ee', CRED); }, lamplit), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#f1d9b0', CBLUE); }, lamplit), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#e9e3f2', '#8a5cc0'); }, lamplit)];
     var bale = S.sprite(60, 36, 30, 32, paintBale, { ink: 2.5 }), barrel = S.sprite(40, 46, 20, 42, paintBarrel, { ink: 2.5 }), crate = S.sprite(48, 46, 24, 42, paintCrate, { ink: 2.5 });
     var bulbGlow = [], bi, bj;                           // the glow of every third bulb on a string, for each of the 8 colour orders
     function bulbPaint(ph, grp) {
@@ -2679,11 +2759,12 @@
         rr(g, x - 4.4, -9, 8.8, 9, 1.6, '#b9a184'); g.fillStyle = hgrad(g, x - 2.4, x + 2.4, '#fbf4e4', '#f1e6d0', '#d9cab0'); g.fillRect(x - 2.3, -POLE_H, 4.6, POLE_H - 8);
         if (!calm) { g.fillStyle = CRED; for (var y = -POLE_H + 6; y < -16; y += 13) { g.beginPath(); g.moveTo(x - 2.3, y); g.lineTo(x + 2.3, y + 4.6); g.lineTo(x + 2.3, y + 9); g.lineTo(x - 2.3, y + 4.4); g.fill(); } }
         circ(g, x, -POLE_H - 2, 3.6, CGOLD); circ(g, x - 1, -POLE_H - 3, 1.2, '#ffe9b0');
+        S.wash(x + POLE_GAP / 2, -40, 160, 60, '#ffc47a', 0.5);                                                // the bulbs overhead warm the fence
       }
     } });
 
     S.fn(1, function (ctx, va, vb, env) {                 // horses going round, bulbs twinkling, flags, balloons on a string
-      var t = env.reduced ? 2.3 : env.t, on = clamp((LT.night - 0.03) * 7, 0, 1), j, k, i, x, y, u, X, ang, d, sc, x0, sw, tw;
+      var t = env.reduced ? 2.3 : env.t, j, k, i, x, y, u, X, ang, d, sc, x0, sw;
       for (j = floor(va / CPER) - 1; j * CPER < vb + 400; j++) {
         X = j * CPER; x = X + 95;
         if (x > va - 110 && x < vb + 110) for (k = 0; k < 8; k++) {
@@ -2715,30 +2796,22 @@
           ctx.fillStyle = lit(BULB[(i + k * 3 + 800) % 8], 0.45); ctx.fillRect(x - 1.5, y + 0.6, 3, 3.8);
         }
       }
-      if (on > 0.02) {                                    // the bulbs' glow: three chasing groups per string, each one picture
-        ctx.globalCompositeOperation = 'lighter';
-        for (k = floor((va - POLE0) / POLE_GAP) - 1; POLE0 + k * POLE_GAP < vb; k++) {
-          x0 = POLE0 + k * POLE_GAP; j = ((k * 3 + 800) % 8 + 8) % 8;
-          for (i = 0; i < 3; i++) {
-            tw = clamp((LT.night - 0.03 - i * 0.05) * 9, 0, 1) * (env.reduced ? 0.85 : 0.64 + 0.36 * sin(t * (2.1 + i * 0.7) + k * 1.9 + i * 2.1));
-            if (tw > 0.01) { ctx.globalAlpha = tw; put(ctx, bulbGlow[j][i], x0, -POLE_H, 1); }
-          }
-        }
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      }
     });
-
-    S.strip({ name: 'midway ground', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveCarnival });
-
-    S.fn(1, function (ctx, va, vb) {                      // light spilling out of the tents on to the midway
-      var a = clamp((LT.night - 0.1) * 4, 0, 1), j, X;
-      if (a < 0.02) return;
+    S.lightFn(1, function (ctx, va, vb, env) {            // the bulbs' glow: three chasing groups per string, each one picture
+      var t = env.reduced ? 2.3 : env.t, k, i, j, x0, tw;
+      if (LT.night <= 0.03) return;
       ctx.globalCompositeOperation = 'lighter';
-      for (j = floor(va / CPER) - 1; j * CPER < vb + 400; j++) {
-        X = j * CPER; glow(ctx, '#ffb95e', X + 888, 12, 70, a * 0.4, 16); glow(ctx, '#ffc978', X + 95, 10, 120, a * 0.3, 18); glow(ctx, '#ffc978', X + 1112, 10, 90, a * 0.3, 16); glow(ctx, '#ffb95e', X + 1284, 10, 50, a * 0.3, 12);
+      for (k = floor((va - POLE0) / POLE_GAP) - 1; POLE0 + k * POLE_GAP < vb; k++) {
+        x0 = POLE0 + k * POLE_GAP; j = ((k * 3 + 800) % 8 + 8) % 8;
+        for (i = 0; i < 3; i++) {
+          tw = clamp((LT.night - 0.03 - i * 0.05) * 9, 0, 1) * (env.reduced ? 0.85 : 0.64 + 0.36 * sin(t * (2.1 + i * 0.7) + k * 1.9 + i * 2.1));
+          if (tw > 0.01) { ctx.globalAlpha = tw; put(ctx, bulbGlow[j][i], x0, -POLE_H, 1); }
+        }
       }
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     });
+
+    S.strip({ name: 'midway ground', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveCarnival });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: hay bales, a barrel and a crate of prizes off to the sides
       for (var j = floor(va / CPER) - 1, X; j * CPER < vb + 200; j++) {
@@ -2767,6 +2840,11 @@
       ticked = false;
       if (!ctx || !view || !env) return;
       draw(ctx, view, env, true);
+    },
+    /** the night's glows; sky.js calls it from drawWeather once the frame has its grade */
+    drawLights: function (ctx, view, env) {
+      if (!ctx || !view || !env || LT.night <= 0.02) return;
+      draw(ctx, view, env, 2);
     }
   };
 })();
