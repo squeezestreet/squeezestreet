@@ -56,7 +56,7 @@
     LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1);
     LT.rim = l.warm * 0.7 * (1 - 0.85 * clamp(w.cloud || 0, 0, 1)) * (1 - l.night * 0.7);
     LT.side = d < 0.5 || d > 1.45 ? -1 : 1;              // which side the low sun is on
-    LT.budget = 2;                                        // tinted copies we may make this frame
+    LT.budget = 5;                                        // tinted or fitted copies we may make this frame
     var q = round(LT.dark * 48);
     if (q !== LT.q) { LT.q = q; litMemo = {}; }
   }
@@ -93,22 +93,12 @@
     ctx.drawImage(puffC, x - r, y - r, r * 2, r * 2);
   }
 
-  /* A picture with lazily made night and rim-light copies. */
+  /* A picture with a lazily made copy under tonight's light, a rim-light copy and copies at the exact size it lands on screen. */
   function Img(c, w, h, ax, ay, ppu, o) {
-    this.c = c; this.n = null; this.r = null; this.rs = 0;
+    this.c = c; this.n = null; this.nq = 0; this.r = null; this.rs = 0; this.fits = null; this.fitN = 0;
     this.w = w; this.h = h; this.ax = ax; this.ay = ay; this.ppu = ppu;
     this.nk = o && o.nk != null ? o.nk : 1;               // how much night darkens it
     this.rk = o && o.rk != null ? o.rk : 1;               // how much rim light it takes
-  }
-  function nightOf(im, na) {
-    if (im.n) return im.n;
-    if (LT.budget <= 0 && na < 0.15) return null;
-    LT.budget--;
-    var n = mk(im.c.width, im.c.height), g = n.getContext('2d');
-    g.drawImage(im.c, 0, 0);
-    g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A; g.fillStyle = NIGHT_COL;
-    g.fillRect(0, 0, n.width, n.height);
-    return (im.n = n);
   }
   function rimOf(im, ra) {
     if (im.r && im.rs === LT.side) return im.r;
@@ -125,32 +115,97 @@
     im.rs = LT.side;
     return (im.r = r);
   }
-  function blit(ctx, im, x, y, w, h) {
-    var na = LT.dark * im.nk, ra = LT.rim * im.rk, n = na > 0.01 ? nightOf(im, na) : null, r;
-    if (!(n && na > 0.995)) ctx.drawImage(im.c, x, y, w, h);
-    if (LT.heat > 0.02 && na < 0.9) {                     // sun-bleached
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = LT.heat * 0.09 * (1 - na);
-      ctx.drawImage(im.c, x, y, w, h);
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    if (n) { ctx.globalAlpha = na > 1 ? 1 : na; ctx.drawImage(n, x, y, w, h); }
-    if (ra > 0.01 && (r = rimOf(im, ra))) {
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ra > 1 ? 1 : ra;
-      ctx.drawImage(r, x, y, w, h);
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    ctx.globalAlpha = 1;
+  /** the picture as it looks in this light: one canvas with tonight's tint and the low sun's rim on it, re-made when the
+   *  light has moved a step (so dusk and golden hour are one draw, not a stack of cross-fades) */
+  function toned(im) {
+    var q = round(LT.dark * im.nk * 32), ra = LT.rim * im.rk, rq = ra > 0.03 ? round(ra * 12) * LT.side : 0, key = q * 64 + rq, n, g, r;
+    if (!key) return im.c;
+    if (im.nq === key && im.n) return im.n;
+    if (LT.budget <= 0) return im.n || im.c;              // a step behind for a frame or two
+    LT.budget--;
+    n = im.n || (im.n = mk(im.c.width, im.c.height)); g = n.getContext('2d');
+    g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.drawImage(im.c, 0, 0);
+    if (q) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, n.width, n.height); }
+    if (rq && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, abs(rq) / 12); g.drawImage(r, 0, 0); }
+    im.nq = key;
+    return n;
+  }
+  function blit(ctx, im, x, y, w, h) { ctx.drawImage(toned(im), x, y, w, h); }
+  /** rows r0..r1 of a picture, laid 1:1 at device pixel (X, Y + r0); the context is on the raw pixel grid */
+  function blitRows(ctx, im, X, Y, r0, r1) { var W = im.c.width; ctx.drawImage(toned(im), 0, r0, W, r1 - r0, X, Y + r0, W, r1 - r0); }
+
+  /* Sprites land on the pixel grid. While the camera is still (PM.snap), a sprite is drawn from a copy at exactly its size
+   * on screen and at a whole device pixel: a straight copy, several times cheaper than a filtered, scaled or sheared one. */
+  var PM = { snap: false, k: 1 };                         // this pass: may sprites snap, and device pixels per world unit
+  function fitOf(im, sc) {
+    var Wp = round(im.w * sc * PM.k), Hp = round(im.h * sc * PM.k), f, v, c;
+    if (Wp < 1 || Hp < 1) return null;
+    if (Wp === im.c.width && Hp === im.c.height) return im;
+    f = im.fits || (im.fits = {}); v = f[Wp];
+    if (v) return v;
+    if (LT.budget <= 0) return null;
+    LT.budget--;
+    if (im.fitN >= 5) { f = im.fits = {}; im.fitN = 0; }  // the zoom changed: the old sizes are no use
+    c = mk(Wp, Hp); c.getContext('2d').drawImage(im.c, 0, 0, Wp, Hp);
+    im.fitN++;
+    return (f[Wp] = new Img(c, Wp / PM.k, Hp / PM.k, im.ax * sc, im.ay * sc, PM.k, im));
+  }
+  /** the device-pixel matrix if this draw can snap, else null */
+  function snapM(ctx) {
+    if (!PM.snap || !ctx.getTransform) return null;
+    var m = ctx.getTransform();
+    return m.b === 0 && m.c === 0 && m.a > 0 && abs(m.a / PM.k - 1) < 0.004 && abs(m.d - m.a) < 1e-6 ? m : null;
   }
   /** draw a sprite with its anchor at (x, y), in world units */
-  function put(ctx, im, x, y, sc) { sc = sc || 1; blit(ctx, im, x - im.ax * sc, y - im.ay * sc, im.w * sc, im.h * sc); }
-  /** same, leaning: `lean` = how far the top moves sideways, in world units */
+  function put(ctx, im, x, y, sc) {
+    sc = sc || 1;
+    var m = snapM(ctx), v = m ? fitOf(im, sc) : null;
+    if (!v) { blit(ctx, im, x - im.ax * sc, y - im.ay * sc, im.w * sc, im.h * sc); return; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    blit(ctx, v, round(m.e + x * m.a - v.ax * PM.k), round(m.f + y * m.a - v.ay * PM.k), v.c.width, v.c.height);
+    ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
+  }
+  /** same, leaning: `lean` = how far the top moves sideways, in world units. Snapped, the lean is a stack of whole-pixel slices. */
   function putLean(ctx, im, x, y, sc, lean) {
-    ctx.save();
-    ctx.transform(1, 0, -lean / (im.ay * sc), 1, x, y);
-    blit(ctx, im, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
-    ctx.restore();
+    var m = snapM(ctx), v = m ? fitOf(im, sc) : null, j, n, r0, r1, X, Y, Hp, base, lp;
+    if (!v) {
+      ctx.save();
+      ctx.transform(1, 0, -lean / (im.ay * sc), 1, x, y);
+      blit(ctx, im, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
+      ctx.restore();
+      return;
+    }
+    X = round(m.e + x * m.a - v.ax * PM.k); Y = round(m.f + y * m.a - v.ay * PM.k); Hp = v.c.height; base = v.ay * PM.k; lp = lean * PM.k;
+    n = clamp(ceil(abs(lp)) + 1, 1, 28);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (j = 0, r0 = 0; j < n; j++, r0 = r1) {
+      r1 = j === n - 1 ? Hp : round((j + 1) * Hp / n);
+      if (r1 > r0) blitRows(ctx, v, X + round(lp * clamp(1 - (r0 + r1) / 2 / base, 0, 1)), Y, r0, r1);
+    }
+    ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
   }
   function putFlip(ctx, im, x, y, sc) { ctx.save(); ctx.translate(x, y); ctx.scale(-1, 1); put(ctx, im, 0, 0, sc); ctx.restore(); }
+  /* Something that only creeps (the big wheel) is drawn into a picture of its own, and that picture is laid down each
+   * frame; it is redrawn when `key` changes, which the caller steps once per pixel of movement. (x, y) = where the
+   * picture's anchor (ax, ay) goes; all in world units. False if the camera is moving: the caller draws it live. */
+  function slowDraw(ctx, slot, x, y, w, h, ax, ay, key, paint) {
+    var m = snapM(ctx), k = PM.k, Wp = ceil(w * k), Hp = ceil(h * k), g;
+    if (!m) return false;
+    if (!slot.c) { slot.c = mk(Wp, Hp); slot.g = slot.c.getContext('2d'); }
+    if (slot.c.width !== Wp || slot.c.height !== Hp) { slot.c.width = Wp; slot.c.height = Hp; slot.key = null; }
+    if (slot.key !== key) {
+      g = slot.g;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, Wp, Hp);
+      g.setTransform(k, 0, 0, k, ax * k, ay * k);
+      PM.snap = false;
+      try { paint(g); } finally { PM.snap = true; }
+      slot.key = key;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(slot.c, round(m.e + x * m.a - ax * k), round(m.f + y * m.a - ay * k));
+    ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
+    return true;
+  }
   /** wind sway at world x (world units of lean per unit of "bendiness") */
   function swayAt(x, env) {
     var w = env.wind || 0;
@@ -167,7 +222,7 @@
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
     this.back = []; this.front = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
-    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.groundBot = 300;
+    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1;
     try { LOCS[loc](this); } catch (e) { warn(loc + ' setup', e); }
   }
   Scene.prototype.strip = function (o) {
@@ -236,72 +291,192 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawWet(ctx, S, view, env, va, vb) {
-    var wet = LT.wet, rows = S.puddles, r, i, k, x, y, rx, ry, u, D;
-    ctx.globalAlpha = 0.3 * wet; ctx.fillStyle = S.wetCol;
-    ctx.fillRect(va - 4, 0, vb - va + 8, (view.h - view.groundY) / view.scale + 4);
-    if (!rows) { ctx.globalAlpha = 1; return; }
-    var sheen = lit('#c9deef', 0.8), hi = lit('#f4faff', 0.6);
+  /* Wet ground. The still part (the dark sheen and the puddles) is painted into the ground's screen picture; only the
+   * rain rings and the water running along the gutter are drawn each frame. */
+  function eachPuddle(S, va, vb, fn) {
+    var rows = S.puddles, r, i, D;
+    if (!rows) return;
     for (r = 0; r < rows.length; r++) {
       D = rows[r][2];
       for (i = floor(va / D) - 1; i * D < vb + D; i++) {
         if (H(i, r * 9 + 1) < 0.3) continue;
-        x = i * D + H(i, r * 9 + 2) * D * 0.7; y = lerp(rows[r][0], rows[r][1], H(i, r * 9 + 3));
-        rx = 20 + H(i, r * 9 + 4) * 24; ry = rx * 0.17;
-        ctx.globalAlpha = 0.5 * wet; ctx.fillStyle = sheen;
-        ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.ellipse(x + rx * 0.55, y + ry * 0.5, rx * 0.6, ry * 0.75, 0, 0, TAU); ctx.fill();
-        ctx.globalAlpha = 0.45 * wet; ctx.fillStyle = hi;
-        ctx.beginPath(); ctx.ellipse(x - rx * 0.2, y - ry * 0.25, rx * 0.5, ry * 0.3, 0, 0, TAU); ctx.fill();
-        ctx.strokeStyle = hi; ctx.lineWidth = 0.7;
-        for (k = 0; k < 2; k++) {                         // rain rings
-          u = env.reduced ? 0.35 + k * 0.3 : (env.t * 0.85 + H(i, k + 40 + r)) % 1;
-          ctx.globalAlpha = (1 - u) * 0.7 * wet;
-          ctx.beginPath(); ctx.ellipse(x + (H(i, k + 50 + floor(env.reduced ? 0 : env.t * 0.85 + H(i, k + 40 + r))) - 0.5) * rx, y, rx * 0.3 * u + 1, ry * 0.5 * u + 0.3, 0, 0, TAU); ctx.stroke();
-        }
+        fn(i * D + H(i, r * 9 + 2) * D * 0.7, lerp(rows[r][0], rows[r][1], H(i, r * 9 + 3)), 20 + H(i, r * 9 + 4) * 24, i, r);
       }
+    }
+  }
+  function wetBase(g, S, va, vb, deep) {
+    var wet = LT.wet, sheen = lit('#c9deef', 0.8), hi = lit('#f4faff', 0.6);
+    g.globalAlpha = 0.3 * wet; g.fillStyle = S.wetCol;
+    g.fillRect(va - 4, 0, vb - va + 8, deep);
+    eachPuddle(S, va, vb, function (x, y, rx) {
+      var ry = rx * 0.17;
+      g.globalAlpha = 0.5 * wet; g.fillStyle = sheen;
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.ellipse(x + rx * 0.55, y + ry * 0.5, rx * 0.6, ry * 0.75, 0, 0, TAU); g.fill();
+      g.globalAlpha = 0.45 * wet; g.fillStyle = hi;
+      g.beginPath(); g.ellipse(x - rx * 0.2, y - ry * 0.25, rx * 0.5, ry * 0.3, 0, 0, TAU); g.fill();
+    });
+    g.globalAlpha = 1;
+  }
+  function wetLive(ctx, S, env, va, vb) {
+    var wet = LT.wet, t = env.reduced ? 0.4 : env.t, k, u, x, y, i;
+    ctx.strokeStyle = lit('#f4faff', 0.6); ctx.lineWidth = 0.7;
+    eachPuddle(S, va, vb, function (px, py, rx, i, r) {   // rain rings
+      var ry = rx * 0.17;
+      for (k = 0; k < 2; k++) {
+        u = env.reduced ? 0.35 + k * 0.3 : (t * 0.85 + H(i, k + 40 + r)) % 1;
+        ctx.globalAlpha = (1 - u) * 0.7 * wet;
+        ctx.beginPath(); ctx.ellipse(px + (H(i, k + 50 + floor(env.reduced ? 0 : t * 0.85 + H(i, k + 40 + r))) - 0.5) * rx, py, rx * 0.3 * u + 1, ry * 0.5 * u + 0.3, 0, 0, TAU); ctx.stroke();
+      }
+    });
+    if (S.gutter != null) {                               // rainwater running along the kerb to the drain
+      y = S.gutter; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.5 * wet;
+      ctx.beginPath();
+      for (i = floor(va / 46) - 1; i * 46 < vb + 46; i++) {
+        u = (t * (0.5 + 0.3 * H(i, 61)) + H(i, 62)) % 1; x = (i + u) * 46;
+        ctx.moveTo(x, y + H(i, 63) * 2.4); ctx.lineTo(x + 7 + 9 * H(i, 64), y + H(i, 63) * 2.4);
+      }
+      ctx.stroke(); ctx.lineCap = 'butt';
     }
     ctx.globalAlpha = 1;
   }
 
+  /* A strip's screen picture: once the camera is still, what is on screen of a strip is composed once, at device size and
+   * on the pixel grid, with tonight's tint, the rim light, the lit windows and (for the ground) the wet sheen and its
+   * reflections already in it. A frame then lays each strip down as one straight copy. The ground's part below the back
+   * edge of the walkway is opaque and kept on its own opaque canvas, which copies faster still. */
+  var SHAKE_PAD = 12, refT = null;
+  function mainOf(S, ps) {                                // the strip standing on the ground: what a wet pavement mirrors
+    for (var i = S.back.indexOf(ps) - 1, q; i >= 0; i--) { q = S.back[i]; if (!q.fn && q.p === 1) return q; }
+    return null;
+  }
+  function cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb) {
+    var dpr = view.dpr || 1, CWd = round(view.w * dpr), CHd = round(view.h * dpr), P = round(SHAKE_PAD * dpr), im = ps.im;
+    var X = round(dx * dpr), Y = round(dy * dpr), Wd = round(dw * dpr), Hd = round(dh * dpr);
+    var y0 = max(-P, Y), y1 = ps.ground ? CHd + P : min(CHd + P, Y + Hd);
+    if (y1 - y0 < 1) return true;                         // nothing of it on screen
+    var na = LT.dark * im.nk, ra = LT.rim * im.rk, c = ps.cache || (ps.cache = { key: null, want: null, geo: null, a: null, b: null, y0: 0, yg: 0, y1: 0 });
+    var main = ps.ground && LT.wet > 0.02 ? mainOf(S, ps) : null;
+    var geo = X + '|' + Y + '|' + Wd + '|' + CWd + '|' + (y1 - y0);
+    var key = geo + '|' + round(na * 32) + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > 0.2 ? round(LT.night * 60) : 0) +
+      (ps.ground ? '|' + round(LT.wet * 16) + (main && main.cache ? '|' + main.cache.key : '') : '');
+    if (c.key !== key) {
+      if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
+        S.cacheBudget--;
+        var yg = ps.ground ? clamp(Y + round(ps.top * S.pr), y0, y1) : y1, k = S.pr, pad = P / k;
+        c.y0 = y0; c.yg = yg; c.y1 = y1; c.key = key; c.geo = geo;
+        if (yg > y0) c.a = composeStrip(c.a, false, S, ps, CWd + 2 * P, y0, yg, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, null);
+        if (y1 > yg) c.b = composeStrip(c.b, true, S, ps, CWd + 2 * P, yg, y1, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, main);
+      }
+      c.want = key;
+      if (c.geo !== geo) return false;                    // the camera moved: drawn live until it settles
+    }
+    var m = ctx.getTransform ? ctx.getTransform() : null, ex = m ? round(m.e) : 0, ey = m ? round(m.f) : 0;
+    ctx.setTransform(1, 0, 0, 1, ex, ey);
+    var hot = ps.p === 1 && !env.reduced ? SS.smooth((LT.heat - 0.15) / 0.6) * (1 - LT.night) : 0;
+    if (c.yg > c.y0) {
+      if (hot > 0.05) shimmerRows(ctx, c.a, -P, c.y0, round(view.groundY * dpr - 66 * S.pr), round(view.groundY * dpr + 3 * S.pr), hot * 1.5 * S.pr, env.t, 1 / S.pr);
+      else ctx.drawImage(c.a, -P, c.y0);
+    }
+    if (c.y1 > c.yg) ctx.drawImage(c.b, -P, c.yg);
+    if (m) ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    return true;
+  }
+  function composeStrip(cv, opaque, S, ps, W, r0, r1, X, Y, Wd, Hd, na, ra, va, vb, main) {
+    var im = ps.im, g, r, k = S.pr, h = r1 - r0, q = round(na * 32);
+    if (!cv) { cv = mk(W, h); cv.g = cv.getContext('2d', opaque ? { alpha: false } : undefined); }
+    if (cv.width !== W || cv.height !== h) { cv.width = W; cv.height = h; }
+    g = cv.g;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    if (opaque) { g.fillStyle = S.frontCol; g.fillRect(0, 0, W, h); } else g.clearRect(0, 0, W, h);
+    g.drawImage(im.c, X, Y - r0, Wd, Hd);
+    if (q > 0) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, W, h); }
+    if (ra > 0.03 && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, ra); g.drawImage(r, X, Y - r0, Wd, Hd); }
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > 0.2;
+    if (wetNow || lights) {
+      g.setTransform(k, 0, 0, k, X - ps.a * k, Y + ps.top * k - r0);
+      if (wetNow) wetBase(g, S, va, vb, h / k + 4);
+      if (lights) drawLights(g, ps.lights, va, vb);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    if (wetNow && main && main.cache && main.cache.a) mirror(g, W, h, main.cache, ps.cache, r0, k);
+    return cv;
+  }
+  /* Wet pavement mirrors what stands behind it: the bottom of the strip above (lit windows and all) and the fence,
+   * flipped, squashed and smeared downwards, fading as it comes toward us. */
+  function mirror(g, W, h, mc, gc, yg, k) {
+    var Rh = round(150 * k), q = 6, tw = W, th = max(2, ceil(Rh / q)), x;
+    if (!refT) refT = mk(tw, th);
+    if (refT.width !== tw || refT.height !== th) { refT.width = tw; refT.height = th; }
+    x = refT.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.clearRect(0, 0, tw, th);
+    // source rows yg - Rh .. yg, upside down, squeezed into a sliver so that stretching it back out smears it
+    x.setTransform(1, 0, 0, -1 / q, 0, th);
+    x.drawImage(mc.a, 0, mc.y0 - (yg - Rh));
+    if (gc && gc.a && gc.yg > gc.y0) x.drawImage(gc.a, 0, gc.y0 - (yg - Rh));
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-in';
+    var gr = x.createLinearGradient(0, 0, 0, th);
+    gr.addColorStop(0, 'rgba(0,0,0,.9)'); gr.addColorStop(0.5, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, tw, th);
+    g.globalAlpha = min(1, 0.5 * LT.wet + 0.25 * LT.wet * LT.night);
+    g.drawImage(refT, 0, 0, tw, th, 0, 0, W, min(h, round(Rh * 0.8)));
+    g.globalAlpha = 1;
+  }
+  /** a picture laid down 1:1, except rows b0..b1, which waver sideways in the heat coming off the ground */
+  function shimmerRows(ctx, cv, X, Y, b0, b1, amp, t, q) {
+    var W = cv.width, Hc = cv.height, r0 = clamp(b0 - Y, 0, Hc), r1 = clamp(b1 - Y, 0, Hc), y, step = 2, f, wob;
+    if (r0 > 0) ctx.drawImage(cv, 0, 0, W, r0, X, Y, W, r0);
+    for (y = r0; y < r1; y += step) {
+      f = (y - r0) / max(1, r1 - r0); wob = 0.62 * sin(y * q * 0.3 - t * 5.2) + 0.38 * sin(y * q * 0.83 + t * 7.9 + 1.3);
+      ctx.drawImage(cv, 0, y, W, min(step, r1 - y), X + wob * amp * sin(PI * f) * (0.4 + 0.6 * f), Y + y, W, min(step, r1 - y));
+    }
+    if (r1 < Hc) ctx.drawImage(cv, 0, r1, W, Hc - r1, X, Y + r1, W, Hc - r1);
+  }
+
   function drawScene(ctx, S, view, env, front) {
-    var list = front ? S.front : S.back, s = view.scale, i, ps, camP, ox, va, vb, im, exact, es, dx, dy, dw, dh;
+    var list = front ? S.front : S.back, i, ps;
     for (i = 0; i < list.length; i++) {
       ps = list[i];
       if (ps.dead) continue;
-      camP = CX + (view.camX - CX) * ps.p; ox = view.cx - camP * s;
-      va = camP - view.cx / s; vb = camP + (view.w - view.cx) / s;
-      if (ps.fn) {
-        ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
-        try { ps.fn(ctx, va - 2, vb + 2, env, S, view); } catch (e) { ps.dead = true; warn(S.loc + ' pass ' + i + (front ? ' (front)' : ''), e); }
-        ctx.restore();
-        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-        continue;
-      }
-      im = ps.im;
-      if (!im) continue;
-      if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
-      exact = abs(s / S.scale - 1) < 0.002; es = exact ? S.scale : s;
-      dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
-      if (exact) { dx = round(dx * view.dpr) / view.dpr; dy = round(dy * view.dpr) / view.dpr; }
-      blit(ctx, im, dx, dy, dw, dh);
-      if (ps.ground) {                                    // flat colour on to the bottom of the canvas, then rain
-        var gy = dy + dh - 1;
-        if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
-      }
-      if ((ps.lights.length && LT.night > 0.2) || (ps.ground && LT.wet > 0.02)) {
-        ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
-        if (ps.ground && LT.wet > 0.02) drawWet(ctx, S, view, env, va, vb);
-        if (ps.lights.length && LT.night > 0.2) drawLights(ctx, ps.lights, va, vb);
-        ctx.restore();
-      }
+      drawPass(ctx, S, view, env, front, ps, i);
+    }
+  }
+  function drawPass(ctx, S, view, env, front, ps, i) {
+    var s = view.scale, dpr = view.dpr || 1, camP = CX + (view.camX - CX) * ps.p, ox = view.cx - camP * s;
+    var va = camP - view.cx / s, vb = camP + (view.w - view.cx) / s, exact = abs(s / S.scale - 1) < 0.002, im, es, dx, dy, dw, dh, wet, lights;
+    if (ps.fn) {
+      PM.snap = exact; PM.k = S.pr;
+      ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
+      try { ps.fn(ctx, va - 2, vb + 2, env, S, view); } catch (e) { ps.dead = true; warn(S.loc + ' pass ' + i + (front ? ' (front)' : ''), e); }
+      ctx.restore();
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      return;
+    }
+    im = ps.im;
+    if (!im) return;
+    if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
+    es = exact ? S.scale : s;
+    dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
+    wet = ps.ground && LT.wet > 0.02; lights = ps.lights.length && LT.night > 0.2;
+    if (exact && cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb)) {
+      if (wet) { ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s); wetLive(ctx, S, env, va, vb); ctx.restore(); }
+      return;
+    }
+    if (exact) { dx = round(dx * dpr) / dpr; dy = round(dy * dpr) / dpr; }
+    blit(ctx, im, dx, dy, dw, dh);
+    if (ps.ground) {                                      // flat colour on to the bottom of the canvas, then rain
+      var gy = dy + dh - 1;
+      if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
+    }
+    if (lights || wet) {
+      ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
+      if (wet) { wetBase(ctx, S, va, vb, (view.h - view.groundY) / s + 4); wetLive(ctx, S, env, va, vb); }
+      if (lights) drawLights(ctx, ps.lights, va, vb);
+      ctx.restore();
     }
   }
   /** the colour a strip pixel of `hex` ends up on screen, for the flat fill under the ground strip */
-  function groundFill(hex) {
-    var c = hex, h = LT.heat * 0.09 * (1 - LT.dark);
-    if (h > 0.004) { var A = rgb(hex); c = mixHex(hex, '#' + (0x1000000 + (min(255, round(A[0] * 2)) << 16 | min(255, round(A[1] * 2)) << 8 | min(255, round(A[2] * 2)))).toString(16).slice(1), h); }
-    return LT.dark > 0.004 ? mix(c, NIGHT_COL, NIGHT_A * LT.dark) : c;
-  }
+  function groundFill(hex) { return LT.dark > 0.004 ? mix(hex, NIGHT_COL, NIGHT_A * LT.dark) : hex; }
 
   /* ------------------------------------------------------------------ bookkeeping */
   var cur = null, prev = null, pending = null, wipe0 = 0, ticked = false;
@@ -334,6 +509,7 @@
 
   function draw(ctx, view, env, front) {
     if (!cur) return;
+    if (!front) { cur.cacheBudget = 1; if (prev) prev.cacheBudget = 1; }
     if (!prev) { drawScene(ctx, cur, view, env, front); return; }
     var e = SS.ease.inOutCubic(clamp((now() - wipe0) / WIPE_MS, 0, 1)), sl = view.h * 0.16, x = lerp(-sl - 30, view.w + sl + 30, e);
     ctx.save();                                           // old place, right of the wipe line
@@ -812,7 +988,7 @@
   }
 
   function street(S) {
-    S.frontCol = '#4b525e'; S.puddles = [[16, 80, 170], [122, 190, 230]];
+    S.frontCol = '#4b525e'; S.puddles = [[16, 80, 170], [122, 190, 230]]; S.gutter = WALK + 14;
     S.smokes = [];
     var trees = [treeSprite(S, 11, 290, LEAF.fresh, false), treeSprite(S, 23, 300, LEAF.deep, true), treeSprite(S, 37, 270, LEAF.lime, false)];
     var backTrees = [treeSprite(S, 51, 330, hazePal(LEAF.deep, '#9fc7c9', 0.2), true, { res: 0.7 }), treeSprite(S, 67, 300, hazePal(LEAF.fresh, '#9fc7c9', 0.24), false, { res: 0.7 })];
@@ -2254,6 +2430,15 @@
     var R = WHEEL_R, wheel = S.sprite(2 * R + 20, 2 * R + 20, R + 10, R + 10, function (g) { paintWheel(g, R); }, { rk: 0, nk: 0.7, res: S.dpr > 1.5 ? 0.8 : 1 });
     var horses = [S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#fbf6ee', CRED); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#f1d9b0', CBLUE); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#e9e3f2', '#8a5cc0'); })];
     var bale = S.sprite(60, 36, 30, 32, paintBale), barrel = S.sprite(40, 46, 20, 42, paintBarrel), crate = S.sprite(48, 46, 24, 42, paintCrate);
+    var bulbGlow = [], bi, bj;                           // the glow of every third bulb on a string, for each of the 8 colour orders
+    function bulbPaint(ph, grp) {
+      return function (g) {
+        g.globalCompositeOperation = 'lighter';
+        for (var i = grp, u, x, y; i < 17; i += 3) { u = (i + 0.5) / 17; x = POLE_GAP * u; y = 120 * u * (1 - u) + 2.4; glow(g, BULB[(i + ph) % 8], x, y, 10, 0.9); glow(g, '#fffbe6', x, y, 3, 1); }
+        g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      };
+    }
+    for (bi = 0; bi < 8; bi++) { bulbGlow[bi] = []; for (bj = 0; bj < 3; bj++) bulbGlow[bi][bj] = S.sprite(POLE_GAP + 24, 60, 12, 12, bulbPaint(bi, bj), { nk: 0, rk: 0 }); }
 
     S.strip({ name: 'fairground hills', p: 0.18, top: 290, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b, S) {
       var j, k, x, y, u, x0, W = 470, L, y1;
@@ -2289,23 +2474,29 @@
       flock(ctx, va, vb, env, 37, -360, -270, 5, lit('#5a5f7a'));
     });
 
-    S.fn(0.5, function (ctx, va, vb, env) {               // the big wheel
-      var t = env.reduced ? 3 : env.t, rot = t * 0.105, na = clamp((LT.night - 0.05) * 5, 0, 1), j, x, k, a, i, u, y = WHEEL_Y;
+    var wheelSlot = {}, HR = R * 1.3 + 4;
+    function wheelArt(ctx, env, rot, na, t) {             // hub at 0,0; the legs run down to the ground
+      var k, a, i, u, gy = 6 - WHEEL_Y;
+      ctx.lineCap = 'round'; ctx.strokeStyle = lit('#a9b2c8'); ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-54, gy); ctx.moveTo(0, 0); ctx.lineTo(54, gy); ctx.stroke();
+      ctx.save(); ctx.rotate(rot); put(ctx, wheel, 0, 0, 1); ctx.restore();
+      for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; gondola(ctx, cos(a) * R, sin(a) * R, BAL[k % 6], na); }
+      ctx.strokeStyle = lit('#e3e8f1'); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-78, gy); ctx.moveTo(0, 0); ctx.lineTo(78, gy); ctx.stroke();
+      ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(-78 * 0.5, gy * 0.5); ctx.lineTo(78 * 0.5, gy * 0.5); ctx.moveTo(-78 * 0.78, gy * 0.78); ctx.lineTo(78 * 0.78, gy * 0.78); ctx.stroke(); ctx.lineCap = 'butt';
+      ctx.fillStyle = lit('#d99a2e'); ctx.beginPath(); ctx.arc(0, 0, 8, 0, TAU); ctx.fill(); ctx.fillStyle = lit('#ffd978'); ctx.beginPath(); ctx.arc(0, 0, 4.6, 0, TAU); ctx.fill();
+      if (na > 0.02) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (i = 0; i < 36; i++) { a = rot + i * TAU / 36; u = env.reduced ? 0.8 : 0.35 + 0.65 * max(0, sin(t * 2.6 - i * TAU / 12)); glow(ctx, i % 3 === 0 ? '#ff8ac2' : i % 3 === 1 ? '#ffe9a8' : '#8ed6ff', cos(a) * R, sin(a) * R, 8.5, na * u); }
+        for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; for (i = 1; i <= 3; i++) { u = env.reduced ? 0.7 : 0.3 + 0.7 * max(0, sin(t * 3.2 - i * 1.3)); glow(ctx, i === 2 ? '#ff8ac2' : '#ffe9a8', cos(a) * R * i * 0.26, sin(a) * R * i * 0.26, 6.5, na * u); } }
+        glow(ctx, '#ffd98f', 0, 0, 36, na * 0.9); glow(ctx, '#ff9ac1', 0, 0, R * 1.3, na * 0.15);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
+    }
+    S.fn(0.5, function (ctx, va, vb, env) {               // the big wheel: it turns so slowly that it is redrawn once per pixel of travel
+      var t = env.reduced ? 3 : env.t, rot = t * 0.105, na = clamp((LT.night - 0.05) * 5, 0, 1), j, x;
       for (j = floor(va / WPER) - 1; j * WPER < vb + 300; j++) {
         x = j * WPER + WHEEL_X; if (x + R + 40 < va || x - R - 40 > vb) continue;
-        ctx.lineCap = 'round'; ctx.strokeStyle = lit('#a9b2c8'); ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 54, 6); ctx.moveTo(x, y); ctx.lineTo(x + 54, 6); ctx.stroke();
-        ctx.save(); ctx.translate(x, y); ctx.rotate(rot); put(ctx, wheel, 0, 0, 1); ctx.restore();
-        for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; gondola(ctx, x + cos(a) * R, y + sin(a) * R, BAL[k % 6], na); }
-        ctx.strokeStyle = lit('#e3e8f1'); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 78, 6); ctx.moveTo(x, y); ctx.lineTo(x + 78, 6); ctx.stroke();
-        ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x - 78 * 0.5, lerp(y, 6, 0.5)); ctx.lineTo(x + 78 * 0.5, lerp(y, 6, 0.5)); ctx.moveTo(x - 78 * 0.78, lerp(y, 6, 0.78)); ctx.lineTo(x + 78 * 0.78, lerp(y, 6, 0.78)); ctx.stroke(); ctx.lineCap = 'butt';
-        ctx.fillStyle = lit('#d99a2e'); ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fill(); ctx.fillStyle = lit('#ffd978'); ctx.beginPath(); ctx.arc(x, y, 4.6, 0, TAU); ctx.fill();
-        if (na > 0.02) {
-          ctx.globalCompositeOperation = 'lighter';
-          for (i = 0; i < 36; i++) { a = rot + i * TAU / 36; u = env.reduced ? 0.8 : 0.35 + 0.65 * max(0, sin(t * 2.6 - i * TAU / 12)); glow(ctx, i % 3 === 0 ? '#ff8ac2' : i % 3 === 1 ? '#ffe9a8' : '#8ed6ff', x + cos(a) * R, y + sin(a) * R, 8.5, na * u); }
-          for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; for (i = 1; i <= 3; i++) { u = env.reduced ? 0.7 : 0.3 + 0.7 * max(0, sin(t * 3.2 - i * 1.3)); glow(ctx, i === 2 ? '#ff8ac2' : '#ffe9a8', x + cos(a) * R * i * 0.26, y + sin(a) * R * i * 0.26, 6.5, na * u); } }
-          glow(ctx, '#ffd98f', x, y, 36, na * 0.9); glow(ctx, '#ff9ac1', x, y, R * 1.3, na * 0.15);
-          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-        }
+        if (slowDraw(ctx, wheelSlot, x, WHEEL_Y, 2 * HR, HR + 8 - WHEEL_Y, HR, HR, j + ':' + round(rot * R * PM.k / 0.9) + ':' + round(na * 20) + ':' + LT.q, function (g) { wheelArt(g, env, rot, na, t); })) continue;
+        ctx.save(); ctx.translate(x, WHEEL_Y); wheelArt(ctx, env, rot, na, t); ctx.restore();
       }
     });
 
@@ -2405,15 +2596,13 @@
           ctx.fillStyle = lit(BULB[(i + k * 3 + 800) % 8], 0.45); ctx.fillRect(x - 1.5, y + 0.6, 3, 3.8);
         }
       }
-      if (on > 0.02) {
+      if (on > 0.02) {                                    // the bulbs' glow: three chasing groups per string, each one picture
         ctx.globalCompositeOperation = 'lighter';
         for (k = floor((va - POLE0) / POLE_GAP) - 1; POLE0 + k * POLE_GAP < vb; k++) {
-          x0 = POLE0 + k * POLE_GAP; sw = env.reduced ? 0 : swayAt(x0, env) * 2;
-          for (i = 0; i < 17; i++) {
-            u = (i + 0.5) / 17; x = x0 + POLE_GAP * u + 2 * u * (1 - u) * sw; y = -POLE_H + 120 * u * (1 - u) + 2.4;
-            tw = clamp((LT.night - 0.03 - H(i, k + 1500) * 0.14) * 9, 0, 1) * (env.reduced ? 0.85 : 0.62 + 0.38 * sin(t * (2 + H(i, k + 1510) * 2.4) + i * 2.1 + k));
-            if (tw <= 0.01) continue;
-            glow(ctx, BULB[(i + k * 3 + 800) % 8], x, y, 10, tw * 0.9); glow(ctx, '#fffbe6', x, y, 3, tw);
+          x0 = POLE0 + k * POLE_GAP; j = ((k * 3 + 800) % 8 + 8) % 8;
+          for (i = 0; i < 3; i++) {
+            tw = clamp((LT.night - 0.03 - i * 0.05) * 9, 0, 1) * (env.reduced ? 0.85 : 0.64 + 0.36 * sin(t * (2.1 + i * 0.7) + k * 1.9 + i * 2.1));
+            if (tw > 0.01) { ctx.globalAlpha = tw; put(ctx, bulbGlow[j][i], x0, -POLE_H, 1); }
           }
         }
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
