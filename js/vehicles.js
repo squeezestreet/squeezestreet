@@ -257,8 +257,8 @@
   function headBeam(ctx, x, y, k, a) {
     if (a <= 0.02) return;
     glow(ctx, LAMP, x + 3 * k, y, 30 * k, a);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(0.13); ctx.scale(3.4, 1); glow(ctx, LAMP, 24 * k, 0, 26 * k, a * 0.42); ctx.restore();
-    ctx.save(); ctx.translate(x + 120 * k, 4); ctx.scale(1, 0.2); glow(ctx, LAMP, 0, 0, 84 * k, a * 0.5); ctx.restore();
+    ctx.save(); ctx.translate(x, y); ctx.rotate(0.13); ctx.scale(3.4, 1); glow(ctx, LAMP, 24 * k, 0, 26 * k, a * 0.6); ctx.restore();
+    ctx.save(); ctx.translate(x + 120 * k, 4); ctx.scale(1, 0.2); glow(ctx, LAMP, 0, 0, 84 * k, a * 0.7); ctx.restore();
   }
   /** exhaust from a tailpipe at (x, y): soft puffs drifting back and up */
   function exhaust(ctx, x, y, t, amt) {
@@ -553,7 +553,8 @@
     rr(ctx, x0, y0, w, h, 6); ctx.fillStyle = inside; ctx.fill();
     ctx.save(); ctx.clip();
     ctx.fillStyle = lit ? shade(PAL.wood, 0.1) : PAL.woodDeep; ctx.fillRect(x0, y0 + 25, w, 4);                    // a shelf of stock on the back wall
-    box(ctx, x0 + 10, y0 + 9, 11, 16, 2, '#ffffff', 2); box(ctx, x0 + 24, y0 + 13, 11, 12, 2, '#ffffff', 2);
+    box(ctx, x0 + 10, y0 + 9, 11, 16, 2, '#ffffff', 2); box(ctx, x0 + 24, y0 + 13, 11, 12, 2, '#ffffff', 2);                 // spare cups
+    ctx.fillStyle = PAL.coral; ctx.fillRect(x0 + 11.5, y0 + 14, 8, 3); ctx.fillRect(x0 + 25.5, y0 + 17, 8, 3);
     box(ctx, x0 + 104, y0 + 10, 10, 15, 3, PAL.berry, 2); box(ctx, x0 + 117, y0 + 7, 8, 18, 3, PAL.leaf, 2);
     circ(ctx, x0 + 134, y0 + 19, 6, PAL.lemon, 2); circ(ctx, x0 + 145, y0 + 20, 5.5, PAL.lemonDeep, 2);
     if (vendor && open > 0.55) {
