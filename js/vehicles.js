@@ -18,7 +18,7 @@
   var FONT = '"Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif', BODY_FONT = 'Figtree, system-ui, sans-serif';
   // materials: the same tyre, metal and glass on the truck, the car and the postcards
   var TYRE = mix(INK, PAL.asphalt, 0.35), TREAD = mix(INK, PAL.asphalt, 0.95), WELL = mix(INK, PAL.coolShade, 0.25), METAL = PAL.inkFaint, METAL_LO = shade(PAL.inkFaint, 0.5);
-  var GLASS = tint(PAL.sky, 0.62), GLASS_NIGHT = mix(PAL.coolShade, PAL.sky, 0.22), CABIN = mix(PAL.coolShade, PAL.grape, 0.18), LAMP = '#fff1bf', SMOKE = mix(PAL.paper2, PAL.inkFaint, 0.6);
+  var GLASS = tint(PAL.sky, 0.62), GLASS_NIGHT = mix(PAL.coolShade, PAL.sky, 0.22), CABIN = mix(PAL.coolShade, PAL.grape, 0.18), LAMP = '#fff1bf', SMOKE = mix(PAL.paper2, PAL.inkFaint, 0.9);
   var HI = 'rgba(255,255,255,.42)', HI_WARM = 'rgba(255,232,186,.5)', SHADE = 'rgba(27,31,59,.16)';
 
   /* ------------------------------------------------------------------ drawing kit (world units) */
@@ -265,7 +265,7 @@
     if (amt <= 0.02) return;
     for (var i = 0; i < 4; i++) {
       var u = (t * 1.4 + i / 4) % 1, r = 5 + u * 13;
-      puff(ctx, SMOKE, x - 5 - u * (26 + 44 * amt), y - u * u * 28 - Math.sin(u * 6 + i) * 2, r, r * 0.86, amt * (1 - u) * Math.min(1, u * 8) * 0.85);
+      puff(ctx, SMOKE, x - 5 - u * (26 + 44 * amt), y - u * u * 28 - Math.sin(u * 6 + i) * 2, r, r * 0.86, amt * (1 - u) * Math.min(1, u * 8) * 1.1);
     }
   }
   /** a tyre throwing water off a wet road: a low mist and droplets arcing back */
