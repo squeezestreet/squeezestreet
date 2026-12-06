@@ -226,7 +226,7 @@
     '.ey{animation:ey 4.6s linear infinite}@keyframes ey{0%,93.9%{opacity:1}94%,97%{opacity:0}97.1%,100%{opacity:1}}' +
     '.ld{animation:ld 4.6s linear infinite}@keyframes ld{0%,93.9%{opacity:0}94%,97%{opacity:1}97.1%,100%{opacity:0}}' +
     '.wv{animation:wv .46s ease-in-out infinite alternate}@keyframes wv{from{transform:rotate(-9deg)}to{transform:rotate(13deg)}}' +
-    '.pm{animation:pm .38s ease-in-out infinite alternate}@keyframes pm{from{transform:translateY(8px)}to{transform:translateY(-8px)}}' +
+    '.pm{animation:pm .38s ease-in-out infinite alternate}@keyframes pm{from{transform:translateY(12px)}to{transform:translateY(-14px)}}' +
     '.bb{animation:bb 3.2s ease-in-out infinite}@keyframes bb{0%,100%{transform:scale(.5)}55%{transform:scale(1.06)}}' +
     '.sw{animation:sw 1.9s ease-in infinite}@keyframes sw{0%{transform:translateY(-12px);opacity:0}25%{opacity:1}100%{transform:translateY(30px);opacity:0}}' +
     '@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>';

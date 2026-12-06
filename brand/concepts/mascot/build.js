@@ -231,6 +231,10 @@ if (process.argv.includes('--preview')) {
   fs.writeFileSync(steps, JSON.stringify([{ view: [1600, 1040], dpr: 1 }, { nav: 'file://' + path.join(OUT, 'preview.html') }, { wait: 400 }, { shot: 'preview' }]));
   require('child_process').execFileSync('node', [path.join(ROOT, 'tools', 'play.js'), steps, OUT], { stdio: 'inherit' });
 }
+// self-check: every pose in every outfit and finish builds clean (the game inlines these: no ids, no broken numbers)
+for (const pose of MASCOT.poses) for (const o of [{}, { outfit: 'ceo' }, { gold: true }, { gold: true, outfit: 'ceo' }, { small: true }, { anim: true }, { blink: true }]) {
+  if (/NaN|undefined|null| id=/.test(MASCOT.svgFor(pose, o))) throw new Error('mascot ' + pose + ' ' + JSON.stringify(o) + ' is broken');
+}
 // self-check: the deliverables are self-contained SVG (no text, filters, rasters or outside links)
 for (const f of ['mark.svg', 'mark-small.svg', 'logo.svg', 'logo-horizontal.svg']) {
   const s = fs.readFileSync(path.join(OUT, f), 'utf8');
