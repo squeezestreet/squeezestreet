@@ -950,7 +950,8 @@
     ctx.globalAlpha = 1;
   }
   function smoke(ctx, x, y, env, seed, scale) {
-    var k, u, a = 0.5 * (1 - LT.night * 0.55), n = env.reduced ? 3 : 6, t = env.reduced ? 2 : env.t;
+    var k, u, a = 0.5 * (1 - LT.night * 0.55) * (1 - SS.smooth((LT.wet - 0.2) / 0.3)), n = env.reduced ? 3 : 6, t = env.reduced ? 2 : env.t;
+    if (a <= 0.01) return;
     for (k = 0; k < n; k++) {
       u = (t * 0.11 + k / n + H(seed, 1)) % 1;
       puff(ctx, x + (env.wind || 0) * u * u * 60 + sin(u * 7 + k) * 3, y - u * 54 * scale, (4 + u * 13) * scale, a * (1 - u) * min(1, u * 6));
@@ -1260,16 +1261,16 @@
     } });
 
     S.fn(1, function (ctx, va, vb, env) {                 // chimney smoke, a sprinkler, trees in the front gardens
-      var i, x, s, sm, k, u, ang, t = env.reduced ? 1 : env.t;
-      for (i = 0; i < S.smokes.length; i++) { sm = S.smokes[i]; if (sm.on && sm.x > va - 60 && sm.x < vb + 60 && LT.wet < 0.5) smoke(ctx, sm.x, sm.y, env, i, 1.2); }
+      var i, x, s, sm, k, u, ang, on, t = env.reduced ? 1 : env.t;
+      for (i = 0; i < S.smokes.length; i++) { sm = S.smokes[i]; if (sm.on && sm.x > va - 60 && sm.x < vb + 60) smoke(ctx, sm.x, sm.y, env, i, 1.2); }
       for (i = floor((va - LOT0) / LOT) - 1; LOT0 + i * LOT < vb + LOT; i++) {
         x = LOT0 + i * LOT + LOT / 2 + (H(i, 51) - 0.5) * 50;
         if (calmAt(x)) continue;
-        if (i % 2 === 0 && LT.wet < 0.1 && LT.night < 0.3) {   // a sprinkler on the lawn
-          s = x - 96; ang = sin(t * 1.3 + i) * 0.8;
+        if (i % 2 === 0) {                                 // a sprinkler on the lawn; it rests in the rain and at night
+          s = x - 96; ang = sin(t * 1.3 + i) * 0.8; on = clamp((0.14 - LT.wet) * 12, 0, 1) * clamp((0.3 - LT.night) * 6, 0, 1);
           rect(ctx, s - 1.2, -22, 2.4, 6, lit('#7d8791'));
           ctx.fillStyle = '#ffffff';
-          for (k = 1; k <= 14; k++) { u = k / 14; ctx.globalAlpha = 0.8 * (1 - u * 0.6); ctx.fillRect(s + sin(ang) * u * 40 + sin(k * 9 + t * 7) * 0.8, -22 - cos(ang) * u * 36 + u * u * 34, 1.5, 1.5); }
+          if (on > 0.01) for (k = 1; k <= 14; k++) { u = k / 14; ctx.globalAlpha = 0.8 * (1 - u * 0.6) * on; ctx.fillRect(s + sin(ang) * u * 40 + sin(k * 9 + t * 7) * 0.8, -22 - cos(ang) * u * 36 + u * u * 34, 1.5, 1.5); }
           ctx.globalAlpha = 1;
         }
         shade(ctx, x + 14, -9, 70, 7, 250, 'rgba(30,70,40,.2)'); caster(S, x, -11, 205, 96);
@@ -1284,7 +1285,9 @@
 
     S.fn(1, function (ctx, va, vb, env) {                 // the neighbours' cat on a fence post, well away from the queue
       var t = env.reduced ? 0.6 : env.t, j, x, y = -36, sw, bl, fur = lit('#e8943a'), dk = lit('#b8641e');
-      if (LT.wet > 0.25) return;                          // it does not sit out in the rain
+      var here = clamp((0.3 - LT.wet) * 7, 0, 1);         // it does not sit out in the rain
+      if (here <= 0.01) return;
+      ctx.globalAlpha = here;
       for (j = floor(va / 1764) - 1; j * 1764 < vb + 60; j++) {
         x = j * 1764 + 945; if (x < va - 30 || x > vb + 30) continue;
         sw = sin(t * 1.4 + j) * 0.5 + sin(t * 0.6) * 0.3; bl = (t + j * 1.3) % 4.2 < 0.14;
@@ -1298,6 +1301,7 @@
         ctx.fillStyle = bl ? dk : LT.night > 0.5 ? '#c8ff7a' : INK; ctx.fillRect(x + 0.2, y - 20.4 + (bl ? 0.5 : 0), 1.6, bl ? 0.7 : 1.9); ctx.fillRect(x + 4.6, y - 20.4 + (bl ? 0.5 : 0), 1.6, bl ? 0.7 : 1.9);
         ctx.fillStyle = lit('#ff9aa8'); ctx.fillRect(x + 2.6, y - 17.6, 1.3, 1);
       }
+      ctx.globalAlpha = 1;
     });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: parked car, a toy wagon, traffic now and then
@@ -1310,7 +1314,7 @@
       T = 17; k = floor(t / T); u = (t - k * T) / 5.2;    // a cyclist every so often
       if (u < 1) { x = lerp(va - 80, vb + 80, k % 2 ? 1 - u : u); if (k % 2) putFlip(ctx, bike, x, 134 + sin(t * 9) * 0.6, 1); else put(ctx, bike, x, 134 + sin(t * 9) * 0.6, 1); }   // wheels just above the day bar (140)
       T = 23; k = floor((t + 9) / T); u = ((t + 9) - k * T) / 3.4;   // and a car
-      if (u < 1) { x = lerp(va - 190, vb + 190, u); putCar(ctx, cars[(k + 1) % 3], x, 236, 1, env); carLights(ctx, x, 236, 1, na); }
+      if (u < 1) { x = lerp(va - 190, vb + 190, u); putCar(ctx, cars[(k + 1) % 3], x, 236, 1, env); carLights(ctx, x, 236, 1, na * clamp(min(u, 1 - u) * 14, 0, 1)); }
     }, true);
   }
 
@@ -1907,18 +1911,21 @@
 
     S.strip({ name: 'boardwalk', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveBeach });
 
-    lampRow(S, lamp, 96, 700);
+    lampRow(S, lamp, 160, 575);                           // either side of the stand, clear of the surfboards, the sandcastle and the tower
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: a crab crossing the sand now and then
       if (env.reduced || LT.night > 0.6) return;
       var T = 19, k = floor(env.t / T), u = (env.t - k * T) / 9, x, y, i;
       if (u >= 1) return;
-      x = lerp(va + 60, va + 300, H(k, 441)) + (k % 2 ? -1 : 1) * u * 150; y = 122 + H(k, 442) * 20;
-      if (x > 170 && x < 800) return;
+      x = lerp(va + 60, va + 300, H(k, 441)); y = 122 + H(k, 442) * 20; i = x + (k % 2 ? -1 : 1) * 150;
+      if ((x > 150 && x < 820) || (i > 150 && i < 820)) return;
+      x = lerp(x, i, u); i = clamp(min(u, 1 - u) * 9, 0, 1);   // it digs itself out of the sand, and back in
+      ctx.save(); ctx.translate(x, y + 4); ctx.scale(i, i); ctx.translate(-x, -y - 4);
       ctx.strokeStyle = lit('#c9432f'); ctx.lineWidth = 1.2; ctx.lineCap = 'round';
       for (i = -1; i <= 1; i += 2) { ctx.beginPath(); ctx.moveTo(x + i * 4, y); ctx.lineTo(x + i * 9, y + 2 + sin(env.t * 16 + i) * 1.4); ctx.moveTo(x + i * 3, y + 1); ctx.lineTo(x + i * 7.6, y + 4 - sin(env.t * 16 + i) * 1.4); ctx.moveTo(x + i * 4, y - 1.6); ctx.lineTo(x + i * 8, y - 5.4); ctx.stroke(); }
       ctx.fillStyle = lit('#e2574c'); ctx.beginPath(); ctx.ellipse(x, y, 5.4, 3.5, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(x - 8.4, y - 6.4, 2.2, 0, TAU); ctx.arc(x + 8.4, y - 6.4, 2.2, 0, TAU); ctx.fill();
       ctx.fillStyle = '#1e2430'; ctx.fillRect(x - 2.4, y - 4.6, 1.3, 1.6); ctx.fillRect(x + 1.2, y - 4.6, 1.3, 1.6); ctx.lineCap = 'butt';
+      ctx.restore();
     }, true);
   }
 
@@ -2263,7 +2270,7 @@
       bl = clamp((LT.night - 0.25) * 4, 0, 1);
       for (i = floor(va / 150) - 2; i * 150 < vb + 160; i++) {
         T = dTower(i); if (T.skip) continue;
-        if (T.st === 0 && H(T.sd, 70) < 0.5 && LT.wet < 0.5) smoke(ctx, T.x + T.w * 0.3, -T.h - 15, env, i, 1.5);
+        if (T.st === 0 && H(T.sd, 70) < 0.5) smoke(ctx, T.x + T.w * 0.3, -T.h - 15, env, i, 1.5);
         if (bl > 0.02 && T.h > 300) {
           ctx.globalCompositeOperation = 'lighter';
           glow(ctx, '#ff4a3a', T.st === 1 ? T.x + T.w / 2 : T.x + T.w * (T.st === 2 ? 1 : 0.7), -T.h - (T.st === 1 ? 46 : T.st === 2 ? 30 : 34), 9, bl * (env.reduced ? 0.7 : 0.25 + 0.75 * max(0, sin(t * 2.2 + i * 1.7))));
@@ -2363,8 +2370,9 @@
         for (k = 0; k < 8; k++) { u = env.reduced ? 0.6 : sin(t * (2 + H(k, 771)) + k * 2.1); if (u > 0) { ctx.globalAlpha = u * 0.8; ctx.fillRect(x - 48 + H(k, 772) * 96, y - 4 + H(k, 773) * 9, 4 + H(k, 774) * 5, 0.9); } }
         ctx.globalAlpha = 1;
         puff(ctx, x, y - 2, 16, 0.3); puff(ctx, x - 22, y - 1, 9, 0.22); puff(ctx, x + 24, y - 1, 9, 0.22); ctx.globalAlpha = 1;
-        if (LT.wet < 0.3) for (k = 0; k < 3; k++) {                                                                  // pigeons
+        if (LT.wet < 0.34) for (k = 0; k < 3; k++) {                                                                 // pigeons
           var px = x + [-52, 44, 57][k], py = y + [3.5, 5, 2.5][k], dir = k ? -1 : 1, bob = env.reduced ? 0 : max(0, sin(t * (2.6 + k * 0.7) + k * 2)) * 2.2;
+          ctx.globalAlpha = clamp((0.34 - LT.wet) * 7, 0, 1);
           ctx.fillStyle = lit(k === 1 ? '#8b93a6' : '#6f7a90'); ctx.beginPath(); ctx.ellipse(px, py - 4, 5, 3.1, dir * -0.2, 0, TAU); ctx.fill();
           ctx.beginPath(); ctx.moveTo(px - dir * 4, py - 5); ctx.lineTo(px - dir * 9, py - 2.6); ctx.lineTo(px - dir * 3.4, py - 2.4); ctx.fill();
           ctx.fillStyle = lit('#56607a'); ctx.beginPath(); ctx.arc(px + dir * 4, py - 7.6 + bob, 2.2, 0, TAU); ctx.fill();
@@ -2413,7 +2421,7 @@
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: steam off a manhole, traffic both ways
       var t = env.t, na = clamp((LT.night - 0.25) * 5, 0, 1), j, k, u, x, n, im, tt;
-      for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 62; if (x > va - 60 && x < vb + 60 && LT.wet < 0.6) smoke(ctx, x, 144, env, j + 5, 1.05); }
+      for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 62; if (x > va - 60 && x < vb + 60) smoke(ctx, x, 144, env, j + 5, 1.05); }
       if (env.reduced) {                                  // nothing sweeping past: a cab waits at the kerb instead
         for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 150; if (x > va - 150 && x < vb + 150) { putCar(ctx, cars[0], x, 172, 1, env); carLights(ctx, x, 172, 1, na * 0.6); } }
         return;
@@ -2423,7 +2431,7 @@
         tt = t + [0, 3.1, 1.3, 5.2][k]; n = floor(tt / T); u = (tt - n * T) / dur;
         if (u >= 1 || H(n, 950 + k) < 0.12) continue;
         im = cars[floor(H(n, 960 + k) * cars.length)]; x = lerp(va - 190, vb + 190, near ? 1 - u : u);
-        putCar(ctx, im, x, near ? 252 : 174, near ? -1 : 1, env); carLights(ctx, x, near ? 252 : 174, near ? -1 : 1, na);
+        putCar(ctx, im, x, near ? 252 : 174, near ? -1 : 1, env); carLights(ctx, x, near ? 252 : 174, near ? -1 : 1, na * clamp(min(u, 1 - u) * 14, 0, 1));
       }
     }, true);
   }
@@ -2855,13 +2863,15 @@
         flag(ctx, X + 1290 + 1, -176, 20, 11, lit(CRED), env, 3, true);
         flag(ctx, X + 1447 + 1, -150, 16, 9, lit('#ffd24a'), env, 4, true);
         for (k = 0; k < 2; k++) {                         // a bunch of balloons tied by the big top and the booth
-          x0 = X + (k ? 1040 : 778); if (x0 < va - 60 || x0 > vb + 60 || LT.wet > 0.4) continue;
+          x0 = X + (k ? 1040 : 778); if (x0 < va - 60 || x0 > vb + 60 || LT.wet > 0.5) continue;
+          ctx.globalAlpha = clamp((0.5 - LT.wet) * 6, 0, 1);  // taken in when it rains
           for (i = 0; i < 5; i++) {
             sw = env.reduced ? 0 : sin(t * 1.1 + i * 1.9 + k) * 2.4 + (env.wind || 0) * 9; x = x0 + (i - 2) * 8.4 + sw; y = -116 - (i % 2) * 13 - (i === 2 ? 9 : 0);
             ctx.strokeStyle = lit('#f4f0f6', 0.5); ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(x, y + 9); ctx.quadraticCurveTo(lerp(x, x0, 0.4), y + 40, x0, -66); ctx.stroke();
             ctx.fillStyle = lit(BAL[(i + k * 2) % 6]); ctx.beginPath(); ctx.ellipse(x, y, 7.6, 9.4, 0, 0, TAU); ctx.fill();
             ctx.fillStyle = 'rgba(255,255,255,.42)'; ctx.beginPath(); ctx.ellipse(x - 2.4, y - 3.8, 1.6, 2.8, -0.5, 0, TAU); ctx.fill();
           }
+          ctx.globalAlpha = 1;
         }
       }
       ctx.lineWidth = 0.7; ctx.strokeStyle = lit('#4a3f58');
