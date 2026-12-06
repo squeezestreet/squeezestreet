@@ -2,7 +2,7 @@
  *   SS.Vehicles.drawTruck(ctx, look, opts)   side view, origin on the ground under the middle, facing +x, ~360 units long.
  *       look = state.custom.truck (missing fields fall back to DATA.customDefaults().truck)
  *       opts { open 0..1 (awning, default 1), driving 0..1, wheel radians, night 0..1, warm 0..1 (golden hour), wet 0..1 (rain),
- *              t seconds, price, vendor bool, driver bool, pitch radians (suspension, nose down is positive),
+ *              t seconds, price, vendor bool, driver bool, pitch radians (suspension, nose down is positive), honk 0..1 (one beat of the horn),
  *              env (SS.env, for the shadow; left out = plain daylight), reduced }
  *   SS.Vehicles.drawCar(ctx, opts)           Mom's family car, same conventions, ~265 long;
  *       opts { wheel, door 0..1, driver bool, driving 0..1, night, wet, t, pitch, env, reduced }
@@ -162,8 +162,9 @@
     return fallback ? opt(list, fallback) : null;
   }
   /** a look's ids resolved to colours, read defensively (old saves, half-made looks, unknown ids) */
+  var DEFS = null;
   function resolve(look) {
-    var C = (DATA.custom && DATA.custom.truck) || {}, d = DATA.customDefaults ? DATA.customDefaults().truck : {}, l = look || {};
+    var C = (DATA.custom && DATA.custom.truck) || {}, d = DEFS || (DEFS = DATA.customDefaults ? DATA.customDefaults().truck : {}), l = look || {};
     var paint = opt(C.paint, l.paint, d.paint), acc = opt(C.accent, l.accent, d.accent), aw = opt(C.awning, l.awning, d.awning);
     var name = typeof l.name === 'string' ? l.name : (d.name || 'SQUEEZE STREET');
     return { paint: (paint && paint.color) || PAL.lemon, gold: !!(paint && paint.id === 'gold'), accent: (acc && acc.color) || '#ffffff', awning: (aw && aw.colors) || [PAL.coral, '#ffffff'],
@@ -193,7 +194,7 @@
   function momFigure(ctx, s, phase, breath, carry, wave, seated) {
     var H = W.CHAR_H * s, r = 0.165 * H, top, cy, by;
     MOM.s = s; MOM_O.phase = phase; MOM_O.breath = breath; MOM_O.hideLegs = !!seated;
-    MOM_O.armUp = carry ? 0.42 : wave ? 0.86 + 0.14 * Math.sin(wave * 13) : 0;
+    MOM_O.armUp = carry ? 0.42 : wave ? 0.78 + 0.22 * Math.sin(wave * 8) : 0;
     top = person(ctx, MOM, MOM_O) || 0.99 * H;
     if (carry) {                                                     // hugged to her chest, a hand round the front
       groceryBags(ctx, 0.05 * H, -0.36 * H, H);
@@ -228,12 +229,13 @@
 
   /* ------------------------------------------------------------------ parts every vehicle shares */
   /** a wheel standing on y = 0: the tread and the rim's holes turn with it, the highlights stay put (the light does not turn) */
+  var treads = {}, SOLID = [];
   function wheel(ctx, x, r, rot, hub) {
-    var y = -r, c = TAU * r * 0.86 / 28, i, a;
+    var y = -r, i, a;
     circ(ctx, x, y, r, TYRE, 3.5);
     ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
-    ctx.setLineDash([c, c]); ctx.lineCap = 'butt'; ctx.strokeStyle = TREAD; ctx.lineWidth = r * 0.14;
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.84, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'round';
+    ctx.setLineDash(treads[r] || (treads[r] = [TAU * r * 0.84 / 28, TAU * r * 0.84 / 28])); ctx.lineCap = 'butt'; ctx.strokeStyle = TREAD; ctx.lineWidth = r * 0.14;   // 14 blocks round the tyre
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.84, 0, TAU); ctx.stroke(); ctx.setLineDash(SOLID); ctx.lineCap = 'round';
     circ(ctx, 0, 0, r * 0.56, hub, 2.5);
     ctx.fillStyle = TYRE; ctx.beginPath();
     for (i = 0; i < 5; i++) { a = i * TAU / 5; ctx.moveTo(Math.cos(a) * r * 0.34 + r * 0.1, Math.sin(a) * r * 0.34); ctx.arc(Math.cos(a) * r * 0.34, Math.sin(a) * r * 0.34, r * 0.1, 0, TAU); }
@@ -245,10 +247,11 @@
   }
   /** the shared contact shadow, flattened to lie under a long vehicle, and a darker patch where each tyre meets the road */
   function carShadow(ctx, w, wheels, r, env) {
-    var wet = env && env.weather ? env.weather.wet || 0 : 0, i;
+    var wet = env && env.weather ? env.weather.wet || 0 : 0, ga = ctx.globalAlpha, i;
     ctx.save(); ctx.scale(1, 0.2); ART.shadow(ctx, 0, 6, w, env); ctx.restore();
-    ctx.fillStyle = 'rgba(27,31,59,' + (0.26 * (1 - 0.6 * wet)).toFixed(3) + ')';
+    ctx.globalAlpha = ga * 0.26 * (1 - 0.6 * wet); ctx.fillStyle = INK;
     for (i = 0; i < wheels.length; i++) { ctx.beginPath(); ctx.ellipse(wheels[i], 1, r * 0.95, 3.4, 0, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = ga;
   }
   /** a head lamp after dark: a halo on the lens, a beam ahead and its pool on the road (x, y: the lens; k: lamp size) */
   function headBeam(ctx, x, y, k, a) {
@@ -276,6 +279,13 @@
       ctx.moveTo(px, py); ctx.lineTo(px - 3.5, py - 2 + u * 6);
     }
     ctx.stroke(); ctx.globalAlpha = ga;
+  }
+  /** sound you can see: three arcs spreading from (x, y); ph 0..1 is one beat */
+  function waves(ctx, x, y, ph) {
+    var ga = ctx.globalAlpha, i, u;
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    for (i = 0; i < 3; i++) { u = (ph + i / 3) % 1; ctx.globalAlpha = ga * (1 - u); ctx.beginPath(); ctx.arc(x, y, 12 + u * 30, -0.6, 0.6); ctx.stroke(); }
+    ctx.globalAlpha = ga;
   }
   /** rain running off an edge at height y0 between x0 and x1 and dripping to the ground */
   function drips(ctx, t, x0, x1, y0, amt) {
@@ -405,7 +415,7 @@
   function crownPath(ctx) { ctx.beginPath(); for (var c = 0; c < CROWN.length; c++) ctx.lineTo(CROWN[c][0], CROWN[c][1]); ctx.closePath(); }
   /** what rides on the roof. Each one idles on its own loop and leans with the suspension (sway, radians), a little more than the body does. */
   function topperArt(ctx, L, t, reduced, open, sway) {
-    var bob = reduced ? 0 : Math.sin(t * 2.2) * 2, x = -42, i, u, ga = ctx.globalAlpha;
+    var bob = reduced ? 0 : Math.sin(t * 2.2) * 2, x = -42, i, u;
     if (L.topper === 'none') return;
     box(ctx, x - 26, -220, 52, 10, 4, METAL, 2.5);                                              // roof mount
     line(ctx, x - 20, -216.5, x + 8, -216.5, 'rgba(255,255,255,.8)', 1.8);
@@ -474,11 +484,7 @@
       ctx.fillStyle = SHADE; ctx.beginPath(); ctx.moveTo(-14, 2); ctx.lineTo(26, 8); ctx.lineTo(26, 26); ctx.lineTo(-14, 9); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.ellipse(26, 0, 6, 26, 0, 0, TAU); ink(ctx, METAL, 3);
       box(ctx, -24, -10, 12, 20, 4, PAL.asphalt, 2.5);
-      if (call) {                                                                                // it calls out while trading
-        ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-        for (i = 0; i < 3; i++) { u = (t * 1.2 + i / 3) % 1; ctx.globalAlpha = ga * (1 - u); ctx.beginPath(); ctx.arc(30, 0, 12 + u * 30, -0.6, 0.6); ctx.stroke(); }
-        ctx.globalAlpha = ga;
-      }
+      if (call) waves(ctx, 30, 0, (t * 1.2) % 1);                                                // it calls out while trading
       ctx.restore();
     }
   }
@@ -531,7 +537,7 @@
     box(ctx, 94, -124, 14, 5, 2.5, L.accent, 2);
     circ(ctx, 118, -94, 18, '#ffffff', 2.5);
     if (SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, 118, -95, 32);
-    for (i = 0; i < 3; i++) circ(ctx, 62 + i * 12, -213, 3.2, lamps && night > 0.05 ? tint(PAL.lemonDeep, 0.5) : PAL.lemonDeep, 2);   // clearance lamps
+    for (i = 0; i < 3; i++) circ(ctx, 62 + i * 12, -213, 3.2, night > 0.05 ? tint(PAL.lemonDeep, 0.5) : PAL.lemonDeep, 2);   // clearance lamps: on all night, parked or not
     circ(ctx, 172, -100, 10, METAL, 2.5); circ(ctx, 172, -100, 6.2, lamps && night > 0.05 ? '#ffffff' : PAL.lemonPale, 0);     // head lamp
     ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(172, -100, 8, Math.PI * 1.1, Math.PI * 1.5); ctx.stroke();
     box(ctx, 167, -85, 11, 6, 3, PAL.lemonDeep, 2);                                                                          // indicator
@@ -630,10 +636,11 @@
     topperArt(ctx, L, t, red, open, pitch * 5);
     if (lit) {
       glow(ctx, '#ff5a4a', -186, -90, 18, night * (lamps ? 0.8 : 0.3));
-      if (lamps) for (i = 0; i < 3; i++) glow(ctx, PAL.lemonDeep, 62 + i * 12, -215, 9, night * 0.8);
+      for (i = 0; i < 3; i++) glow(ctx, PAL.lemonDeep, 62 + i * 12, -215, 9, night * (lamps ? 0.8 : 0.55));
     }
     ctx.restore();
     if (lit) headBeam(ctx, 176, -100, 1, night * (lamps ? 1 : 0));
+    if (opts.honk > 0 && opts.honk < 1 && !red) waves(ctx, 192, -92, opts.honk);                   // the horn, as it pulls out
     for (i = 0; i < 2; i++) wheel(ctx, WHEELS[i], WHEEL_R, rot, L.gold ? PAL.gold : L.accent === INK ? METAL : mix(L.accent, '#e6e9f5', 0.4));
     if (wet > 0.05 && !red) {
       drips(ctx, t, pEase > 0.5 ? WIN.x0 - 16 : -176, pEase > 0.5 ? WIN.x1 + 16 : 176, pEase > 0.5 ? WIN.y0 + 6 : -36, wet);
@@ -810,7 +817,7 @@
     var st = SS.state, look = st && st.custom && st.custom.truck;
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
     drawTruck(ctx, look, { open: 0, driving: going, wheel: tk.wheel, night: L.night, warm: L.warm, wet: env.weather ? env.weather.wet : 0, t: env.t, reduced: env.reduced,
-      driver: tk.mode !== PARKED, vendor: false, pitch: tk.sus.p, env: env });
+      driver: tk.mode !== PARKED, vendor: false, pitch: tk.sus.p, honk: tk.mode === LEAVE ? (tk.t - 0.35) / 0.5 : 0, env: env });
     ctx.restore();
   }
   SS.on('truck:depart', function (p) {
@@ -1073,9 +1080,10 @@
     for (i = 0; i < 6; i++) fill(g, i % 2 ? a : b, x - s * 0.7 + i * s * 0.2333, y - s * 0.28, s * 0.2333 + 0.5, s * 0.28);
     poly(g, 'rgba(27,31,59,.16)', [x, y - s, x + s * 0.7, y - s * 0.28, x + s * 0.7, y, x + s * 0.1, y, x + s * 0.1, y - s * 0.28]);
     fill(g, 'rgba(27,31,59,.14)', x - s * 0.7, y - s * 0.28, s * 1.4, 2);
-    fill(g, PAL.inkSoft, x - 0.8, y - s - 9, 1.6, 9); poly(g, PAL.berry, [x + 1, y - s - 9, x + 9, y - s - 6.5, x + 1, y - s - 4]);
+    fill(g, PAL.inkSoft, x - 0.8, y - s * 1.22, 1.6, s * 0.22); poly(g, PAL.berry, [x + 1, y - s * 1.22, x + s * 0.22, y - s * 1.16, x + 1, y - s * 1.1]);
   }
-  // per city: night (0..1, lights the truck), back(g,w,h), side(g,w,h,dx) roadside strip, front(g,w,h) pavement, live(ctx,w,h,t) moving bits
+  // per city: night (0..1, lights the truck), back(g,w,h), side(g,w,h,dx) roadside strip, front(g,w,h) pavement, live(ctx,w,h,t) moving bits,
+  // cloud / under (cloud colours when the sky is not blue), sun [x, y] (where back painted it, when not the usual spot)
   var CITY = {
     home: { back: function (g, w, h) {
       sky(g, w, h, '#58b9f5', '#cdeeff');
@@ -1083,7 +1091,7 @@
       tree(g, w * 0.305, h * 0.6, h * 0.42, '#4f9a55'); tree(g, w * 0.99, h * 0.6, h * 0.36, '#5aa860');
       for (var i = 0; i < 3; i++) house(g, w * (0.035 + i * 0.345), h * 0.38, w * 0.23, h * HZ, WALLS[i], ROOFS[i], ROOFS[(i + 2) % 4]);
       verge(g, w, h, GRASS);
-      fill(g, '#ffffff', 0, h * 0.573, w, 2.2); for (var p = 0; p < w; p += 6.5) { fill(g, '#ffffff', p, h * 0.552, 3.2, h * 0.056); fill(g, 'rgba(27,31,59,.12)', p + 2.2, h * 0.556, 1, h * 0.05); }   // the picket fence
+      fill(g, '#ffffff', 0, h * 0.573, w, h * 0.011); for (var p = 0, pw = w / 64; p < w; p += pw) { fill(g, '#ffffff', p, h * 0.552, pw * 0.5, h * 0.056); fill(g, 'rgba(27,31,59,.12)', p + pw * 0.36, h * 0.556, pw * 0.14, h * 0.05); }   // the picket fence
       road(g, w, h, '#efe9dd', '#626a77', '#f2d36b');
     }, side: function (g, w, h, dx) {
       canopy(g, dx + w * 0.3, h * 0.615, h * 0.04, '#4f9a55'); lamp(g, dx + w * 0.62, h * R0, h * 0.28, '#2f4a3c'); canopy(g, dx + w * 0.9, h * 0.62, h * 0.034, '#5aa860');
@@ -1136,7 +1144,7 @@
       pine(g, dx + w * 0.58, h * R0, h * 0.34, '#2c6a48'); pine(g, dx + w * 0.86, h * R0, h * 0.24, '#3f8a55');
     }, front: function (g, w, h) { walk(g, w, h, '#b9a47e', 'rgba(90,70,40,.25)'); } },
 
-    dust: { cloud: '#fff0dc', under: '#f7c9a2', back: function (g, w, h) {
+    dust: { cloud: '#fff0dc', under: '#f7c9a2', sun: [0.15, 0.3], back: function (g, w, h) {
       sky(g, w, h, '#ff9d5c', '#ffd49a', '#ffe9c0', '#fff3cf', 0.15, 0.3);
       poly(g, '#f3bd8f', [w * 0.4, h * 0.6, w * 0.44, h * 0.47, w * 0.52, h * 0.47, w * 0.55, h * 0.6]); poly(g, '#f3bd8f', [w * 0.74, h * 0.6, w * 0.77, h * 0.44, w * 0.83, h * 0.44, w * 0.86, h * 0.6]);   // far buttes in the haze
       mesa(g, w, h, 0, 0.27, 0.35, '#e8a06a'); mesa(g, w, h, 0.56, 0.74, 0.42, '#e8a06a'); mesa(g, w, h, 0.29, 0.5, 0.27, '#c8643c'); mesa(g, w, h, 0.84, 1.02, 0.38, '#c8643c');
@@ -1258,13 +1266,13 @@
       sky(g, w, h, '#62c0fb', '#effaff'); hills(g, w, h * 0.55, h * 0.06, w * 0.6, 5, '#a9d6a0', h, '#c8e8b8');
       tent(g, h, w * 0.6, h * 0.17, PAL.grape, '#ffffff'); tent(g, h, w * 0.14, h * 0.21, PAL.coral, '#ffffff'); tent(g, h, w * 0.4, h * 0.27, PAL.sky, PAL.lemon);
       g.strokeStyle = PAL.inkSoft; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, h * 0.3); g.quadraticCurveTo(w * 0.25, h * 0.4, w * 0.5, h * 0.3); g.stroke();
-      for (var f = 0; f < 9; f++) { var fx = w * (0.03 + f * 0.052), fy = h * 0.3 + Math.sin(f / 9 * Math.PI) * h * 0.05; poly(g, [PAL.coral, PAL.lemon, PAL.leaf, PAL.sky][f % 4], [fx, fy, fx + 8, fy, fx + 4, fy + 9]); }
+      for (var f = 0; f < 9; f++) { var fx = w * (0.03 + f * 0.052), fy = h * 0.3 + Math.sin(f / 9 * Math.PI) * h * 0.05; poly(g, [PAL.coral, PAL.lemon, PAL.leaf, PAL.sky][f % 4], [fx, fy, fx + h * 0.04, fy, fx + h * 0.02, fy + h * 0.045]); }
       var cx = w * 0.82, r = h * 0.22;                                                                                                       // the wheel's legs (the wheel itself turns, below)
       g.strokeStyle = '#ffffff'; g.lineWidth = 3.5; g.beginPath(); g.moveTo(cx - r * 0.5, h * 0.6); g.lineTo(cx, h * 0.3); g.lineTo(cx + r * 0.5, h * 0.6); g.stroke();
       g.strokeStyle = 'rgba(27,31,59,.14)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx + 1.5, h * 0.3); g.lineTo(cx + r * 0.5 + 1.5, h * 0.6); g.stroke();
       verge(g, w, h, '#8fd16a'); road(g, w, h, '#e9dfc8', '#b49a7a', null);
     }, side: function (g, w, h, dx) {
-      for (var i = 0; i < 3; i++) { var x = dx + w * (0.12 + i * 0.33); fill(g, '#ffffff', x, h * (R0 - 0.2), 2, h * 0.2); poly(g, [PAL.berry, PAL.lemon, PAL.sky][i], [x + 2, h * (R0 - 0.2), x + 16, h * (R0 - 0.18), x + 2, h * (R0 - 0.16)]); }
+      for (var i = 0; i < 3; i++) { var x = dx + w * (0.12 + i * 0.33); fill(g, '#ffffff', x, h * (R0 - 0.2), 2, h * 0.2); poly(g, [PAL.berry, PAL.lemon, PAL.sky][i], [x + 2, h * (R0 - 0.2), x + 2 + h * 0.07, h * (R0 - 0.18), x + 2, h * (R0 - 0.16)]); }
       for (var b = 0; b < 3; b++) { var bx = dx + w * (0.5 + b * 0.03), c = [PAL.coral, PAL.grape, PAL.leaf][b]; g.strokeStyle = 'rgba(27,31,59,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(bx, h * (R0 - 0.02)); g.lineTo(bx + 2, h * (R0 - 0.16)); g.stroke(); disc(g, bx + 2, h * (R0 - 0.19), h * 0.03, c); disc(g, bx + 2 - h * 0.01, h * (R0 - 0.2), h * 0.009, tint(c, 0.6)); }
     }, front: function (g, w, h) {                                                                                                           // trodden grass with daisies
       var y = h * (R1 + 0.022), i, x, yy;
@@ -1275,8 +1283,8 @@
       var cx = w * 0.82, cy = h * 0.3, r = h * 0.22, i, a;
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
       ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(cx, cy, r * 0.8, 0, TAU); for (i = 0; i < 8; i++) { a = t * 0.4 + i * TAU / 8; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } ctx.stroke();
-      for (i = 0; i < 8; i++) { a = t * 0.4 + i * TAU / 8; ctx.fillStyle = [PAL.coral, PAL.lemon, PAL.leaf, PAL.sky][i % 4]; ctx.fillRect(cx + Math.cos(a) * r - 5, cy + Math.sin(a) * r, 10, 8); ctx.fillStyle = 'rgba(27,31,59,.16)'; ctx.fillRect(cx + Math.cos(a) * r + 2, cy + Math.sin(a) * r, 3, 8); }
-      disc(ctx, cx, cy, 4.5, PAL.berry);
+      for (i = 0; i < 8; i++) { a = t * 0.4 + i * TAU / 8; ctx.fillStyle = [PAL.coral, PAL.lemon, PAL.leaf, PAL.sky][i % 4]; ctx.fillRect(cx + Math.cos(a) * r - r * 0.13, cy + Math.sin(a) * r, r * 0.26, r * 0.2); ctx.fillStyle = 'rgba(27,31,59,.16)'; ctx.fillRect(cx + Math.cos(a) * r + r * 0.05, cy + Math.sin(a) * r, r * 0.08, r * 0.2); }
+      disc(ctx, cx, cy, r * 0.11, PAL.berry);
     } },
 
     neon: { night: 0.85, back: function (g, w, h) {
@@ -1366,6 +1374,7 @@
       x = ((hash(i + 20 + id.length * 7) * (w + h * 0.5) + tt * (4 + i * 2.5)) % (w + h * 0.5)) - h * 0.25;
       cloud(ctx, x, h * (0.09 + (i % 2) * 0.1 + (i > 1 ? 0.04 : 0)), h * (0.062 + (i % 2) * 0.018), grey ? '#e3e8f1' : C.cloud || '#ffffff', grey ? '#b9c2d4' : C.under || '#cfe4f7');
     }
+    if (grey && !C.night) cloud(ctx, w * (C.sun ? C.sun[0] : 0.12) + h * 0.02, h * (C.sun ? C.sun[1] : 0.14) + h * 0.03, h * 0.1, '#e3e8f1', '#b9c2d4');             // and a bank of it sits over the sun
     if (C.live) C.live(ctx, w, h, tt);
     var so = travel ? (tt * speed * 0.6) % w : 0, fo = travel ? (tt * speed) % w : 0;
     ctx.drawImage(side, -so, 0, w, h); if (so) ctx.drawImage(side, w - so, 0, w, h);
