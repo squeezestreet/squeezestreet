@@ -1115,9 +1115,9 @@
       g.fillStyle = vg(g, h * 0.25, h * 0.6, '#d6f0ff', '#6fc0f0'); g.fillRect(w * 0.805, h * 0.25, w * 0.045, h * 0.36);
       g.fillStyle = 'rgba(255,255,255,.85)'; for (var k = 0; k < 4; k++) g.fillRect(w * 0.811 + k * w * 0.01, h * 0.265, 1.4, h * 0.3);
       disc(g, w * 0.805, h * 0.6, h * 0.03, '#ffffff'); disc(g, w * 0.83, h * 0.595, h * 0.038, '#ffffff'); disc(g, w * 0.855, h * 0.6, h * 0.028, '#ffffff');
-      fill(g, '#f3ecdc', w * 0.5, h * 0.22, w * 0.05, h * 0.38); fill(g, DIM, w * 0.535, h * 0.22, w * 0.015, h * 0.38);                         // the church
-      poly(g, '#7d6180', [w * 0.493, h * 0.225, w * 0.525, h * 0.09, w * 0.557, h * 0.225]); poly(g, LITE, [w * 0.493, h * 0.225, w * 0.525, h * 0.09, w * 0.527, h * 0.12, w * 0.505, h * 0.225]);
-      disc(g, w * 0.525, h * 0.3, h * 0.018, '#8eb4cc');
+      fill(g, '#f3ecdc', w * 0.275, h * 0.22, w * 0.05, h * 0.38); fill(g, DIM, w * 0.31, h * 0.22, w * 0.015, h * 0.38);                        // the church, clear of whatever rides on the truck's roof
+      poly(g, '#7d6180', [w * 0.268, h * 0.225, w * 0.3, h * 0.09, w * 0.332, h * 0.225]); poly(g, LITE, [w * 0.268, h * 0.225, w * 0.3, h * 0.09, w * 0.302, h * 0.12, w * 0.28, h * 0.225]);
+      disc(g, w * 0.3, h * 0.3, h * 0.018, '#8eb4cc');
       var cols = ['#c9634f', '#f3e2c0', '#e9b93a', '#5f9e55'], xs = [0.02, 0.2, 0.575, 0.93];
       for (var i = 0; i < 4; i++) {                                                                                                          // shop fronts with striped awnings
         var x = w * xs[i], bw = w * 0.17, by = h * (0.35 + 0.04 * (i % 2));
@@ -1169,7 +1169,7 @@
         fill(g, LITE, x - s * 0.055, y - s * 0.94, s * 0.04, s * 0.88); fill(g, DIM, x + s * 0.02, y - s * 0.94, s * 0.06, s * 0.94);
         disc(g, x, y - s, s * 0.05, PAL.berry);                                                       // in flower
       };
-      cactus(dx + w * 0.16, h * 0.24); cactus(dx + w * 0.7, h * 0.3);
+      cactus(dx + w * 0.16, h * 0.24); cactus(dx + w * 0.86, h * 0.3);
       for (var i = 0; i < 3; i++) { fill(g, '#8a6a4c', dx + w * (0.36 + i * 0.07), h * (R0 - 0.07), 3, h * 0.07); fill(g, DIM, dx + w * (0.36 + i * 0.07) + 1.8, h * (R0 - 0.07), 1.2, h * 0.07); }
       fill(g, '#8a6a4c', dx + w * 0.36, h * (R0 - 0.06), w * 0.14 + 3, 2); fill(g, '#8a6a4c', dx + w * 0.36, h * (R0 - 0.035), w * 0.14 + 3, 2);
     }, front: function (g, w, h) { walk(g, w, h, '#f2d49b', 'rgba(160,110,50,.2)'); } },
@@ -1199,7 +1199,7 @@
         for (k = 0; k < 6; k++) { a = -Math.PI * (0.04 + k * 0.184); g.fillStyle = k < 3 ? '#2c8a4c' : '#3fb565'; g.beginPath(); g.ellipse(tx + Math.cos(a) * s * 0.22, ty + Math.sin(a) * s * 0.1 + s * 0.04, s * 0.27, s * 0.06, a + Math.PI / 2 + 1.42, 0, TAU); g.fill(); }
         disc(g, tx - s * 0.02, ty + s * 0.03, s * 0.04, '#6b4a3a'); disc(g, tx + s * 0.04, ty + s * 0.05, s * 0.035, '#7a5238');
       };
-      palm(dx + w * 0.2, h * 0.34); palm(dx + w * 0.74, h * 0.3);
+      palm(dx + w * 0.2, h * 0.34); palm(dx + w * 0.85, h * 0.3);
       fill(g, '#8a6a4c', dx + w * 0.468, h * (R0 - 0.07), 2, h * 0.07); fill(g, '#8a6a4c', dx + w * 0.51, h * (R0 - 0.07), 2, h * 0.07);       // the lifeguard's hut
       fill(g, '#ffffff', dx + w * 0.46, h * (R0 - 0.15), w * 0.06, h * 0.085); fill(g, DIM, dx + w * 0.505, h * (R0 - 0.15), w * 0.015, h * 0.085);
       fill(g, PAL.coral, dx + w * 0.452, h * (R0 - 0.172), w * 0.076, h * 0.026); fill(g, LITE, dx + w * 0.452, h * (R0 - 0.172), w * 0.076, 1.5);
@@ -1234,7 +1234,7 @@
       verge(g, w, h, '#b8bcc6'); road(g, w, h, PAL.lemon, '#575d68', '#ffffff');
     }, side: function (g, w, h, dx) {
       for (var i = 0; i < 3; i++) { var x = dx + w * (0.1 + i * 0.33); fill(g, '#3d4a5c', x, h * (R0 - 0.04), w * 0.025, h * 0.04); fill(g, PAL.lemon, x, h * (R0 - 0.04), w * 0.025, 2); fill(g, 'rgba(255,255,255,.25)', x, h * (R0 - 0.04), w * 0.006, h * 0.04); }
-      lamp(g, dx + w * 0.3, h * R0, h * 0.26, '#3d4a5c'); lamp(g, dx + w * 0.8, h * R0, h * 0.26, '#3d4a5c');
+      lamp(g, dx + w * 0.26, h * R0, h * 0.26, '#3d4a5c'); lamp(g, dx + w * 0.84, h * R0, h * 0.26, '#3d4a5c');
     }, front: function (g, w, h) { walk(g, w, h, '#c3c7cf', 'rgba(60,66,80,.25)'); for (var x = 0; x < w; x += w / 20) fill(g, Math.round(x / (w / 20)) % 2 ? INK : PAL.lemon, x, h * (R1 + 0.022), w / 20 + 0.5, 3); },
     live: function (ctx, w, h, t) {                                                                                                          // gulls wheel over the docks
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.beginPath();
@@ -1259,7 +1259,7 @@
       verge(g, w, h, GRASS); road(g, w, h, '#efe9dd', '#5d6470', '#ffffff');
     }, side: function (g, w, h, dx) {
       for (var i = 0; i < 3; i++) { var x = dx + w * (0.15 + i * 0.33); poly(g, '#3f7d4a', [x, h * (R0 - 0.14), x + w * 0.026, h * R0, x - w * 0.026, h * R0]); poly(g, tint('#3f7d4a', 0.2), [x, h * (R0 - 0.14), x - w * 0.026, h * R0, x - w * 0.008, h * R0]); }
-      lamp(g, dx + w * 0.32, h * R0, h * 0.26, '#2e3440'); lamp(g, dx + w * 0.65, h * R0, h * 0.26, '#2e3440');
+      lamp(g, dx + w * 0.27, h * R0, h * 0.26, '#2e3440'); lamp(g, dx + w * 0.84, h * R0, h * 0.26, '#2e3440');
     }, front: function (g, w, h) { walk(g, w, h, '#e6e0d4', 'rgba(110,102,90,.3)'); },
     live: function (ctx, w, h, t) {                                                                                                          // the flag flies
       var x = w * 0.56 + 1, y = h * 0.032, fw = w * 0.04, fh = h * 0.034, i, s;
@@ -1273,7 +1273,7 @@
 
     bloom: { back: function (g, w, h) {
       sky(g, w, h, '#62c0fb', '#effaff'); hills(g, w, h * 0.55, h * 0.06, w * 0.6, 5, '#a9d6a0', h, '#c8e8b8');
-      tent(g, h, w * 0.6, h * 0.17, PAL.grape, '#ffffff'); tent(g, h, w * 0.14, h * 0.21, PAL.coral, '#ffffff'); tent(g, h, w * 0.4, h * 0.27, PAL.sky, PAL.lemon);
+      tent(g, h, w * 0.6, h * 0.17, PAL.grape, '#ffffff'); tent(g, h, w * 0.14, h * 0.21, PAL.coral, '#ffffff'); tent(g, h, w * 0.3, h * 0.27, PAL.sky, PAL.lemon);
       g.strokeStyle = PAL.inkSoft; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, h * 0.3); g.quadraticCurveTo(w * 0.25, h * 0.4, w * 0.5, h * 0.3); g.stroke();
       for (var f = 0; f < 9; f++) { var fx = w * (0.03 + f * 0.052), fy = h * 0.3 + Math.sin(f / 9 * Math.PI) * h * 0.05; poly(g, [PAL.coral, PAL.lemon, PAL.leaf, PAL.sky][f % 4], [fx, fy, fx + h * 0.04, fy, fx + h * 0.02, fy + h * 0.045]); }
       var cx = w * 0.82, r = h * 0.22;                                                                                                       // the wheel's legs (the wheel itself turns, below)
@@ -1324,14 +1324,14 @@
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = on ? PAL.berry : '#7a3a5a';
       rr(ctx, w * 0.09, h * 0.25, w * 0.1, h * 0.08, 4); ctx.stroke();
       ctx.strokeStyle = on ? PAL.lemon : '#7a6a3a'; ctx.beginPath(); ctx.ellipse(w * 0.14, h * 0.29, w * 0.022, h * 0.022, 0, 0, TAU); ctx.moveTo(w * 0.114, h * 0.29); ctx.lineTo(w * 0.166, h * 0.29); ctx.stroke();   // a lemon in lights
-      ctx.strokeStyle = '#7df3ff'; ctx.beginPath(); ctx.arc(w * 0.46, h * 0.2, h * 0.04, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#7df3ff'; ctx.beginPath(); ctx.arc(w * 0.64, h * 0.17, h * 0.04, 0, TAU); ctx.stroke();
       for (i = 0; i < 3; i++) {
         a = 0.35 + 0.65 * Math.max(0, Math.sin(t * 5 - i * 1.1)); ctx.globalAlpha = ga * a; ctx.strokeStyle = PAL.lemon;
         ctx.beginPath(); ctx.moveTo(w * (0.8 + i * 0.03), h * 0.25); ctx.lineTo(w * (0.815 + i * 0.03), h * 0.28); ctx.lineTo(w * (0.8 + i * 0.03), h * 0.31); ctx.stroke();
       }
       ctx.globalAlpha = ga;
       if (on) glow(ctx, PAL.berry, w * 0.14, h * 0.29, h * 0.13, 0.7);
-      glow(ctx, '#7df3ff', w * 0.46, h * 0.2, h * 0.1, 0.6); glow(ctx, PAL.lemon, w * 0.83, h * 0.28, h * 0.1, 0.5);
+      glow(ctx, '#7df3ff', w * 0.64, h * 0.17, h * 0.1, 0.6); glow(ctx, PAL.lemon, w * 0.83, h * 0.28, h * 0.1, 0.5);
     } }
   };
   var SHIRTS = [PAL.coral, PAL.sky, PAL.leaf, PAL.grape, '#ff9f43', PAL.berry, '#2fb7a8'], SKINS = ['#ffe0c2', '#f2c29b', '#d29a6a', '#b07a4f', '#8f5d3b'];
