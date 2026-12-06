@@ -800,7 +800,7 @@
       tk.mode = PARKED;
     } else tk.mode = NONE;
     if (tk.mode === NONE || was == null || env.reduced) { tk.vel = tk.acc = tk.sus.p = tk.sus.v = 0; }
-    else ride(tk, was, tk.x, dt, 7e-5);
+    else ride(tk, was, tk.x, dt, 6e-5);
   }
   function drawSceneTruck(ctx, view, env, L) {
     if (tk.mode === NONE || tk.x == null) return;
@@ -973,8 +973,8 @@
     g.save(); g.beginPath(); g.rect(x - s * 2, y - s * 2, s * 4, s * 2.36); g.clip();
     for (var p = 0; p < 2; p++) {
       g.fillStyle = p ? col : under; g.beginPath();
-      g.arc(x - s * 0.72, y + s * 0.1, s * 0.46, 0, TAU); g.arc(x - s * 0.1, y - s * 0.2 + (p ? 0 : s * 0.16), s * 0.7, 0, TAU); g.arc(x + s * 0.72, y + (p ? 0 : s * 0.14), s * 0.52, 0, TAU);
-      if (!p) g.rect(x - s * 1.1, y, s * 2.3, s * 0.4);
+      g.arc(x - s * 0.72, y + (p ? -s * 0.06 : s * 0.1), s * 0.46, 0, TAU); g.arc(x - s * 0.1, y + (p ? -s * 0.34 : -s * 0.04), s * 0.7, 0, TAU); g.arc(x + s * 0.72, y + (p ? -s * 0.14 : s * 0.1), s * 0.52, 0, TAU);
+      g.rect(x - s * 1.1, y + (p ? -s * 0.1 : 0), s * 2.3, s * 0.4);
       g.fill();
     }
     g.restore();
@@ -1092,11 +1092,12 @@
 
     maple: { back: function (g, w, h) {
       sky(g, w, h, '#69bbf0', '#e4f4ff'); hills(g, w, h * 0.42, h * 0.16, w * 0.9, 4, '#9bc28c', h, '#bcdcae');
-      poly(g, '#a9b4a4', [w * 0.71, h * 0.6, w * 0.75, h * 0.25, w * 0.87, h * 0.23, w * 0.92, h * 0.6]);                                        // the cliff and its falls
-      poly(g, tint('#a9b4a4', 0.25), [w * 0.71, h * 0.6, w * 0.75, h * 0.25, w * 0.79, h * 0.245, w * 0.77, h * 0.6]); poly(g, DIM, [w * 0.845, h * 0.235, w * 0.87, h * 0.23, w * 0.92, h * 0.6, w * 0.845, h * 0.6]);
-      g.fillStyle = vg(g, h * 0.24, h * 0.6, '#bfe6ff', '#6fc0f0'); g.fillRect(w * 0.795, h * 0.243, w * 0.04, h * 0.36);
-      g.fillStyle = 'rgba(255,255,255,.85)'; for (var k = 0; k < 4; k++) g.fillRect(w * 0.8 + k * w * 0.009, h * 0.26, 1.4, h * 0.3);
-      disc(g, w * 0.8, h * 0.6, h * 0.03, '#ffffff'); disc(g, w * 0.83, h * 0.6, h * 0.036, '#ffffff');
+      poly(g, '#a9b4a4', [w * 0.66, h * 0.6, w * 0.7, h * 0.4, w * 0.74, h * 0.36, w * 0.76, h * 0.26, w * 0.9, h * 0.24, w * 0.93, h * 0.33, w * 0.98, h * 0.38, w * 1.01, h * 0.6]);   // the cliff and its falls
+      poly(g, tint('#a9b4a4', 0.25), [w * 0.66, h * 0.6, w * 0.7, h * 0.4, w * 0.74, h * 0.36, w * 0.76, h * 0.26, w * 0.795, h * 0.255, w * 0.775, h * 0.6]); poly(g, DIM, [w * 0.855, h * 0.246, w * 0.9, h * 0.24, w * 0.93, h * 0.33, w * 0.98, h * 0.38, w * 1.01, h * 0.6, w * 0.855, h * 0.6]);
+      canopy(g, w * 0.775, h * 0.235, h * 0.03, '#5aa860'); canopy(g, w * 0.89, h * 0.215, h * 0.036, '#4f9a55'); canopy(g, w * 0.72, h * 0.36, h * 0.026, '#5aa860');
+      g.fillStyle = vg(g, h * 0.25, h * 0.6, '#d6f0ff', '#6fc0f0'); g.fillRect(w * 0.805, h * 0.25, w * 0.045, h * 0.36);
+      g.fillStyle = 'rgba(255,255,255,.85)'; for (var k = 0; k < 4; k++) g.fillRect(w * 0.811 + k * w * 0.01, h * 0.265, 1.4, h * 0.3);
+      disc(g, w * 0.805, h * 0.6, h * 0.03, '#ffffff'); disc(g, w * 0.83, h * 0.595, h * 0.038, '#ffffff'); disc(g, w * 0.855, h * 0.6, h * 0.028, '#ffffff');
       fill(g, '#f3ecdc', w * 0.5, h * 0.22, w * 0.05, h * 0.38); fill(g, DIM, w * 0.535, h * 0.22, w * 0.015, h * 0.38);                         // the church
       poly(g, '#7d6180', [w * 0.493, h * 0.225, w * 0.525, h * 0.09, w * 0.557, h * 0.225]); poly(g, LITE, [w * 0.493, h * 0.225, w * 0.525, h * 0.09, w * 0.527, h * 0.12, w * 0.505, h * 0.225]);
       disc(g, w * 0.525, h * 0.3, h * 0.018, '#8eb4cc');
@@ -1135,7 +1136,7 @@
       pine(g, dx + w * 0.58, h * R0, h * 0.34, '#2c6a48'); pine(g, dx + w * 0.86, h * R0, h * 0.24, '#3f8a55');
     }, front: function (g, w, h) { walk(g, w, h, '#b9a47e', 'rgba(90,70,40,.25)'); } },
 
-    dust: { back: function (g, w, h) {
+    dust: { cloud: '#fff0dc', under: '#f7c9a2', back: function (g, w, h) {
       sky(g, w, h, '#ff9d5c', '#ffd49a', '#ffe9c0', '#fff3cf', 0.15, 0.3);
       poly(g, '#f3bd8f', [w * 0.4, h * 0.6, w * 0.44, h * 0.47, w * 0.52, h * 0.47, w * 0.55, h * 0.6]); poly(g, '#f3bd8f', [w * 0.74, h * 0.6, w * 0.77, h * 0.44, w * 0.83, h * 0.44, w * 0.86, h * 0.6]);   // far buttes in the haze
       mesa(g, w, h, 0, 0.27, 0.35, '#e8a06a'); mesa(g, w, h, 0.56, 0.74, 0.42, '#e8a06a'); mesa(g, w, h, 0.29, 0.5, 0.27, '#c8643c'); mesa(g, w, h, 0.84, 1.02, 0.38, '#c8643c');
@@ -1362,8 +1363,8 @@
     ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
     ctx.drawImage(back, 0, 0, w, h);
     if (!C.night) for (i = 0; i < (grey ? 4 : 2); i++) {                                            // clouds drift over
-      x = ((hash(i + 20) * (w + h * 0.5) + tt * (4 + i * 2.5)) % (w + h * 0.5)) - h * 0.25;
-      cloud(ctx, x, h * (0.09 + (i % 2) * 0.1 + (i > 1 ? 0.04 : 0)), h * (0.062 + (i % 2) * 0.018), grey ? '#e3e8f1' : '#ffffff', grey ? '#b9c2d4' : '#d3e6f7');
+      x = ((hash(i + 20 + id.length * 7) * (w + h * 0.5) + tt * (4 + i * 2.5)) % (w + h * 0.5)) - h * 0.25;
+      cloud(ctx, x, h * (0.09 + (i % 2) * 0.1 + (i > 1 ? 0.04 : 0)), h * (0.062 + (i % 2) * 0.018), grey ? '#e3e8f1' : C.cloud || '#ffffff', grey ? '#b9c2d4' : C.under || '#cfe4f7');
     }
     if (C.live) C.live(ctx, w, h, tt);
     var so = travel ? (tt * speed * 0.6) % w : 0, fo = travel ? (tt * speed) % w : 0;
@@ -1380,7 +1381,7 @@
     ctx.restore();
     ctx.drawImage(front, -fo, h * 0.004, w, h); if (fo) ctx.drawImage(front, w - fo, h * 0.004, w, h);
     if (trade) {                                                                                   // a little line at the window; every 4 s someone leaves with a cup
-      var P = 4, n = Math.floor(tt / P), f = (tt % P) / P, step = f > 0.7 ? SS.smooth((f - 0.7) / 0.3) : 0, ck = k * 1.2, qx = tx - 30 * k, O = CUST_O;
+      var P = 4, n = Math.floor(tt / P), f = (tt % P) / P, step = f > 0.7 ? SS.smooth((f - 0.7) / 0.3) : 0, ck = k * 1.1, qx = tx - 30 * k, O = CUST_O;
       for (i = 3; i >= 0; i--) {
         var slot = i - step, leaving = i === 0 && step > 0, walking = step > 0 && !red, cl = custLook(n + i);
         x = qx - slot * 46 * ck;
