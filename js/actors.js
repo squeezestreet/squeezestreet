@@ -805,8 +805,8 @@
       w = c.state !== 'leave' ? 0 : st < 1.25 ? hump(st, 0.3, 1.2, 0.2) : mood > 0.1 && !red ? hump((t * 0.27 + n * 0.11) % 1, 0, 0.2, 0.05) : 0;
       if (GOOD[bt]) {                                        // loved it: a little hop, the cup held high
         busy = true; o.expr = bt === 'love' ? 'love' : bt === 'star' ? 'star' : 'beam';
-        q = hump(rt, 0, 1.5, 0.16); o.nx = SS.lerp(o.nx, 0.2 * H, q); o.ny = SS.lerp(o.ny, -0.13 * H, q); o.cupA = -0.18 * q;
-        if (bt === 'happy' || bt === 'tip') { o.fx = 0.18 * H; o.fy = 0.07 * H; o.fw = q; o.fthumb = q > 0.5; }
+        q = hump(rt, 0, 1.5, 0.16); o.nx = SS.lerp(o.nx, 0.3 * H, q); o.ny = SS.lerp(o.ny, 0.01 * H, q); o.cupA = -0.15 * q;                        // cheers: held out under the chin, never across the face
+        if (!o.fhold) { o.fhead = true; o.fx = 1.25 * r; o.fy = -1.15 * r + (red ? 0 : Math.sin(rt * 14) * 0.12 * r); o.fw = q; o.fthumb = q > 0.5; }   // and a thumbs up
         if (!red) {
           e = rt < 0.12 ? -rt / 0.12 : rt < 0.52 ? Math.sin(Math.PI * (rt - 0.12) / 0.4) : rt < 0.62 ? -(0.62 - rt) / 0.1 * 0.6 : rt < 1.0 && bt !== 'happy' ? Math.sin(Math.PI * (rt - 0.62) / 0.38) * 0.6 : 0;
           o.hop = Math.max(0, e) * 0.1 * H; o.sy = 1 + (e < 0 ? 0.09 * e : 0.05 * e);   // squash before and after, stretch in the air
@@ -814,7 +814,7 @@
       } else if (bt === 'sour') { busy = true; o.expr = 'sour'; q = Math.max(0, 1 - rt / 1.1); o.tilt = red ? 0 : 0.15 * Math.sin(rt * 30) * q; o.nx = 0.27 * H; o.ny = 0.1 * H; o.lean -= 0.07; o.sy = 1 - 0.05 * q; }
       else if (bt === 'sweet') { busy = true; o.expr = 'sweet'; o.fhead = true; o.fx = 1.3 * r + (red ? 0 : Math.sin(rt * 22) * 0.2 * r); o.fy = 0.5 * r; o.fw = hump(rt, 0, 1.7, 0.15); }
       else if (bt === 'warm') { busy = true; o.expr = 'warm'; o.fhead = true; o.fx = 1.35 * r + (red ? 0 : Math.sin(rt * 15) * 0.28 * r); o.fy = -0.05 * r; o.fw = hump(rt, 0, 2, 0.15); o.lean += 0.05; }
-      else if (bt === 'watery') { busy = true; o.expr = 'meh'; o.tilt = 0.2; o.nx = 0.14 * H; o.ny = 0.07 * H; o.cupA = -0.45; }       // peers into the cup
+      else if (bt === 'watery') { busy = true; o.expr = 'meh'; o.tilt = 0.22; o.nx = 0.2 * H; o.ny = 0.13 * H; o.cupA = -0.4; }       // peers into the cup
       else if (bt === 'meh') { busy = true; o.expr = 'meh'; q = hump(rt, 0, 1.4, 0.2); o.fx = 0.21 * H; o.fy = 0.17 * H; o.fw = q; o.nod = -2 * q; }   // a shrug
       else if (bt === 'pricey') { busy = true; o.expr = 'sad'; o.tilt = red ? 0 : 0.1 * Math.sin(rt * 9) * Math.max(0, 1 - rt / 1.4); }
       if (w > 0 && !busy) {                                  // sipping through the straw, eyes shut
@@ -995,7 +995,7 @@
     if (w === undefined) { if (map.size > 200) map.clear(); ctx.font = font; w = ctx.measureText(txt).width; map.set(txt, w); }
     return w;
   }
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { wBadge.clear(); wName.clear(); });
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { wBadge.clear(); wName.clear(); groupW = {}; });
   function pill(ctx, x, y, w, h, fill) { rr(ctx, x - w / 2, y - h / 2, w, h, h / 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke(); }
   function inkText(ctx, txt, x, y, fill, lw) { ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.strokeText(txt, x, y); ctx.fillStyle = fill; ctx.fillText(txt, x, y); }
   function flame(ctx, x, y, r, wob) {
@@ -2127,6 +2127,9 @@
     return (glows[col] = g);
   }
   function shoe(ctx, x, dy) { dy = dy || 0; box(ctx, x - 6, dy - 8, 18, 8, 4, '#ffffff'); ctx.fillStyle = INK; ctx.fillRect(x - 5, dy - 6.5, 5, 5); }
+  function dexLeg(ctx, x1, y1, x2, y2, far) {              // trouser leg with a knee, the far one in shade
+    bend(x1, y1, x2, y2, 23.2, 23.2, 1); chain(ctx, x1, y1, IK.x, IK.y, x2, y2, 10, far ? ART.shade(DEX.pants, 0.3) : DEX.pants);
+  }
   /** one arm: blazer sleeve in two parts, a shirt cuff and a hand. hand: 0 fist, 1 open palm, 2 thumb up, 3 finger gun, 4 beckoning finger */
   function arm(ctx, sx, sy, ex, ey, hx, hy, hand, fa) {
     limb(ctx, sx, sy, ex, ey, 9, DEX.blazer); limb(ctx, ex, ey, hx, hy, 8, DEX.blazer);
@@ -2148,19 +2151,19 @@
     var dn = pose === 10 ? SS.smooth((k - 0.64) / 0.36) : 0;   // the finger guns come down to rest over the ta-da's last 0.25 s
     var br = Math.sin(t * 2.2) * (red ? 0.6 : 1.3), lean = g ? g.lean : pose === 5 ? -0.14 : pose === 6 ? 0.06 : pose === 10 ? 0.06 * (1 - dn) : pose === 11 ? -0.06 : 0;
     var hip = -0.44 * H - bob, sh = -0.77 * H - br - bob, hy = -0.905 * H - br - bob, hr = 0.15 * H, e, a, fx, fy, ex, ey, hx, hy2, u, pump, f1, f2;
-    if (walk) {                                            // a stride: the feet swing about the hips and the lifted one clears the ground
-      f1 = 2.5 - sw * 13; f2 = 2.5 + sw * 13; a = Math.max(0, -sw) * 5; u = Math.max(0, sw) * 5;
-      limb(ctx, -3, hip, f1, -6 - a, 10, DEX.pants); limb(ctx, 4, hip, f2, -6 - u, 10, DEX.pants);
+    if (walk) {                                            // a stride: the feet swing about the hips, the lifted one clears the ground and its knee bends
+      f1 = 2.5 - sw * 13; f2 = 2.5 + sw * 13; a = Math.max(0, -Math.cos(wk)) * 7; u = Math.max(0, Math.cos(wk)) * 7;
+      dexLeg(ctx, -3, hip, f1, -6 - a, true); dexLeg(ctx, 4, hip, f2, -6 - u, false);
       shoe(ctx, f1, -a); shoe(ctx, f2, -u);
     } else if (pose === 11) {                              // the front foot comes up, then stamps the brake down
       u = k < 0.4 ? Math.sin(Math.PI / 2 * k / 0.4) : k < 0.5 ? Math.cos(Math.PI / 2 * (k - 0.4) / 0.1) : 0;
-      limb(ctx, -3, hip, -6, -6, 10, DEX.pants); limb(ctx, 4, hip, 11 + 7 * u, -6 - 13 * u, 10, DEX.pants);
+      dexLeg(ctx, -3, hip, -6, -6, true); dexLeg(ctx, 4, hip, 11 + 7 * u, -6 - 13 * u, false);
       shoe(ctx, -6); shoe(ctx, 11 + 7 * u, -13 * u);
     } else {
-      limb(ctx, -3, hip, -6, -6, 10, DEX.pants); limb(ctx, 4, hip, 11, -6, 10, DEX.pants);
+      dexLeg(ctx, -3, hip, -6, -6, true); dexLeg(ctx, 4, hip, 11, -6, false);
       shoe(ctx, -6); shoe(ctx, 11);
     }
-    ctx.save(); ctx.translate(0, hip); ctx.rotate(lean); ctx.translate(0, -hip);
+    ctx.save(); ctx.translate(0, hip); ctx.rotate(lean + (walk || red || pose > 6 ? 0 : 0.025 * Math.sin(t * 1.1))); ctx.translate(0, -hip);
     pump = red ? 0 : -Math.abs(Math.sin(k * TAU * 2.5)) * 3;
     e = pose === 9 ? SS.ease.outBack(SS.clamp(k / 0.3, 0, 1)) : 0;
     // back arm: hand on hip, behind his head (relaxed), up for the second thumb, or one of the show's poses
@@ -2173,7 +2176,9 @@
     else if (pose === 11) arm(ctx, -6, sh + 7, -18, sh + 16, -26, sh + 6, 1);
     else if (pose !== 4) arm(ctx, -6, sh + 7, -20, sh + 25, -13, hip + 3, 0);
     // blazer, shirt, lapels, gold chain, pocket square, buttons
-    box(ctx, -0.165 * H, sh, 0.33 * H, hip - sh + 11, 0.07 * H, DEX.blazer);
+    torsoPath(ctx, sh, hip + 11, 0.172 * H, 0.15 * H, 0, 0.075 * H); ctx.fillStyle = DEX.blazer; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = 'rgba(30,16,84,.3)'; ctx.fillRect(0.075 * H, sh, 0.12 * H, hip - sh + 12); ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fillRect(-0.18 * H, sh, 0.05 * H, hip - sh + 12); ctx.restore();
+    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(-3, sh + 1.5); ctx.lineTo(15, sh + 1.5); ctx.lineTo(6, sh + 25); ctx.closePath(); ctx.fillStyle = '#fff6e8'; ctx.fill();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = DEX.lapel; ctx.lineWidth = 4.5;
     ctx.beginPath(); ctx.moveTo(-4, sh + 2); ctx.lineTo(6, sh + 28); ctx.lineTo(16, sh + 2); ctx.stroke();
@@ -2301,8 +2306,12 @@
     var t = env.t, red = env.reduced, offers = dex.offers, n = offers.length, act = st && st.boosts, i, o, bx, r, a, g, k, f;
     ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(-21, -7, 7.5, 0, TAU); ctx.moveTo(28.5, -7); ctx.arc(21, -7, 7.5, 0, TAU); ctx.fill();
     ctx.fillStyle = '#c9cde6'; ctx.beginPath(); ctx.arc(-21, -7, 2.6, 0, TAU); ctx.moveTo(23.6, -7); ctx.arc(21, -7, 2.6, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(-21, -7, 5.2, 1.08 * Math.PI, 1.55 * Math.PI); ctx.moveTo(21 + 5.2 * Math.cos(1.08 * Math.PI), -7 + 5.2 * Math.sin(1.08 * Math.PI)); ctx.arc(21, -7, 5.2, 1.08 * Math.PI, 1.55 * Math.PI);
+    ctx.strokeStyle = '#6f7390'; ctx.lineWidth = 1.6; ctx.stroke();                     // a glint on each tyre
     if (A.spin > 0.02) spokes(ctx, A.wheel, A.spin);
     box(ctx, -34, -88, 68, 76, 7, DEX.trunk);
+    ctx.fillStyle = 'rgba(255,236,200,.2)'; ctx.fillRect(-31, -84, 4, 67);              // leather: lit down its left edge, shaded down the right
+    ctx.fillStyle = 'rgba(70,24,10,.26)'; ctx.fillRect(27, -84, 4.5, 67);
     box(ctx, -27, -81, 54, 41, 5, DEX.velvet);
     box(ctx, -24, -36, 48, 18, 4, DEX.drawer);
     box(ctx, -8, -30, 16, 5, 2.5, DEX.gold);
@@ -2334,6 +2343,7 @@
       }
     }
     box(ctx, -29, -47, 58, 5, 2, '#e8b04a');                 // the shelf
+    ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fillRect(-26, -46, 52, 1.2);
     if (A.lid !== 1) lid(ctx, A.lid);
     awning(ctx);
     if (dex.sold && A.awn > 0.05) {
@@ -2608,7 +2618,7 @@
   }
   function drawDealer(ctx, view, env, st) {
     var c = cur, s = c.s, t = env.t, red = env.reduced, T = 7.2, ph = (((t - idle0) % T) + T) % T, pose = 0, k = 0, face = -1, hop = 0, wk = null, e, u, pv;
-    shadow(ctx, c.tx, c.y + s, 44, s);
+    ART.shadow(ctx, c.tx, c.y + s, 92 * s, env);
     ctx.save(); ctx.translate(c.tx, c.y + A.bounce * s); ctx.scale(s, s);
     if (A.rock) { pv = A.rock < 0 ? -21 : 21; ctx.translate(pv, 0); ctx.rotate(A.rock); ctx.translate(-pv, 0); }
     if (A.sq) ctx.scale(1 + A.sq, 1 - A.sq);
@@ -2633,7 +2643,7 @@
       }
     }
     if (Math.abs(face) < 0.08) face = face < 0 ? -0.08 : 0.08;
-    shadow(ctx, c.x, c.y, 24, s * (1 - hop / 50));
+    ART.shadow(ctx, c.x, c.y, 52 * s * (1 - hop / 50), env);
     ctx.save(); ctx.translate(c.x, c.y - hop * s); ctx.scale(s * face, s); dexRig(ctx, env, pose, k, wk); ctx.restore();
     if (c.note >= 0 && !red) whistle(ctx, c, c.note);
   }
@@ -2997,10 +3007,10 @@
       figure(ctx, env, m, lookOf(m), flavorCol, view.toX(m.x), y + q[1] * s, s);
     }
   }
-  var groupLab = {};
+  var groupLab = {}, groupW = {};
   function groupBadge(ctx, env, c, x, cy, s) {
     var txt = groupLab[c.qty] || (groupLab[c.qty] = 'x' + (c.qty | 0)), fs = Math.round(15 * Math.max(0.8, s)), w;
-    ctx.font = fs + 'px ' + BAGEL; w = ctx.measureText(txt).width + 18;
+    ctx.font = fs + 'px ' + BAGEL; w = (groupW[txt + fs] || (groupW[txt + fs] = ctx.measureText(txt).width)) + 18;   // measured once per label and size
     var y = cy - fs * 0.7 + (env.reduced ? 0 : Math.sin(env.t * 5 + c.id) * 1.5);
     pill(ctx, x, y, w + fs, fs * 1.5, '#ffd83d');
     dot(ctx, x - w / 2 - fs * 0.1, y, fs * 0.42, '#ff6257', 2);            // a little cup count dot
