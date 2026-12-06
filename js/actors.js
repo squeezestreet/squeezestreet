@@ -453,11 +453,11 @@
     var w = Math.min(cv.width, Math.ceil(m.a * (x + 70 * s) + m.e)) - l, h = Math.min(cv.height, Math.ceil(m.d * (y + 16 * s) + m.f)) - t;
     if (w <= 0 || h <= 0) return;
     if (!ghost) ghost = document.createElement('canvas').getContext('2d');
-    if (ghost.canvas.width !== cv.width || ghost.canvas.height !== cv.height) { ghost.canvas.width = cv.width; ghost.canvas.height = cv.height; }
-    ghost.save(); ghost.setTransform(1, 0, 0, 1, 0, 0); ghost.clearRect(l, t, w, h);
-    ghost.beginPath(); ghost.rect(l, t, w, h); ghost.clip();      // nothing lands outside the box, so the next one starts clean
-    ghost.setTransform(m); drawCustomer(ghost, view, env, c, col); ghost.restore();
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(ghost.canvas, l, t, w, h, l, t, w, h); ctx.restore();
+    // a scratch canvas just big enough for one figure (it only ever grows): compositing through a full-size one cost milliseconds each
+    if (ghost.canvas.width < w || ghost.canvas.height < h) { ghost.canvas.width = Math.max(ghost.canvas.width, w + 16); ghost.canvas.height = Math.max(ghost.canvas.height, h + 16); }
+    ghost.setTransform(1, 0, 0, 1, 0, 0); ghost.clearRect(0, 0, w, h);
+    ghost.setTransform(m.a, m.b, m.c, m.d, m.e - l, m.f - t); drawCustomer(ghost, view, env, c, col);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(ghost.canvas, 0, 0, w, h, l, t, w, h); ctx.restore();
   }
 
   /* Everything that floats over a head, drawn after all the bodies so nobody walks over it.
