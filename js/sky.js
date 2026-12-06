@@ -858,9 +858,9 @@
   }
 
   var RAIN = [                                // far, middle, near: count per 1280x720, length, speed, width, alpha, reach, colour
-    { n: 270, len: 13, v: 600, lw: 1, a: 0.24, reach: 0.2, col: '#bccde6' },
-    { n: 150, len: 22, v: 860, lw: 1.3, a: 0.34, reach: 1.0, col: '#cfe0f7' },
-    { n: 60, len: 40, v: 1250, lw: 2, a: 0.42, reach: 99, col: '#e4eeff' }
+    { n: 300, len: 14, v: 600, lw: 1, a: 0.3, reach: 0.2, col: '#bccde6' },
+    { n: 180, len: 24, v: 860, lw: 1.4, a: 0.42, reach: 1.0, col: '#cfe0f7' },
+    { n: 72, len: 44, v: 1250, lw: 2.2, a: 0.5, reach: 99, col: '#e4eeff' }
   ];
   function drawRain(ctx, view, env) {
     var s = view.scale, w = view.w, h = view.h, t = env.t, wet = L.wet, wind = +env.wind || 0, i, li;

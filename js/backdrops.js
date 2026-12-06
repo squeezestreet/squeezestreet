@@ -144,7 +144,7 @@
     var q = round(LT.dark * im.nk * 32), ra = LT.rim * im.rk, rq = ra > 0.03 ? round(ra * 12) * LT.side : 0, wq = im.rk > 0 ? LT.gold : 0, key = (q * 64 + rq) * 32 + wq + 8, n, g, r;
     if (!q && !rq && !wq) return im.c;
     if (im.nq === key && im.n) return im.n;
-    if (LT.budget <= 0) return im.n || im.c;              // a step behind for a frame or two
+    if (LT.budget <= 0 && (im.n || q < 6)) return im.n || im.c;   // a step behind for a frame or two (but never a daylight sprite in the dark)
     LT.budget--;
     n = im.n || (im.n = mk(im.c.width, im.c.height)); g = n.getContext('2d');
     g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.drawImage(im.c, 0, 0);
@@ -289,7 +289,7 @@
   }
   Scene.prototype.strip = function (o) {
     var S = this, st = { p: o.p == null ? 1 : o.p, top: o.top, bot: o.bot || 0, res: o.res || 1, paint: o.paint, im: null, a: 0, b: 0,
-      lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
+      lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, glint: !!o.glint, ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
     if (!o.hidden) (o.front ? S.front : S.back).push(st);   // hidden strips are built but drawn by an fn pass
     if (st.ground) { S.groundBot = st.bot; S.groundSt = st; }
     S.steps.push(function () { buildStrip(S, st); });
@@ -393,6 +393,19 @@
         l = ls[i]; if (l.g && l.a > 0) glow(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, l.g, l.a * l.ga, l.gy);
       }
       ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** golden hour: the low sun flashes in the windows that face it (about half of them, the same ones every evening) */
+  function drawGlints(ctx, ls, va, vb) {
+    var a = abs(LT.gold) / 8 * 0.62, i, l;
+    ctx.fillStyle = LT.side < 0 ? '#ffd9c2' : '#ffbe5c';
+    for (i = 0; i < ls.length; i++) {
+      l = ls[i];
+      if (l.w < 4 || l.h < 4 || l.arch || l.x > vb || l.x + l.w < va || H(l.x * 7.1 + l.y, 9) > 0.5) continue;
+      ctx.globalAlpha = a * (0.5 + 0.5 * H(l.y + l.x * 3.3, 8)); ctx.fillRect(l.x, l.y, l.w, l.h);
+      ctx.globalAlpha = a * 0.7; ctx.fillStyle = '#fff6dc'; ctx.fillRect(l.x + l.w * 0.56, l.y, l.w * 0.2, l.h); ctx.fillStyle = LT.side < 0 ? '#ffd9c2' : '#ffbe5c';   // the streak across the glass
     }
     ctx.globalAlpha = 1;
   }
@@ -505,9 +518,11 @@
     if (g.globalAlpha > 0.01) g.drawImage(ps.rev, X, Y - r0, Wd, Hd);
     g.globalAlpha = 1;
     var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > ps.lo;
-    if (wetNow || lights) {
+    var glints = LT.gold && ps.glint && ps.lights.length;
+    if (wetNow || lights || glints) {
       g.setTransform(k, 0, 0, k, X - ps.a * k, Y + ps.top * k - r0);
       if (wetNow) wetBase(g, S, va, vb, h / k + 4);
+      if (glints) drawGlints(g, ps.lights, va, vb);
       if (lights) drawLights(g, ps.lights, va, vb);
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
@@ -558,14 +573,21 @@
       }
     }
     if (LT.shA > 0.02 && S.castN) {                       // the trees' shade, flat and long when the sun is low
-      var c = S.cast, cx, cy, k;
+      var c = S.cast, cx, cy, k, rx, ry, a, r;
       ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.globalAlpha = LT.shA * 0.8;
       for (i = 0; i < S.castN; i += 4) {
         cx = c[i] + LT.shX * c[i + 2]; cy = c[i + 1] + LT.shY * c[i + 2];
         if (cy < 6) continue;
         k = (3 - c[i + 1]) / (cy - c[i + 1]);             // the trunk's shadow starts where the walkway does
         ctx.beginPath(); ctx.moveTo(lerp(c[i], cx, k), 3); ctx.lineTo(cx, cy); ctx.stroke();
-        ctx.beginPath(); ctx.ellipse(cx, cy, c[i + 3] * (1 + 0.45 * abs(LT.shX)), c[i + 3] * 0.2 * (1 + LT.shY), 0, 0, TAU); ctx.fill();
+        rx = c[i + 3] * (1 + 0.45 * abs(LT.shX)); ry = c[i + 3] * 0.2 * (1 + LT.shY);
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#fff3c8'; ctx.globalAlpha = LT.shA * 0.5;                // sunlight finding its way through the leaves
+        for (k = 0; k < 7; k++) {
+          a = H(c[i], k + 90) * TAU; r = 0.2 + 0.62 * H(c[i], k + 97); x = 5 + 8 * H(c[i], k + 104);
+          ctx.beginPath(); ctx.ellipse(cx + cos(a) * rx * r + (env.reduced ? 0 : sin(env.t * 1.2 + k * 1.7 + c[i]) * 3.5), cy + sin(a) * ry * r, x * (1 + 0.3 * abs(LT.shX)), x * 0.24 * (1 + LT.shY), 0, 0, TAU); ctx.fill();
+        }
+        ctx.fillStyle = INK; ctx.globalAlpha = LT.shA * 0.8;
       }
       ctx.lineCap = 'butt';
     }
@@ -619,9 +641,10 @@
       var gy = dy + dh - 1;
       if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
     }
-    if (lights || ps.ground) {
+    if (lights || ps.ground || (LT.gold && ps.glint)) {
       ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
       if (wet) { wetBase(ctx, S, va, vb, (view.h - view.groundY) / s + 4); wetLive(ctx, S, env, va, vb); }
+      if (LT.gold && ps.glint) drawGlints(ctx, ps.lights, va, vb);
       if (lights) drawLights(ctx, ps.lights, va, vb);
       if (ps.ground) groundFx(ctx, S, env, va, vb);
       ctx.restore();
@@ -1202,7 +1225,7 @@
     } });
     S.fn(0.22, function (ctx, va, vb, env) { flock(ctx, va, vb, env, 7, -360, -250, 5, lit('#55647a')); });
 
-    S.strip({ name: 'far houses', p: 0.6, top: 170, bot: 8, res: 0.75, rk: 0.6, paint: function (g, a, b, S) {
+    S.strip({ name: 'far houses', p: 0.6, top: 170, bot: 8, res: 0.75, rk: 0.6, glint: true, paint: function (g, a, b, S) {
       var i, x, w, h, c, k;
       rect(g, a, -30, b - a, 38, '#93c97c');
       for (i = floor(a / 64) - 1; i * 64 < b + 64; i++) {  // back gardens' trees
@@ -1225,7 +1248,7 @@
       }
     });
 
-    S.strip({ name: 'houses', p: 1, top: 322, bot: 2, paint: function (g, a, b, S) {
+    S.strip({ name: 'houses', p: 1, top: 322, bot: 2, glint: true, paint: function (g, a, b, S) {
       var i;
       S.smokes.length = 0;
       for (i = floor((a - LOT0) / LOT) - 1; LOT0 + i * LOT < b + LOT; i++) sideYard(g, S, i);
@@ -1255,6 +1278,24 @@
     S.strip({ name: 'pavement', p: 1, top: 52, bot: 300, ground: true, rk: 0.25, paint: paveStreet });
 
     lampRow(S, lamp, 150, 600);
+
+    S.fn(1, function (ctx, va, vb, env) {                 // the neighbours' cat on a fence post, well away from the queue
+      var t = env.reduced ? 0.6 : env.t, j, x, y = -36, sw, bl, fur = lit('#e8943a'), dk = lit('#b8641e');
+      if (LT.wet > 0.25) return;                          // it does not sit out in the rain
+      for (j = floor(va / 1764) - 1; j * 1764 < vb + 60; j++) {
+        x = j * 1764 + 945; if (x < va - 30 || x > vb + 30) continue;
+        sw = sin(t * 1.4 + j) * 0.5 + sin(t * 0.6) * 0.3; bl = (t + j * 1.3) % 4.2 < 0.14;
+        ctx.strokeStyle = fur; ctx.lineWidth = 3; ctx.lineCap = 'round';                                        // the tail hangs down and flicks
+        ctx.beginPath(); ctx.moveTo(x - 6, y - 3); ctx.quadraticCurveTo(x - 12, y + 4, x - 10 + sw * 3, y + 12); ctx.quadraticCurveTo(x - 9 + sw * 6, y + 17, x - 5 + sw * 8, y + 18); ctx.stroke(); ctx.lineCap = 'butt';
+        ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(x, y - 8, 8, 9.4, 0, 0, TAU); ctx.fill();               // sitting body
+        ctx.fillStyle = lit('#fff3e0'); ctx.beginPath(); ctx.ellipse(x + 2.4, y - 5, 3.6, 5.4, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = dk; ctx.fillRect(x - 6.4, y - 12, 3.4, 1.3); ctx.fillRect(x - 7, y - 8.6, 3.6, 1.3); ctx.fillRect(x - 6.4, y - 5.2, 3.2, 1.3);
+        ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(x + 2.6, y - 19.4, 6.2, 0, TAU);                            // head and ears
+        ctx.moveTo(x - 2.8, y - 21.6); ctx.lineTo(x - 2, y - 29); ctx.lineTo(x + 2, y - 24.4); ctx.moveTo(x + 3.6, y - 24.6); ctx.lineTo(x + 7.6, y - 29); ctx.lineTo(x + 8.4, y - 21.4); ctx.fill();
+        ctx.fillStyle = bl ? dk : LT.night > 0.5 ? '#c8ff7a' : INK; ctx.fillRect(x + 0.2, y - 20.4 + (bl ? 0.5 : 0), 1.6, bl ? 0.7 : 1.9); ctx.fillRect(x + 4.6, y - 20.4 + (bl ? 0.5 : 0), 1.6, bl ? 0.7 : 1.9);
+        ctx.fillStyle = lit('#ff9aa8'); ctx.fillRect(x + 2.6, y - 17.6, 1.3, 1);
+      }
+    });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: parked car, a toy wagon, traffic now and then
       var i, x, t = env.t, na = clamp((LT.night - 0.3) * 5, 0, 1), k, T, u, truck = SS.state && SS.state.truck;
@@ -1564,6 +1605,8 @@
   var WOOD = ['#c9a878', '#c19f6f', '#d2b384', '#bb9868', '#cdae7e'];
   var TOWELS = [['#ff6f7d', '#ffffff'], ['#4fb7d8', '#fff3b0'], ['#ffd24a', '#ff8f4a'], ['#8cd16a', '#ffffff']];
   function shoreY(x) { return SHORE + 5 * ridgeY(x, 71, 420); }
+  /** where the lifeguard tower, the sandcastle and the surfboard rail stand: no palm grows through them */
+  function beachBusy(x) { var m = ((x % 1150) + 1150) % 1150; return (m > 26 && m < 150) || (m > 756 && m < 980); }
 
   /** a flag flying from (x, y); it droops when it rains. pennant = pointed end */
   function flag(ctx, x, y, w, h, col, env, seed, pennant) {
@@ -1615,6 +1658,30 @@
     g.save(); poly(g, [x, y, x + 62, y, x + 74, y + 26, x - 10, y + 26]); g.fillStyle = c[0]; g.fill(); g.clip();
     g.fillStyle = c[1]; for (k = 0; k < 6; k++) { g.beginPath(); g.moveTo(x + 6 + k * 12, y); g.lineTo(x + 11 + k * 12, y); g.lineTo(x + 3 + k * 14.4, y + 26); g.lineTo(x - 3 + k * 14.4, y + 26); g.fill(); }
     g.restore();
+  }
+
+  function paintTower(g) {                                // the lifeguard tower, feet at y = -4 either side of x = 0
+    var x = 0, k;
+    g.strokeStyle = '#b08a5c'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 24, -4); g.lineTo(x - 18, -64); g.moveTo(x + 24, -4); g.lineTo(x + 18, -64); g.moveTo(x - 22, -22); g.lineTo(x + 20, -46); g.moveTo(x + 22, -22); g.lineTo(x - 20, -46); g.stroke();
+    g.lineWidth = 2.2; g.beginPath(); g.moveTo(x + 26, -64); g.lineTo(x + 58, -6); g.moveTo(x + 34, -64); g.lineTo(x + 66, -6); g.stroke(); g.lineCap = 'butt';
+    for (k = 1; k < 6; k++) seg(g, x + 26 + k * 5.4, -64 + k * 9.6, x + 34 + k * 5.4, -64 + k * 9.6, '#b08a5c', 1.6);
+    rect(g, x - 30, -68, 64, 5, '#c9a878'); rect(g, x - 30, -68, 64, 1.4, '#e1c79a');
+    rect(g, x - 24, -106, 48, 38, '#fbf7ee'); rect(g, x - 24, -92, 48, 9, '#e2574c'); rect(g, x + 14, -106, 10, 38, 'rgba(0,0,0,.07)');
+    g.fillStyle = 'rgba(120,100,80,.12)'; for (k = -103; k < -70; k += 5.5) g.fillRect(x - 24, k, 48, 0.8);                  // boards
+    rect(g, x - 14, -103, 16, 12, '#9cc7dc'); rect(g, x - 6.6, -103, 1.2, 12, '#fbf7ee'); poly(g, [x - 14, -95, x - 6, -103, x - 2, -103, x - 14, -91], 'rgba(255,255,255,.35)');
+    poly(g, [x - 32, -104, x + 32, -104, x + 26, -117, x - 22, -119], '#d2493f'); poly(g, [x - 32, -104, x - 22, -119, x - 8, -118.4, x - 14, -104], 'rgba(255,255,255,.16)'); rect(g, x - 32, -105.4, 64, 2.6, '#f4efe2');
+    for (k = -28; k < 32; k += 7) rect(g, x + k, -80, 1.4, 12, '#e1c79a'); rect(g, x - 30, -81, 64, 1.8, '#e1c79a');
+    rect(g, x + 26, -160, 1.6, 56, '#f4f1ea');
+  }
+  function paintBoards(g) {                               // surfboards leaning on a rail, the rail's left post at x = 0
+    var x = 0, k;
+    rect(g, x - 4, -34, 3, 32, '#a98458'); rect(g, x + 66, -34, 3, 32, '#a98458'); rect(g, x - 6, -36, 78, 3.4, '#b99466'); rect(g, x - 6, -36, 78, 1, 'rgba(255,255,255,.22)');
+    for (k = 0; k < 4; k++) {
+      g.save(); g.translate(x + 8 + k * 17, -4); g.rotate(-0.12 + k * 0.07);
+      g.fillStyle = ['#ff8f4a', '#4fb7d8', '#fff6e6', '#8cd16a'][k]; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(-8, -14, -8, -62, 0, -80); g.bezierCurveTo(8, -62, 8, -14, 0, 0); g.fill();
+      g.fillStyle = ['#fff6e6', '#ffd24a', '#ff6f7d', '#ffffff'][k]; g.fillRect(-1.1, -74, 2.2, 70); g.fillStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.ellipse(-2.6, -44, 1.3, 24, 0, 0, TAU); g.fill();
+      g.restore();
+    }
   }
 
   function paveBeach(g, a, b) {
@@ -1676,6 +1743,7 @@
     var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'beach'); }, { ink: 2 });
     S.frontCol = '#dfc48c'; S.wetCol = '#4a3414'; S.puddles = [[18, 78, 230]];
     var palms = [palmSprite(S, 3, 262), palmSprite(S, 8, 236), palmSprite(S, 15, 286)];
+    var tower = S.sprite(104, 164, 34, 162, paintTower), boards = S.sprite(88, 94, 10, 92, paintBoards);
     var warmGrad = null, coolGrad = null;
 
     S.strip({ name: 'sea', p: 0.15, top: 262, bot: -22, res: 0.75, rk: 0, paint: function (g, a, b, S) {
@@ -1737,11 +1805,14 @@
         ctx.globalCompositeOperation = 'lighter'; glow(ctx, k ? '#9fb6ff' : LT.warm > 0.3 ? '#ffb060' : '#fff6d8', sx, HORIZON + 4, 120, u * (k ? 0.3 : 0.4), 12); ctx.globalCompositeOperation = 'source-over';
       }
       ctx.globalAlpha = 1;
-      for (i = floor(va / 520) - 1; i * 520 < vb + 520; i++) {                                                 // sailboats
+      u = env.reduced ? 0 : t * 2.2;                      // the whole fleet drifts along together, so the sea never empties
+      for (i = floor((va - u) / 520) - 1; i * 520 + u < vb + 520; i++) {                                       // sailboats
         if (H(i, 371) < 0.25) continue;
-        f = 0.6 + H(i, 372) * 0.7; x = i * 520 + H(i, 373) * 400 + (env.reduced ? 0 : t * (1.5 + H(i, 374) * 2)); y = HORIZON + 5 + f * 12 + sin(t * 1.1 + i) * 0.5;
+        f = 0.6 + H(i, 372) * 0.7; x = i * 520 + u + H(i, 373) * 400 + sin(t * 0.05 + i * 1.7) * 30; y = HORIZON + 5 + f * 12 + sin(t * 1.1 + i) * 0.5;
         ctx.save(); ctx.translate(x, y); ctx.rotate(sin(t * 0.9 + i * 2) * 0.035); ctx.scale(f, f);
-        ctx.fillStyle = lit('#ffffff', 0.4); ctx.globalAlpha = 0.22; ctx.fillRect(-7, 2, 14, 12); ctx.globalAlpha = 1;
+        ctx.fillStyle = lit('#ffffff', 0.4);              // its sails in the water: a few broken bars, not a block
+        for (k = 0; k < 4; k++) { ctx.globalAlpha = 0.34 - k * 0.07; ctx.fillRect(-8 + k * 1.7 + sin(t * 1.6 + k * 1.9 + i) * 1.2, 3.6 + k * 2.6, 16 - k * 3.4, 1.1); }
+        ctx.globalAlpha = 1;
         ctx.fillStyle = lit(i % 2 ? '#d2493f' : '#3f5a9a'); ctx.beginPath(); ctx.moveTo(-11, -2); ctx.lineTo(11, -2); ctx.lineTo(8, 2.4); ctx.lineTo(-8, 2.4); ctx.closePath(); ctx.fill();
         ctx.fillStyle = lit('#fdfbf4'); ctx.beginPath(); ctx.moveTo(0.8, -24); ctx.lineTo(0.8, -3.4); ctx.lineTo(11, -3.4); ctx.closePath(); ctx.fill();
         ctx.fillStyle = lit(i % 3 ? '#f4efe2' : '#ffd24a'); ctx.beginPath(); ctx.moveTo(-0.8, -20); ctx.lineTo(-0.8, -3.4); ctx.lineTo(-8, -3.4); ctx.closePath(); ctx.fill();
@@ -1789,25 +1860,7 @@
       }
       g.restore();
       for (i = floor(a / 1150) - 1; i * 1150 < b + 300; i++) {
-        x = i * 1150 + 884;                               // lifeguard tower
-        ell(g, x + 14, -4, 46, 6, 'rgba(120,90,40,.22)');
-        g.strokeStyle = '#b08a5c'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 24, -4); g.lineTo(x - 18, -64); g.moveTo(x + 24, -4); g.lineTo(x + 18, -64); g.moveTo(x - 22, -22); g.lineTo(x + 20, -46); g.moveTo(x + 22, -22); g.lineTo(x - 20, -46); g.stroke();
-        g.lineWidth = 2.2; g.beginPath(); g.moveTo(x + 26, -64); g.lineTo(x + 58, -6); g.moveTo(x + 34, -64); g.lineTo(x + 66, -6); g.stroke(); g.lineCap = 'butt';
-        for (k = 1; k < 6; k++) seg(g, x + 26 + k * 5.4, -64 + k * 9.6, x + 34 + k * 5.4, -64 + k * 9.6, '#b08a5c', 1.6);
-        rect(g, x - 30, -68, 64, 5, '#c9a878'); rect(g, x - 30, -68, 64, 1.4, '#e1c79a');
-        rect(g, x - 24, -106, 48, 38, '#fbf7ee'); rect(g, x - 24, -92, 48, 9, '#e2574c'); rect(g, x + 14, -106, 10, 38, 'rgba(0,0,0,.07)');
-        rect(g, x - 14, -103, 16, 12, '#9cc7dc'); rect(g, x - 6.6, -103, 1.2, 12, '#fbf7ee');
-        poly(g, [x - 32, -104, x + 32, -104, x + 26, -117, x - 22, -119], '#d2493f'); rect(g, x - 32, -105.4, 64, 2.6, '#f4efe2');
-        for (k = -28; k < 32; k += 7) rect(g, x + k, -80, 1.4, 12, '#e1c79a'); rect(g, x - 30, -81, 64, 1.8, '#e1c79a');
-        rect(g, x + 26, -160, 1.6, 56, '#f4f1ea');
-        x = i * 1150 + 60;                                // surfboards against a rail
-        ell(g, x + 32, -3, 44, 5, 'rgba(120,90,40,.2)'); rect(g, x - 4, -34, 3, 32, '#a98458'); rect(g, x + 66, -34, 3, 32, '#a98458'); rect(g, x - 6, -36, 78, 3.4, '#b99466');
-        for (k = 0; k < 4; k++) {
-          g.save(); g.translate(x + 8 + k * 17, -4); g.rotate(-0.12 + k * 0.07);
-          g.fillStyle = ['#ff8f4a', '#4fb7d8', '#fff6e6', '#8cd16a'][k]; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(-8, -14, -8, -62, 0, -80); g.bezierCurveTo(8, -62, 8, -14, 0, 0); g.fill();
-          g.fillStyle = ['#fff6e6', '#ffd24a', '#ff6f7d', '#ffffff'][k]; g.fillRect(-1.1, -74, 2.2, 70); g.fillStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.ellipse(-2.6, -44, 1.3, 24, 0, 0, TAU); g.fill();
-          g.restore();
-        }
+        ell(g, i * 1150 + 898, -4, 46, 6, 'rgba(120,90,40,.22)'); ell(g, i * 1150 + 92, -3, 44, 5, 'rgba(120,90,40,.2)');   // the tower's and the surfboards' shade (they stand in front of the surf: sprites)
         x = i * 1150 + 800;                               // sandcastle
         ell(g, x + 4, -3, 30, 4, 'rgba(120,90,40,.2)'); rect(g, x - 18, -16, 40, 14, '#e2c98e'); rect(g, x - 22, -22, 9, 20, '#e8d19a'); rect(g, x + 17, -22, 9, 20, '#d9bf84'); rect(g, x - 5, -30, 14, 16, '#e8d19a');
         for (k = 0; k < 3; k++) rect(g, x - 5 + k * 5.5, -33, 3, 3, '#e8d19a');
@@ -1836,9 +1889,13 @@
       ctx.globalAlpha = 0.4; ctx.lineWidth = 1.3; ctx.beginPath();                                              // the last wave's edge, fading
       for (x = va - 6; x <= vb + 12; x += 12) { y = shoreY(x) + 2.5 + sin(x * 0.06 + 2) * 1.4 + cos(t * 0.75) * 1.5; if (x === va - 6) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
       ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
-      for (i = floor(va / 1150) - 1; i * 1150 < vb + 300; i++) flag(ctx, i * 1150 + 911.6, -159, 26, 15, lit(i % 2 ? '#ffd24a' : '#e2574c'), env, i, false);
+      for (i = floor(va / 1150) - 1; i * 1150 < vb + 300; i++) {                                                // the tower and the boards stand in front of the surf
+        x = i * 1150;
+        if (x + 960 > va && x + 840 < vb) { put(ctx, tower, x + 884, 0, 1); flag(ctx, x + 911.6, -159, 26, 15, lit(i % 2 ? '#ffd24a' : '#e2574c'), env, i, false); }
+        if (x + 140 > va && x + 50 < vb) put(ctx, boards, x + 60, 0, 1);
+      }
       for (i = floor(va / 250) - 1; i * 250 < vb + 250; i++) {
-        x = i * 250 + 30 + H(i, 431) * 120; if (calmAt(x) || H(i, 432) < 0.2) continue;
+        x = i * 250 + 30 + H(i, 431) * 120; if (calmAt(x) || beachBusy(x) || H(i, 432) < 0.2) continue;
         k = ((i % 3) + 3) % 3;
         shade(ctx, x + 16, -4, 44, 5, 200, 'rgba(120,90,40,.2)'); caster(S, x, -5, 170, 58);
         putLean(ctx, palms[k], x, -5, 0.92 + H(i, 433) * 0.16, swayAt(x, env) * 9);
@@ -2147,7 +2204,6 @@
     var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'city'); }, { ink: 2 });
     var signal = S.sprite(34, 204, 20, 200, paintSignal, { ink: 2 });
     var cars = [carSprite(S, '#f2c230', 'taxi'), carSprite(S, '#f2c230', 'taxi'), carSprite(S, '#d9dde3', 'car'), carSprite(S, '#3f5a9a', 'car'), carSprite(S, '#c64a43', 'car'), carSprite(S, '#2f3440', 'van'), carSprite(S, '#f4f1ea', 'van')];
-    var planeT = [0, 0];
 
     S.strip({ name: 'far skyline', p: 0.16, top: 400, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b, S) {
       var i, x, w, h, k, y, row, c0, c1, m;
@@ -2169,6 +2225,24 @@
       }
       g.fillStyle = vgrad(g, -110, 12, 'rgba(222,232,242,0)', 'rgba(222,232,242,.7)'); g.fillRect(a, -110, b - a, 122);
     } });
+
+    S.fn(0.16, function (ctx, va, vb, env, S, view) {     // a plane crossing high over the city now and then, drawing a line of vapour
+      var T = 44, n = floor(env.t / T), u = (env.t - n * T) / 24, dir = n % 2 ? -1 : 1, span = vb - va + 420, a = (1 - LT.wet * 2) * (1 - 0.8 * SS.smooth((LT.cloud - 0.4) / 0.4)), x, y, k, len;
+      if (env.reduced || u >= 1 || a <= 0.02) return;
+      x = dir > 0 ? va - 210 + u * span : vb + 210 - u * span; y = -view.groundY / view.scale * (0.7 + 0.16 * H(n, 991)) - u * 26; len = min(300, u * span);
+      ctx.strokeStyle = lit('#ffffff', 0.6); ctx.lineCap = 'round';
+      for (k = 0; k < 8; k++) {                           // the trail widens and thins behind it
+        ctx.globalAlpha = a * 0.55 * (1 - k / 8) * (1 - LT.night * 0.7); ctx.lineWidth = 1.2 + k * 0.55;
+        ctx.beginPath(); ctx.moveTo(x - dir * (7 + k * len / 8), y + k * 3.25 * 26 / span * len / 8); ctx.lineTo(x - dir * (7 + (k + 1) * len / 8), y + (k + 1) * 3.25 * 26 / span * len / 8); ctx.stroke();
+      }
+      ctx.lineCap = 'butt'; ctx.globalAlpha = a; ctx.fillStyle = lit('#f4f7fb');
+      ctx.beginPath(); ctx.ellipse(x, y, 9, 1.9, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + dir * 1, y); ctx.lineTo(x - dir * 5, y + 6.4); ctx.lineTo(x - dir * 2.4, y + 6.4); ctx.lineTo(x + dir * 4.4, y); ctx.fill();   // near wing
+      ctx.beginPath(); ctx.moveTo(x - dir * 6.4, y); ctx.lineTo(x - dir * 10.4, y - 4.6); ctx.lineTo(x - dir * 8.4, y - 4.6); ctx.lineTo(x - dir * 4, y); ctx.fill();   // tail fin
+      ctx.fillStyle = lit('#c9d2de'); ctx.beginPath(); ctx.moveTo(x + dir * 2, y - 0.6); ctx.lineTo(x - dir * 1.6, y - 4); ctx.lineTo(x, y - 4); ctx.lineTo(x + dir * 4.4, y - 0.6); ctx.fill();   // far wing
+      if (LT.night > 0.3 && sin(env.t * 6) > 0.2) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, '#ff5a4a', x - dir * 9, y - 4.6, 7, a); ctx.globalCompositeOperation = 'source-over'; }
+      ctx.globalAlpha = 1;
+    });
 
     var towers = { name: 'towers', p: 0.42, top: 474, bot: 12, res: hi, rk: 0.6, paint: function (g, a, b, S) {
       for (var i = floor(a / 150) - 2, T; i * 150 < b + 160; i++) { T = dTower(i); if (!T.skip) tower(g, S, T, false); }
@@ -2196,7 +2270,7 @@
       flock(ctx, va, vb, env, 27, -350, -250, 7, lit('#56607a'));
     });
 
-    S.strip({ name: 'avenue', p: 0.7, top: 350, bot: 8, res: 0.8, rk: 0.5, paint: function (g, a, b, S) {
+    S.strip({ name: 'avenue', p: 0.7, top: 350, bot: 8, res: 0.8, rk: 0.5, glint: true, paint: function (g, a, b, S) {
       var i, x, w = 125, h, c, k, y, r, wx;
       for (i = floor(a / 124) - 1; i * 124 < b + 124; i++) {
         x = i * 124; h = 150 + floor(H(i, 701) * 5) * 22; c = mixHex(CITY_WALLS[(((i * 3 + 2) % 7) + 7) % 7], HZ, 0.52);
@@ -2238,7 +2312,7 @@
       }
     });
 
-    S.strip({ name: 'shops', p: 1, top: 322, bot: 2, paint: function (g, a, b, S) {
+    S.strip({ name: 'shops', p: 1, top: 322, bot: 2, glint: true, paint: function (g, a, b, S) {
       var i, j, x, k;
       for (j = floor(a / DGAP) - 1; j * DGAP < b + 200; j++) {     // the open plaza and its fountain
         x = j * DGAP + 270;
