@@ -3,8 +3,9 @@
  *   draw(ctx, view, env)         bottom layer: the sky plate (dithered gradient, Milky Way, haze, the sun's and
  *                                moon's glows, sunbeams, rainbow, storm veil), stars, sun and moon, cloud bands,
  *                                the Rainbow ring's bow, the lightning bolt
- *   drawWeather(ctx, view, env)  top layer: blown leaves, the light grade, heat haze and motes, mist, rain,
- *                                gusts, the lightning flash, the corner vignette
+ *   drawWeather(ctx, view, env)  top layer: blown leaves, the light grade, the backdrops' night lights (it calls
+ *                                SS.Backdrops.drawLights), heat haze and motes, mist, rain, gusts, the lightning
+ *                                flash, the corner vignette
  *   update(dt, view, env)        wind travel and the after-rain rainbow timer
  * Everything is procedural canvas 2D and built for a software rasteriser: sprites are made once; the soft, slow
  * part of the sky is painted small a few times a second and kept as one opaque screen-sized plate; each cloud
@@ -803,7 +804,7 @@
     function wash(r, g, b, al) { if (al > 0) { K *= 1 - al; cr = cr * (1 - al) + r * al; cg = cg * (1 - al) + g * al; cb = cb * (1 - al) + b * al; } }
     wash(255, 150, 46, 0.07 * L.warm * (1 - ov * 0.8) * (1 - n * 0.6));   // golden hour (the backdrops steep themselves; this ties the people in)
     wash(14, 28, 120, 0.26 * n);                                          // night (the backdrops darken themselves; this is for the people, and light enough that lamps still glow)
-    wash(92 + 10 * st, 104 + 12 * st, 132 + 20 * st, ov * 0.2 + L.wet * 0.05 + st * 0.2);   // overcast, rain, storm
+    wash(92 + 10 * st, 104 + 12 * st, 132 + 20 * st, (ov * 0.2 + L.wet * 0.05 + st * 0.2) * (1 - 0.45 * n));   // overcast, rain, storm (lighter after dark: the night has dimmed things already)
     wash(255, 240, 200, L.heat * (1 - n) * 0.1);                          // heat: pale, bleached air
     a = 1 - K;
     ctx.globalCompositeOperation = 'source-over';

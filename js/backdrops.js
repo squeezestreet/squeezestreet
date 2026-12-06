@@ -4,12 +4,15 @@
  *   SS.Backdrops.update(dt, view, env)     scene bookkeeping (optional; drawBack does it if this is not called)
  *   SS.Backdrops.drawBack(ctx, view, env)  far, mid and near layers plus the ground, to the bottom of the canvas
  *   SS.Backdrops.drawFront(ctx, view, env) low props and traffic in front of the actors
+ *   SS.Backdrops.drawLights(ctx, view, env) the night's glows (lanterns, bulbs, neon), added over the finished frame; sky.js
+ *                                          calls it from drawWeather once the frame has its grade, so they stay bright
  *
  * How it works: a location is a list of passes, back to front. A "strip" pass is static art painted once (in world
  * units) onto an offscreen canvas wide enough for the view plus a margin; an "fn" pass draws the moving things every
  * frame. Once the camera is still, what is on screen of each strip is composed once more at device size on the pixel
- * grid, with the light of the hour in it (night tint, golden-hour warmth, rim light, lit windows; for the ground the
- * shadows of what stands on it and, in rain, the wet sheen and its reflections), and a frame lays each one down as a
+ * grid, with the light of the hour in it (night tint, golden-hour warmth and the sun in the windows, rim light, lit
+ * windows, the pools of lamplight in which a strip shows its daytime colours again; for the ground the shadows of what
+ * stands on it and, in rain, the wet sheen and its reflections), and a frame lays each one down as a
  * straight copy. Sprites are drawn from copies at their exact size on screen, pixel-snapped; a sway is a stack of
  * whole-pixel slices. While the view zooms the old art is stretched for a moment and repainted a few ms per frame.
  *
@@ -2199,7 +2202,7 @@
   }
 
   function downtown(S) {
-    S.frontCol = '#3f444f'; S.puddles = [[16, 80, 170], [122, 190, 230]];
+    S.frontCol = '#3f444f'; S.puddles = [[16, 80, 170], [122, 190, 230]]; S.gutter = WALK + 15;
     var hi = S.dpr > 1.5 ? 0.62 : 0.9;
     var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'city'); }, { ink: 2 });
     var signal = S.sprite(34, 204, 20, 200, paintSignal, { ink: 2 });
