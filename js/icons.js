@@ -308,7 +308,7 @@
   I.locBeach = col(
     g('rotate(-14 24 24)', l('M24 14v27', K, 3.5) +
       o('M5 23.5C6 12.5 14 6 24 6s18 6.5 19 17.5z', C, f('M24 6c-4.5 3-7 9.5-7.5 17.5h15C31 15.5 28.5 9 24 6z', W) + sh('M34 9c5 3 8.3 8 9 14.5h-6.5c-.3-5.3-1.1-10.3-2.5-14.5z', 0.14)) + c(24, 5.5, 1.5, Y)) +
-    ground(SAND) + l('M33 42h7', OD, 2.4, 0.45));
+    ground(SAND) + cf(11, 42, 1.4, W) + cf(37, 42, 1.4, C));
 
   I.locDowntown = col(
     r(6.5, 18, 13, 22, 1.5, S) + r(28.5, 13, 13, 27, 1.5, SD) +
@@ -536,7 +536,7 @@
   I.perkWholesale = col(
     disc(14, 19.5, 7.5, Y, YD, 2.6) + disc(26.5, 19, 7.5, Y, YD, 2.6) +
     o('M5.5 25.5h32v15a3 3 0 0 1-3 3h-26a3 3 0 0 1-3-3z', O, l('M5.5 34.5h32', OD, 2.6) + sh('M31.5 25.5h6v15a3 3 0 0 1-3 3h-3z', 0.16) + hi('M9.5 30h5', 2.4, 0.6)) +
-    p('M35.5 3.5h8V15h4l-8 10.5-8-10.5h4z', C));
+    p('M33.5 3.5h8V15h4l-8 10.5-8-10.5h4z', C));
 
   I.squeeze = col(
     o('M10.5 27.5h27a7.25 7.25 0 0 1 0 14.5h-27a7.25 7.25 0 0 1 0-14.5z', W,
@@ -555,7 +555,7 @@
 
   /* ---- the five limited items (core.js ITEMS AND BELL contract) and the golden bell ---- */
   I.megaphone = col(                                           // Brass Megaphone (common)
-    l('M40 16.5q3.5 7.5 0 15', K, 3) + l('M44.5 12.5q5.5 11.5 0 23', K, 3) +
+    l('M39.5 16.5q3.5 7.5 0 15', K, 3) + l('M43.5 13q4.5 11 0 22', K, 3) +
     g('rotate(-14 22 24)',
       o('M15.5 27l-2.4 9.3a2.6 2.6 0 0 0 2.5 3.2h2.6a2.6 2.6 0 0 0 2.5-2l2.3-9.1z', C, f('M19 29l-2.3 10.5h1.5a2.6 2.6 0 0 0 2.5-2l2.3-9.1z', CD)) +
       r(3.5, 19.5, 7, 9, 2.5, TYRE) +
@@ -586,13 +586,13 @@
     '<ellipse cx="24" cy="20" rx="16.5" ry="10.5" transform="rotate(-12 24 20)" stroke="' + V + '" stroke-width="6.5"/>' +
     '<ellipse cx="24" cy="20" rx="16.5" ry="10.5" transform="rotate(-12 24 20)" stroke="' + B + '" stroke-width="6.5" stroke-dasharray="4.4 4.4" stroke-linecap="butt"/>' +
     disc(13.5, 28.5, 4.6, S, SD, 2) + disc(24.3, 30.8, 4.8, Y, YD, 2) + disc(34.5, 26, 4.6, G, GD, 2) +
-    g('translate(24.3 41.5) scale(.32) translate(-24 -26)', '<path d="' + HEART + '" fill="' + C + '" stroke-width="9.4"/>') +
+    g('translate(24.3 40.7) scale(.32) translate(-24 -26)', '<path d="' + HEART + '" fill="' + C + '" stroke-width="9.4"/>') +
     p(spark(41.5, 7.5, 5, 1.7), W));
 
   I.goldenClapper = col(                                       // Golden Clapper (legendary)
-    f(burst(24, 31, 14, 21, 15.5, 0.1), AUP, 0.9) +
-    tube('M19.5 8.5a4.5 4.5 0 1 1 9 0a4.5 4.5 0 1 1 -9 0', AU, 2.6) +
-    o('M21.6 13h4.8l-.8 16h-3.2z', AU, f('M24.6 13h1.8l-.8 16h-1.2z', AUD)) +
+    f(burst(24, 29.5, 14, 18, 13.5, 0.1), AUP, 0.9) +
+    tube('M19.5 9.5a4.5 4.5 0 1 1 9 0a4.5 4.5 0 1 1 -9 0', AU, 2.6) +
+    o('M21.6 14h4.8l-.8 15h-3.2z', AU, f('M24.6 14h1.8l-.8 15h-1.2z', AUD)) +
     gold(24, 33, 9.5, 3) + cf(24, 33, 3, AUP, 0.8) +
     p(spark(40.5, 9.5, 5.5, 1.8), AUP) + p(spark(8, 15, 4.5, 1.5), W));
 

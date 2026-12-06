@@ -25,6 +25,7 @@
  *       opts {rot, alpha, outfit: 'ceo', gold: true, pose: 'cheer' ...,
  *             t: seconds (idle life: he breathes and blinks; leave it out for reduced motion), seed: offsets the loop}
  *   Any <span class="sq sq--POSE"><img></span> sticker (SS.UI.squeezy) is given the art for its pose as it enters the page.
+ *   SS.ICONS.squeezy               the small cut as an icon: SS.icon('squeezy') works wherever an icon name does
  */
 (function () {
   'use strict';
@@ -167,8 +168,7 @@
       leaf = anim ? piv('lf', LP[0], LP[1], leafArt) : leafArt,
       leafSil = anim ? piv('lf', LP[0], LP[1], '<path d="' + M.LEAF + '"/>') : '<path d="' + M.LEAF + '"/>';
     var body = rot(fill(M.BODY, c.body) + fill(M.SHADE, c.shade) +
-      (o.gold ? line(M.RIM, t * (o.small ? 1 : 0.8), c.shine) + (o.small ? '' : line('M96 112C136 96 160 70 170 40', t * 0.5, c.shine) +     // cast metal: a bright rim, a bounce light inside the shade
-        '<g transform="translate(-134 -100) rotate(20) scale(1.9)">' + fill(STAR, P.paper) + line(STAR, ti * 0.32) + '</g>') : '') +                  // and one hard glint
+      (o.gold ? line(M.RIM, t * (o.small ? 1 : 0.8), c.shine) + (o.small ? '' : line('M96 112C136 96 160 70 170 40', t * 0.5, c.shine)) : '') +   // cast metal: a bright rim, a bounce light inside the shade
       (o.small || o.gold ? '' : line(M.SHINE, t * 1.1, c.shine)) +
       (o.small ? '' : M.PORES.map(function (q) { return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + r1(t * 0.32) + '" fill="' + c.shade + '"/>'; }).join('')) +
       line(M.BODY, t));
@@ -194,6 +194,7 @@
         return (e[0] ? fill(e[0], c.white) + line(e[0], ti) : '') + (e[1] ? '<circle cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="' + e[1][2] + '" fill="' + c.pupil + '"/>' : '') + (e[2] ? line(e[2], t) : '');
       }).join('');
     }
+    var spark = p.spark || (o.gold ? [120, -36] : null);   // gold always catches the light on the corner of his shades
     var lenses = '<path d="' + M.LENS_L + '" fill="' + c.lens + '"/><path d="' + M.LENS_R + '" fill="' + c.lens + '"/>' + line(M.LENS_L + M.LENS_R, ti);
     if (o.small) {      // shades as one bold band and a white grin: eyes, brows, glints and pores would only be grey noise
       face += '<path d="' + M.LENS_L + 'M-24 4H24' + M.LENS_R + '" fill="' + c.lens + '" stroke="' + INK + '" stroke-width="' + t + '" stroke-linejoin="round"/>' +
@@ -203,7 +204,7 @@
       else face += eyes(E);
       face += line(B[0], t) + line(B[1], t) +
         (p.shades ? '<g transform="' + p.shades + '">' : '') + line(M.ARMS, t * 0.8) + line(M.BRIDGE, t * 0.8) + lenses + line(M.GLINT, t * 0.42, c.glint) +
-        (p.spark ? '<g transform="translate(' + (p.spark[0]) + ' ' + (p.spark[1] + 42) + ') scale(1.5)">' + fill(STAR, P.paper) + line(STAR, ti * 0.6) + '</g>' : '') +
+        (spark ? '<g transform="translate(' + spark[0] + ' ' + (spark[1] + 42) + ') scale(1.5)">' + fill(STAR, P.paper) + line(STAR, ti * 0.6) + '</g>' : '') +
         (p.shades ? '</g>' : '') +
         (mo.length === 1 && mo[0].indexOf('Z') < 0 ? line(mo[0], t) :
           fill(mo[0], c.mouth) + (mo[1] ? fill(mo[1], c.white) : '') + (mo[2] ? fill(mo[2], c.tongue) : '') + line(mo[0], ti));
@@ -300,6 +301,9 @@
     }).observe(root.document.documentElement, { childList: true, subtree: true });
     if (SS.on) SS.on('settings', function (e) { if (e && e.key === 'reducedMotion') dress(root.document.documentElement); });   // stickers on screen stop or start moving with the setting
   }
+
+  /* Squeezy in the icon family too: the small cut on the 48 grid, where its outline comes out at the icons' 3 px */
+  if (SS.ICONS) SS.ICONS.squeezy = '<svg viewBox="0 0 48 48"><g transform="translate(24 27.6) scale(.0915)">' + chr('talk', { t: 32, s: 0, small: true }).art + '</g></svg>';
 
   SS.Mascot = {
     name: 'Squeezy', poses: ['talk', 'wave', 'cheer', 'wow', 'think', 'wink', 'worried', 'proud', 'sleepy', 'point'],

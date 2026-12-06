@@ -3,8 +3,11 @@
  *   node brand/concepts/mascot/build.js            -> mark.svg, mark-small.svg, logo.svg, logo-horizontal.svg, preview.html,
  *                                                     copies of the four SVGs in brand/, favicon.svg (= mark-small) and js/logo.js
  *   node brand/concepts/mascot/build.js --preview  -> also renders preview.png (headless Chrome via tools/play.js)
- *   node brand/concepts/mascot/build.js --png      -> also renders brand/png/*.png (transparent, plus logo-sky-2048 and
- *                                                     logo-scene-3840 on backgrounds) and favicon-32.png
+ *   node brand/concepts/mascot/build.js --png      -> also renders brand/png/*.png (transparent, plus logo-sky-2048 on the
+ *                                                     brand sky) and favicon-32.png
+ *   node brand/concepts/mascot/build.js --png --scene -> and brand/png/logo-scene-3840.png, the logo over the game's
+ *                                                     title-screen street (run it again whenever the scene art changes)
+ * The lemon is not drawn here: it comes from js/mascot.js (the model sheet), the colours from SS.ART.pal in js/core.js.
  * Every outline is the same visible ink weight: shapes get a centred stroke of width t drawn on top of their fill,
  * lettering gets an ink copy stroked at 2t underneath its fill (so counters stay open). Drop shadows are solid
  * ink copies moved straight down. No <text>, filters, gradients or external references.
@@ -202,6 +205,27 @@ ${panel(C.lemonPale, "logo.svg", 430)}${panel(C.night, "logo.svg", 430)}${panel(
 <div>${sizes(C.cream, C.ink)}${sizes(C.night, C.cream)}</div></div>
 `);
 
+/* ---- sheet.html -> brand/png/model-sheet.png: every pose, outfit, finish and size of the one model ------------------- */
+{
+  const uri = (pose, o) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(MASCOT.svgFor(pose, o));
+  const cell = (pose, o, n, label, bg) => `<figure style="background:${bg || C.white}"><img src="${uri(pose, o)}" width="${n}" height="${n}"><figcaption>${label}</figcaption></figure>`;
+  fs.writeFileSync(path.join(OUT, 'sheet.html'), `<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{width:1600px;height:1000px;padding:28px 32px;background:${P.paper2};color:${C.ink};font:700 15px/1.2 system-ui}
+h1{font:800 26px system-ui;margin-bottom:4px}p{font-weight:500;margin-bottom:16px;max-width:1500px}
+.r{display:flex;gap:12px;align-items:flex-end;margin-bottom:12px}
+figure{border:3px solid ${C.ink};border-radius:14px;padding:10px 10px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;box-shadow:0 4px 0 ${C.ink}}
+img{display:block}
+</style>
+<h1>Squeezy, the model sheet</h1>
+<p>One lemon, one drawing: a chubby lemon tilted 20 degrees, a leaf quiff, shades slid down the nose, a big grin. Glove hands come out only to gesture. Ink outline, one shine top left, one shade lower right.</p>
+<div class="r">${MASCOT.poses.slice(0, 5).map((q) => cell(q, {}, 268, q)).join('')}</div>
+<div class="r">${MASCOT.poses.slice(5).map((q) => cell(q, {}, 268, q)).join('')}</div>
+<div class="r">${cell('talk', { outfit: 'ceo' }, 150, 'outfit: ceo')}${cell('talk', { gold: true }, 150, 'gold', C.sky)}${cell('talk', { gold: true, outfit: 'ceo' }, 150, 'gold + ceo', C.sky)}` +
+    `${cell('talk', {}, 96, '96')}${cell('talk', {}, 48, '48')}${cell('talk', { small: true }, 32, 'small cut 32')}${cell('talk', { small: true }, 16, '16')}${cell('talk', { small: true }, 32, '32', C.night).replace('<figcaption>', '<figcaption style="color:#fff">')}` +
+    `${cell('wave', { outfit: 'ceo' }, 150, 'ceo tips his hat')}${cell('proud', { gold: true }, 150, 'gold, proud', C.lemonPale)}</div>
+`);
+}
+
 if (process.argv.includes('--preview')) {
   const os = require('os'), steps = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ssprev-')), 'steps.json');
   fs.writeFileSync(steps, JSON.stringify([{ view: [1600, 1040], dpr: 1 }, { nav: 'file://' + path.join(OUT, 'preview.html') }, { wait: 400 }, { shot: 'preview' }]));
@@ -227,12 +251,13 @@ if (process.argv.includes('--png')) {
   shot('png/logo-2048', 'logo.svg', 2048, Math.round(2048 * 856 / 818));
   for (const w of [1024, 512]) shot(`png/mark-${w}`, 'mark.svg', w, w);
   for (const w of [32, 16]) shot(`png/favicon-${w}`, 'mark-small.svg', w, w);
+  steps.push({ view: [1600, 1000], dpr: 1 }, { nav: 'file://' + path.join(OUT, 'sheet.html') }, { wait: 400 }, { shot: 'png/model-sheet' });   // has its own background
   // two backed renders: the logo on the brand sky (as in preview.png) and over the game's title-screen scene (3840 x 2160)
   const sky = path.join(tmp, 'sky.html');
   fs.writeFileSync(sky, `<!doctype html><meta charset="utf-8"><style>*{margin:0}html,body{width:2048px;height:2048px;overflow:hidden}` +
     `body{display:grid;place-items:center;background:linear-gradient(${C.skyDeep},${C.sky} 65%,#c8ecfb)}img{display:block;width:1640px}</style><img src="file://${path.join(BR, 'logo.svg')}">`);
   steps.push({ view: [2048, 2048], dpr: 1 }, { nav: 'file://' + sky }, { wait: 200 }, { shot: 'png/logo-sky-2048' });
-  steps.push({ view: [1920, 1080], dpr: 2 }, { nav: 'index.html' }, { wait: 1500 }, { eval: "document.getElementById('ui').style.visibility = 'hidden';" +
+  if (process.argv.includes('--scene')) steps.push({ view: [1920, 1080], dpr: 2 }, { nav: 'index.html' }, { wait: 1500 }, { eval: "document.getElementById('ui').style.visibility = 'hidden';" +
     "document.getElementById('game').insertAdjacentHTML('beforeend', '<img src=\"brand/logo.svg\" style=\"position:absolute;z-index:9;left:50%;top:6%;height:74%;transform:translateX(-50%)\">')" },
     { wait: 500 }, { shot: 'png/logo-scene-3840' });
   const sf = path.join(tmp, 'steps.json');
