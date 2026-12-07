@@ -39,6 +39,22 @@
   --royal: #4b2378;
   --royal-deep: #24104a;
   --gold-metal: linear-gradient(160deg, #fff6c9 0%, #ffd94a 24%, #f2ae00 50%, #ffe27a 64%, #d99a00 84%, #ffeaa0 100%);
+  /* soft tints of the palette (SS.ART.tint) for chips, banners, toasts and wells */
+  --leaf-pale: #cdf2dd;
+  --coral-pale: #ffdcda;
+  --sky-pale: #d8f2fc;
+  --grape-pale: #ebe7ff;
+  --berry-pale: #ffe2eb;
+  --off: #e6e8f4;            /* a disabled control's fill */
+  --off-ink: #8b8fad;        /* and its ink */
+  --scrim: rgba(19, 26, 58, .58);   /* the dim behind a card that takes over the screen */
+  /* the scene's materials and lights (the rest of SS.ART.pal) */
+  --wood: #c98f55;
+  --wood-deep: #96633a;
+  --stone: #cfd6c4;
+  --asphalt: #4a4f66;
+  --warm-light: #ffd27a;
+  --cool-shade: #2a3566;
 
   /* type */
   --font-display: 'Bagel Fat One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
@@ -57,7 +73,11 @@
   --r-md: 16px;
   --r-lg: 24px;
   --drop: 0 4px 0 var(--ink);
+  --drop-sm: 0 3px 0 var(--ink);
   --drop-lg: 0 7px 0 var(--ink);
+  /* the one soft highlight and the one soft shade a sticker form gets: the light comes from above */
+  --sheen: linear-gradient(180deg, rgba(255, 255, 255, .36) 0%, rgba(255, 255, 255, 0) 46%, rgba(27, 31, 59, 0) 60%, rgba(27, 31, 59, .1) 100%);
+  --focus: 3px solid var(--grape);
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
 
   --hud-h: 60px;
@@ -66,6 +86,12 @@
   --gutter-r: max(16px, env(safe-area-inset-right, 0px));
   --spring: cubic-bezier(.34, 1.56, .64, 1);
   --swift: cubic-bezier(.2, .8, .2, 1);
+  /* motion (SS.ART.time): a press, most transitions, screens and big reveals. Things arrive easing out and leave easing in. */
+  --t-ui: .12s;
+  --t-base: .22s;
+  --t-slow: .42s;
+  --ease-out: var(--swift);
+  --ease-in: cubic-bezier(.5, 0, .9, .4);
 
   color-scheme: light;
 }
@@ -102,7 +128,8 @@ button { cursor: pointer; }
 #daybar { position: absolute; left: var(--gutter-l); right: var(--gutter-r); bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 5; }
 #title { position: absolute; inset: 0; z-index: 8; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
 #modal-root { position: absolute; inset: 0; z-index: 20; }
-#toast-root { position: absolute; left: var(--gutter-l); right: var(--gutter-r); bottom: max(96px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column-reverse; align-items: center; gap: var(--s2); z-index: 25; }
+#toast-root { position: absolute; left: var(--gutter-l); right: var(--gutter-r); bottom: max(96px, env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; z-index: 25; }
+#toast-root > * { grid-area: 1 / 1; }   /* one message at a time: the one leaving and the one arriving cross in the same spot */
 #coach-root { position: absolute; inset: 0; z-index: 22; }
 
 /* The phase panel. Narrow screens: bottom sheet. Wide screens: docked on the right.
@@ -140,6 +167,16 @@ button { cursor: pointer; }
 }
 @media (max-width: 520px) { :root { --hud-h: 52px; } }
 
+/* ---------- scrollbars: a slim rounded thumb on every card that scrolls ---------- */
+#game { scrollbar-color: var(--ink-faint) transparent; }
+#game * { scrollbar-width: thin; }
+#game ::-webkit-scrollbar { width: 10px; height: 10px; }
+#game ::-webkit-scrollbar-thumb { background: var(--ink-faint); background-clip: padding-box; border: 3px solid transparent; border-radius: 999px; }
+#game ::-webkit-scrollbar-thumb:hover { background-color: var(--ink-soft); }
+
+/* ---------- focus: one ring for everything a keyboard can reach (zero specificity, so a component may still move it) ---------- */
+:where(button, a, input, [role="switch"], [role="tab"], [tabindex]):focus-visible { outline: var(--focus); outline-offset: 3px; }
+
 /* ---------- type ---------- */
 .display { font-family: var(--font-display); font-weight: 400; letter-spacing: .01em; line-height: 1.05; text-wrap: balance; }
 .label { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
@@ -156,36 +193,39 @@ button { cursor: pointer; }
 
 /* ---------- button ---------- */
 .btn {
-  --btn-bg: var(--paper);
+  --btn-bg: var(--paper); --btn-sheen: var(--sheen);
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
   min-height: 44px; padding: 8px 16px;
   font-weight: 800; font-size: var(--fs-md); line-height: 1.1; text-align: center; white-space: nowrap;
-  background: var(--btn-bg); color: var(--ink);
+  background: var(--btn-sheen), var(--btn-bg); color: var(--ink);
   border: var(--line) solid var(--ink); border-radius: var(--r-md);
   box-shadow: var(--drop);
   transform: translateY(0);
-  transition: transform .09s var(--swift), box-shadow .09s var(--swift), filter .15s;
+  transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), filter .15s;
 }
-.btn:hover { transform: translateY(-2px); box-shadow: 0 6px 0 var(--ink); filter: brightness(1.04); }
-.btn:active, .btn.is-pressed { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
-.btn:focus-visible, .stepper-btn:focus-visible, .range:focus-visible { outline: 3px solid var(--grape); outline-offset: 3px; }
-.btn[disabled], .btn[aria-disabled="true"] { --btn-bg: #e6e8f4; color: #8b8fad; border-color: #8b8fad; box-shadow: 0 4px 0 #8b8fad; cursor: not-allowed; transform: none; filter: none; }
+/* a lift under the pointer only: on a touch screen :hover sticks to the last button tapped */
+@media (hover: hover) {
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 0 var(--ink); filter: brightness(1.04); }
+  .btn--ghost:hover { --btn-bg: var(--paper-2); box-shadow: none; transform: none; }
+  .btn--lg:hover { box-shadow: 0 9px 0 var(--ink); }
+}
+.btn:active, .btn.is-pressed { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); filter: none; }
+.btn:focus-visible, .stepper-btn:focus-visible, .range:focus-visible { outline: var(--focus); outline-offset: 3px; }
+.btn[disabled], .btn[aria-disabled="true"] { --btn-bg: var(--off); --btn-sheen: none; color: var(--off-ink); border-color: var(--off-ink); box-shadow: 0 4px 0 var(--off-ink); cursor: not-allowed; transform: none; filter: none; }
 .btn--primary { --btn-bg: var(--lemon); }
 .btn--go { --btn-bg: var(--leaf); color: #06311a; }
 .btn--danger { --btn-bg: var(--coral); color: #fff; }
 .btn--sky { --btn-bg: var(--sky); }
 /* real gold: a metal gradient with a glint that sweeps across now and then */
-.btn--gold { --btn-bg: var(--gold-metal); position: relative; overflow: hidden; isolation: isolate; text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
+.btn--gold { --btn-bg: var(--gold-metal); --btn-sheen: none; position: relative; overflow: hidden; isolation: isolate; text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
 .btn--gold::after { content: ''; position: absolute; z-index: -1; top: -30%; bottom: -30%; left: -60px; width: 34px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .9), rgba(255, 255, 255, 0)); transform: translateX(0) skewX(-20deg); animation: gold-sheen 3.6s ease-in-out .8s infinite; pointer-events: none; }
 .btn--gold[aria-disabled="true"]::after, .btn--gold[disabled]::after { display: none; }
 @keyframes gold-sheen { 0%, 62% { transform: translateX(0) skewX(-20deg); } 100% { transform: translateX(900px) skewX(-20deg); } }
 /* gold lettering: the metal's light bands drift across the letters (background-size wider than the text) */
 @keyframes gold-flow { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }
-.btn--ghost { --btn-bg: transparent; box-shadow: none; border-color: transparent; }
-.btn--ghost:hover { --btn-bg: var(--paper-2); box-shadow: none; transform: none; }
+.btn--ghost { --btn-bg: transparent; --btn-sheen: none; box-shadow: none; border-color: transparent; }
 .btn--sm { min-height: 36px; padding: 5px 12px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
 .btn--lg { min-height: 56px; padding: 12px 24px; font-family: var(--font-display); font-weight: 400; font-size: var(--fs-lg); letter-spacing: .02em; border-radius: 20px; box-shadow: var(--drop-lg); }
-.btn--lg:hover { box-shadow: 0 9px 0 var(--ink); }
 .btn--lg:active { transform: translateY(7px); box-shadow: 0 0 0 var(--ink); }
 .btn--icon { width: 44px; min-width: 44px; padding: 0; }
 .btn--icon.btn--sm { width: 36px; min-width: 36px; }
@@ -196,26 +236,31 @@ button { cursor: pointer; }
 .well { background: var(--paper-2); border: 2px solid var(--ink-faint); border-radius: var(--r-md); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; min-height: 28px; font-size: var(--fs-sm); font-weight: 800; white-space: nowrap; background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; }
 .chip--lemon { background: var(--lemon); }
-.chip--good { background: #c9f5dc; }
-.chip--bad { background: #ffd3cf; }
-.chip--sky { background: #cdeeff; }
+.chip--good { background: var(--leaf-pale); }
+.chip--bad { background: var(--coral-pale); }
+.chip--sky { background: var(--sky-pale); }
 .chip--gold { background: var(--gold-metal); }
+
+/* ---------- tabs: <div class="tabs" role="tablist"><button class="tab is-on" role="tab">…</button></div> ---------- */
+.tabs { display: flex; gap: var(--s2); }
+.tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 14px; font-weight: 800; color: var(--ink); background: var(--sheen), var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), background-color .15s; }
+.tab.is-on, .tab[aria-selected="true"] { background: var(--sheen), var(--lemon); transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
 
 /* ---------- stepper (built by SS.stepper) ---------- */
 .stepper { display: inline-flex; align-items: center; gap: 6px; }
 /* manipulation, not none: a thumb swipe that starts on a button still scrolls the sheet (the browser then cancels the press) */
-.stepper-btn { position: relative; width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; font-family: var(--font-display); font-size: 1.4rem; line-height: 1; background: var(--lemon); border: var(--line) solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink); transition: transform .08s var(--swift), box-shadow .08s var(--swift); touch-action: manipulation; }
+.stepper-btn { position: relative; width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; font-family: var(--font-display); font-size: 1.4rem; line-height: 1; background: var(--sheen), var(--lemon); border: var(--line) solid var(--ink); border-radius: 12px; box-shadow: var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); touch-action: manipulation; }
 .stepper-btn::after { content: ''; position: absolute; inset: -4px; }   /* 48 x 48 touch target */
 .stepper-btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
-.stepper-btn[disabled] { background: #e6e8f4; color: #8b8fad; border-color: #8b8fad; box-shadow: 0 3px 0 #8b8fad; cursor: not-allowed; transform: none; }
+.stepper-btn[disabled] { background: var(--off); color: var(--off-ink); border-color: var(--off-ink); box-shadow: 0 3px 0 var(--off-ink); cursor: not-allowed; transform: none; }
 .stepper-val { min-width: 3.2ch; text-align: center; font-weight: 900; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
-.stepper-val.bump { animation: ss-bump .22s var(--spring); }
+.stepper-val.bump { animation: ss-bump var(--t-base) var(--ease-out); }
 
 /* ---------- range ---------- */
 .range { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
 .range::-webkit-slider-runnable-track { height: 12px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 999px; }
 .range::-moz-range-track { height: 6px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 999px; }
-.range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; background: var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; background: var(--sheen), var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: var(--drop-sm); }
 .range::-moz-range-thumb { width: 22px; height: 22px; background: var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
 
 /* ---------- meter: <div class="meter" style="--v:.6"><i></i></div> ---------- */
@@ -238,6 +283,10 @@ button { cursor: pointer; }
 @keyframes ss-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
 @keyframes ss-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes ss-spin { to { transform: rotate(360deg); } }
+@keyframes ss-fade-in { from { opacity: 0; } }
+/* the goodbye every shell piece shares: ui.js adds .is-out, then hides it (see show() there) */
+@keyframes ss-out { to { opacity: 0; transform: translateY(6px) scale(.97); } }
+@keyframes ss-out-up { to { opacity: 0; transform: translateY(-8px) scale(.97); } }
 
 /* Tone everything down when asked. #game gets .reduced from the setting too. */
 @media (prefers-reduced-motion: reduce) {
