@@ -2498,6 +2498,16 @@
     R.face = tf > R.face ? Math.min(tf, R.face + dt * 8 * sp) : Math.max(tf, R.face - dt * 8 * sp);
   }
 
+  /* When the crew change jobs (a batch ends, a pour starts, the cup is gone) their hands ease across to the new pose over a fifth of a
+     second instead of jumping; within a job the hands follow the plan exactly, so a chop stays a chop. */
+  var HANDS = ['vfx', 'vfy', 'vbx', 'vby', 'hfx', 'hfy', 'hbx', 'hby', 'vbob', 'hbob'], HP = [], hMode = -1, hBlend = 0;
+  function handsOver(env, st, today) {
+    var md = RIG.vb >= 0 ? 1 : today && today.serving ? 2 : 0, dt = (env.dt || 0) * ((st && st.settings && st.settings.speed) || 1), k, i;
+    if (md !== hMode) { hBlend = hMode < 0 || env.reduced ? 0 : 0.2; hMode = md; }
+    if (hBlend > 0 && HP.length) { hBlend -= dt; k = 1 - Math.exp(-dt * 20); for (i = 0; i < HANDS.length; i++) PO[HANDS[i]] = HP[i] += (PO[HANDS[i]] - HP[i]) * k; }
+    else for (i = 0; i < HANDS.length; i++) HP[i] = PO[HANDS[i]];
+  }
+
   /* dl = how far right of the stand's centre the dealer's left edge is (stand units); props on the right stop short of
      him, and the cooler tucks in at the front when he stands close. */
   function zOfPx(px) { return px <= 1 ? 1 : px <= 1.5 ? 1.5 : px <= 2 ? 2 : px <= 2.6 ? 2.6 : px <= 3.4 ? 3.4 : 4.4; }
@@ -2552,7 +2562,7 @@
     if (!live) { IDLE.vx = LAY.home; IDLE.hx = LAY.hx; }
     if (live) stepRig(env.dt, st, up);
     posePlan(env, st, today, R, up);
-    if (live) { R.tx = PO.vxT; R.tf = PO.faceT; R.htx = PO.hxT; R.lvl += (PO.lvl - R.lvl) * (1 - Math.exp(-(env.dt || 0) * 16 * ((st && st.settings && st.settings.speed) || 1))); PO.lvl = R.lvl; }
+    if (live) { R.tx = PO.vxT; R.tf = PO.faceT; R.htx = PO.hxT; R.lvl += (PO.lvl - R.lvl) * (1 - Math.exp(-(env.dt || 0) * 16 * ((st && st.settings && st.settings.speed) || 1))); PO.lvl = R.lvl; handsOver(env, st, today); }
     if (LAY.jl === 1) juicer(ctx, env, PO.pr, PO.run);   // the hand press's lever comes out to the vendor's hand: behind them, so it never crosses a face
     drawCrew(ctx, env, up, R);
     if (has(look, 'bunting')) bunting(ctx, env, hang.x, hang.y);
