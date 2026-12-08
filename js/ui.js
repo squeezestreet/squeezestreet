@@ -157,10 +157,10 @@
   function refreshDeals() {
     if (!hud.deals) return;
     var s = SS.state, info = s && s.phase === 'day' ? sim('dealerInfo') : null;
-    var show = !!(info && info.present && Array.isArray(info.offers));
-    hud.deals.hidden = !show;
-    R.hud.classList.toggle('has-deals', show);
-    if (!show) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } fitHud(); return; }
+    var on = !!(info && info.present && Array.isArray(info.offers));
+    show(hud.deals, on);
+    R.hud.classList.toggle('has-deals', on);
+    if (!on) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } fitHud(); return; }
     var act = (info.active || []).filter(function (id) { return D.boosts && D.byId(D.boosts, id); }), key = act.join(',');
     var lim = info.offers.some(function (o) { return (o.kind === 'limited' || o.kind === 'item') && !o.sold; });
     if (hud.dealsKey !== key) {
@@ -270,7 +270,7 @@
     hud.loc.title = inDay ? loc.name : 'Open the map';
     hud.loc.setAttribute('aria-label', inDay ? 'Your stand is at ' + loc.name : loc.name + '. Open the map');
     hud.loc.classList.toggle('is-fixed', inDay);
-    hud.clock.hidden = !inDay;
+    show(hud.clock, inDay);
     R.hud.classList.toggle('is-day', inDay);
     refreshWeather();
     setRep(s.reputation);
@@ -814,6 +814,7 @@
   function openHowTo() {
     var close = null;
     var body = h('div', { class: 'modal-how' },
+      h('p', { class: 'modal-how-hi' }, squeezy('wave'), h('span', null, 'Hi, I\'m Squeezy! Here is how to run the best stand in town.')),
       h('ol', { class: 'modal-how-list' }, HOW.map(function (r) {
         return h('li', { class: 'modal-how-item' }, ico(r[0], 'ico--lg'), h('div', null, h('b', null, r[1]), h('p', null, r[2])));
       })),
@@ -1119,11 +1120,11 @@
     banner({ icon: def.icon, title: def.name + ', ' + SS.fmtTemp(p.temp), desc: WX_NOTE[p.type], kind: 'sky', key: 'wx', sfx: 'pop' });
   }
   function onSoldOut(p) {
-    banner({ icon: 'warning', title: 'Out of ' + itemName(p && p.missing), desc: 'Nobody can buy until you restock tomorrow.', kind: 'bad', key: 'out' });
+    banner({ icon: 'warning', title: 'Out of ' + itemName(p && p.missing), desc: 'Nobody can buy until you restock tomorrow.', kind: 'bad', key: 'out', sq: 'worried' });
   }
   function onUnlock(p) {
     var loc = p && D.byId(D.locations, p.id);
-    if (loc) banner({ icon: LOC_ICON[loc.id] || 'map', label: 'New spot', title: loc.name + ' is yours', desc: 'Pick it on the map to set up there.', kind: 'good' });
+    if (loc) banner({ icon: LOC_ICON[loc.id] || 'map', label: 'New spot', title: loc.name + ' is yours', desc: 'Pick it on the map to set up there.', kind: 'good', sq: 'proud' });
   }
   function onUpgrade(p) {
     var def = p && D.byId(D.upgrades, p.id), lv = def && def.levels[(p.level || 1) - 1];
@@ -1159,7 +1160,7 @@
   function onRescue(p) {
     var amt = Number(p && p.amount) || 0, m = SS.fmtMoney(amt), got = [];
     if (p && p.kind === 'carwash' && SS.Screens && SS.Screens.carWash) { SS.Screens.carWash(p); return; }
-    if (p && p.kind === 'cushions') { banner({ icon: 'coin', label: 'Lucky find', title: 'You found ' + m + ' in the couch cushions!', kind: 'gift', sq: 'cheer', coins: 5, ms: 4200 }, true); return; }
+    if (p && p.kind === 'cushions') { banner({ icon: 'coin', label: 'Lucky find', title: 'You found ' + m + ' in the couch cushions!', kind: 'gift', sq: 'wow', coins: 5, ms: 4200 }, true); return; }
     if (p && p.kind === 'tree') {
       D.itemOrder.forEach(function (it) { var n = Math.floor(Number(p.items && p.items[it]) || 0); if (n > 0) got.push(n + ' ' + D.items[it].unit + (n === 1 ? '' : 's')); });
       banner({ icon: 'bag', label: 'A neighbor helps out', title: 'Mrs. Lee next door shared her spare supplies: ' + got.join(', ') + '.', kind: 'gift', sq: 'cheer', ms: 5200 }, true);
@@ -1184,7 +1185,7 @@
     if (phase !== 'day') return;                               // ended by closing: the results card has the line
     banner({ icon: 'goldBell', label: b > 0.004 ? 'Parade bonus' : 'Golden Bell Parade', title: served && served >= groups ? 'What a parade!' : 'The band marched on', kind: 'parade', ms: 4600,
       desc: 'You served ' + served + ' of ' + groups + ' ' + (groups === 1 ? 'group' : 'groups') + '.' + (p && p.item && ITEMS5[p.item] ? ' The band leader left you a thank-you gift!' : ''),
-      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null, sq: served ? 'cheer' : null, coins: b > 0.004 ? 6 : 0 });
+      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null, sq: served ? 'cheer' : 'worried', coins: b > 0.004 ? 6 : 0 });
   }
   /** a limited item arrives: a card-style toast with its icon on its rarity's colour */
   var FROM = { dex: 'From Dex\'s Deals', shop: 'Bought in the Shop', parade: 'A thank-you gift from the band leader', swap: 'Swapped in' };
@@ -1238,7 +1239,7 @@
     banner({ icon: 'regular', label: 'New regular', title: regName(r) + (k ? ' the ' + k.name : ''), desc: 'Keep them happy and they pay a little extra every visit.', kind: 'regular' });
   }
   function onRegLost(p) {
-    banner({ icon: 'faceSad', label: 'Regular lost', title: regName(p && p.regular) + ' stopped coming', desc: 'Two bad visits in a row.', kind: 'bad' });
+    banner({ icon: 'faceSad', label: 'Regular lost', title: regName(p && p.regular) + ' stopped coming', desc: 'Two bad visits in a row.', kind: 'bad', sq: 'worried' });
   }
   function onRegStreak(p) {
     var n = p && Math.floor(Number(p.streak) || 0);
@@ -1299,7 +1300,7 @@
   var SQ_TIP = 'Tap the stand when the lemon hits the gold zone for a perfect squeeze and extra cups.';
   var TIPS = {
     prep: [
-      { at: 'open', text: 'Your stand is stocked. Open up and watch the street come to life.' }
+      { at: 'open', pose: 'wave', text: 'Your stand is stocked. Open up and watch the street come to life.' }
     ],
     day: [
       { at: 'bell', act: true, ms: 8000, text: 'Ring the bell to call people over.' },
@@ -1322,7 +1323,7 @@
     return D.upgrades.some(function (u) { return u.levels[0] && u.levels[0].cost <= spare + 1e-9; });
   }
   var DEX_TIP = [
-    { at: 'deals', once: 'dex', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
+    { at: 'deals', once: 'dex', pose: 'think', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
   ];
   var coach = { phase: '', steps: null, i: 0, tries: 0, timer: 0, el: null, ring: null, node: null, tip: null, bw: 0, bh: 0, side: '', x: 0, y: 0, ax: 0, ay: 0, l: 0, t: 0, w: 0, h: 0 };
 
@@ -1423,7 +1424,7 @@
     coach.node = node;
     coach.ring = h('div', { class: 'coach-ring', 'aria-hidden': 'true' });
     coach.el = h('div', { class: 'coach-bubble has-sq' + (step.act ? ' is-act' : ''), role: 'status' },
-      squeezy('talk'), h('p', { class: 'coach-text' }, step.sq && squeezeOn() ? step.sq : step.text),
+      squeezy(step.pose || (step.act ? 'point' : 'talk')), h('p', { class: 'coach-text' }, step.sq && squeezeOn() ? step.sq : step.text),
       step.act ? null : h('div', { class: 'coach-foot' }, btn('coach-skip', 'Skip tips', tutFinish), btn('btn btn--primary', last ? 'Got it' : 'Next', tutNext)),
       h('i', { class: 'coach-arrow' }));
     if (step.act) coach.el.addEventListener('click', tutNext);       // nothing to press, so a tap on it puts it away
@@ -1504,7 +1505,7 @@
     show(coach.el, !covered);
     x = Math.round(x); y = Math.round(y); l = Math.round(l); t = Math.round(t); w = Math.round(w); ht = Math.round(ht);
     var ax = Math.round(clamp(l + w / 2 - x, 22, bw - 22)), ay = Math.round(clamp(cy - y, 22, bh - 22));
-    if (side !== coach.side || x !== coach.x || y !== coach.y || ax !== coach.ax || ay !== coach.ay) {
+    if (!covered && (side !== coach.side || x !== coach.x || y !== coach.y || ax !== coach.ax || ay !== coach.ay)) {     // (a bubble stepping out stays where it was)
       coach.side = side; coach.x = x; coach.y = y; coach.ax = ax; coach.ay = ay;
       coach.el.setAttribute('data-side', side);
       coach.el.style.cssText = 'left:' + x + 'px;top:' + y + 'px;--ax:' + ax + 'px;--ay:' + ay + 'px';

@@ -263,6 +263,9 @@ button { cursor: pointer; }
 .range::-moz-range-track { height: 6px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 999px; }
 .range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; background: var(--sheen), var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: var(--drop-sm); }
 .range::-moz-range-thumb { width: 22px; height: 22px; background: var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
+.range::-webkit-slider-thumb { transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
+.range:active::-webkit-slider-thumb { transform: translateY(2px) scale(1.08); box-shadow: 0 1px 0 var(--ink); }
+.range:active::-moz-range-thumb { transform: scale(1.08); }
 
 /* ---------- meter: <div class="meter" style="--v:.6"><i></i></div> ---------- */
 .meter { position: relative; height: 14px; background: var(--paper-2); border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
