@@ -890,8 +890,7 @@
     var q = cust(p, 0.62), x = q.x, y = q.y, qty = num(p.qty) ? p.qty : 1, total = num(p.price) ? p.price * qty : NaN, sweet = !!rung.chime, gold = !!rung.golden;
     coinK = sweet || gold ? 1.35 : 1;
     fly(x, y, aim(null, 'hud-cash'), clamp(Math.round(2 + qty * 2 + (total || 0) * 0.5), 3, 14) + (sweet || gold ? 3 : 0), S.coin, true, 0);
-    coinK = 1;
-    emit(R.spark, 5, x, y);
+    coinK = 1;                                            // no sparks of its own here: the buyer already twinkles (actors.js)
     if (total === total) FX.floatText('+' + SS.fmtMoney(total), x, y - W.CHAR_H * V.scale * 0.5, { size: 23 + Math.min(qty, 4) * 3 + (sweet || gold ? 5 : 0), color: gold ? ART.tint(PAL.lemon, 0.35) : undefined });
     if (sweet) { emit(R.note, 3, x, y - W.CHAR_H * V.scale * 0.5); emit(R.twinkle, 5, x, y - W.CHAR_H * V.scale * 0.45); }   // the Sweet ring: sparkly notes over the buyer
     if (gold) { FX.floatText('x2', x + 40 * U, y - W.CHAR_H * V.scale * 0.85, { size: 32 }); emit(R.twinkle, 6, x, y, null, 1, S.glint); }
@@ -909,11 +908,11 @@
   on('review', function (p) {
     var mood = num(p.mood) ? p.mood : 1, q = cust(p, 1.06), x = q.x, y = q.y, rep = typeof document !== 'undefined' && document.getElementById('hud-rep');
     if (rep && !(rep.getBoundingClientRect().width > 0)) rep = null;
+    // actors.js draws each mood on the customer (twinkles, a shudder, a cross vein): effects only add what leaves them
     if (mood > 0.7) {
-      emit(R.heart, 4, x, y);
+      emit(R.heart, 3, x, y);
       if (rep) fly(x, y, aim(rep), 1, S.star, false, 0);                    // one star for the rating
-    } else if (mood > 0.25) emit(R.riseStar, 3, x, y);
-    else if (mood < -0.25) {
+    } else if (mood < -0.25) {
       emit(R.grumble, mood < -0.7 ? 2 : 1, x, y - 6);
       if (mood < -0.7 && rep && !lowMo) { q = aim(rep); emit(R.fallStar, 1, q.x, q.y + 6 * U); }   // and one knocked off it
     }
@@ -951,7 +950,7 @@
   });
   on('customer:quit', function (p) {
     var q = cust(p, 1.05);
-    emit(R.steam, 6, q.x, q.y);
+    emit(R.steam, 3, q.x, q.y);                           // one huff as they turn to go (they keep fuming on their own)
   });
   on('customer:balk', function (p) {                      // walked on: too dear (a price tag), the line too long (a clock), nothing left (an empty cup)
     var q = cust(p, 1.1);
