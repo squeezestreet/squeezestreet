@@ -319,15 +319,15 @@
   .daybar-speed { height: 44px; }
   .daybar-speed-btn.is-on { min-width: 44px; }
   .daybar-pause { width: 44px; min-width: 44px; min-height: 44px; }
-  .daybar-stats { gap: 0; }
   .daybar-stats > * { min-width: 0; }
   .daybar-stat { padding: 2px 0; border-width: 1px; }
-  .daybar-stat .ico { width: 19px; height: 19px; }
+  .daybar-stat .ico { width: 20px; height: 20px; }
   .daybar-sep { margin: 3px 0; }
   .daybar-pit { gap: 3px; padding: 2px 0; }
   .daybar-pit > .ico { width: 20px; height: 20px; }
   .daybar-pit-col { min-width: 34px; }
 }
+@media (max-width: 380px) { .daybar-stats { gap: 0; } }
 /* A phone held sideways: the HUD and the day bar take one row each, so the street gets most of the screen */
 @media (max-height: 420px) and (orientation: landscape) {
   #hud { grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: "day sub deals stats menu"; align-items: center; }
@@ -467,7 +467,6 @@
 /* News sits above coach tips and open modals (it never takes clicks), and clear of the docked prep sheet */
 #banner-root { z-index: 23; }
 #banner-root > .banner { pointer-events: none; }
-#banner-root.is-held, #banner-root.is-calm { visibility: hidden; }
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
   #game[data-phase="prep"] #banner-root { right: calc(var(--gutter-r) + min(460px, 40%)); }
 }

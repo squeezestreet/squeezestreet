@@ -657,10 +657,8 @@
     var open = layers.length > 0, inDay = !!SS.state && SS.state.phase === 'day';
     if (open && !pausedByModal && inDay) { pausedByModal = true; prevPaused = SS.paused; SS.setPaused(true); }
     else if (!open && pausedByModal) { pausedByModal = false; if (inDay) SS.setPaused(prevPaused); }
-    if (R.banner) R.banner.classList.toggle('is-held', open || ceremonyOn);      // news waits until the modal (or the franchise ceremony) is gone
-    if (!open) { var now = Date.now(); bannerQ.forEach(function (q) { q.born = now; }); }     // and is not stale for having waited there
     toastHome();
-    calm();
+    calm();                                                  // news waits until the modal (or the franchise ceremony) is gone
   }
   function openLayer(o) {
     if (!inited) init();
@@ -941,31 +939,38 @@
   var PRI = { golden: 100, tap: 90, banner: 60, coach: 55, sold: 50, parade: 45, toast: 40, wet: 30, mix: 20 };
   var HINT_PRI = [0, PRI.mix, PRI.sold, PRI.wet];           // by setFloat's mode
   var PHONE = window.matchMedia ? window.matchMedia('(max-width: 520px), (max-height: 480px)') : { matches: false };
-  var toasts = [], toastLive = null, bannerQ = [], bannerLive = null, bannerGen = 0, calmHold = false;
+  var toasts = [], toastLive = null, bannerQ = [], bannerLive = null, bannerEl = null, bannerGen = 0, calmHeld = false;
 
   /** Who gets to talk. Runs every frame and whenever a message comes or goes; only touches the page when the answer changed. */
   function calm() {
     if (!R.banner || !bar.hint) return;
     var now = Date.now(), t, pri = 0, kind = '', open = layers.length > 0, one = PHONE.matches && !open, day = phase === 'day' && !open;
+    var held = open || ceremonyOn || !!pause.on;             // a card has the screen: the sky's news waits for it
     function want(k, p) { if (p > pri) { pri = p; kind = k; } }
     while ((t = toasts[0]) && t !== toastLive && now - t.born > t.keep) toasts.shift();
+    if (calmHeld && !held) bannerQ.forEach(function (q) { q.born = now; });     // news is not stale for having waited behind a card
+    calmHeld = held;
+    while (!held && bannerQ.length && now - bannerQ[0].born > bannerQ[0].keep) bannerQ.shift();
     if (t) want('toast', t.pri);
     if (day && dv.pm) want('par', dv.pm === 1 ? PRI.golden : PRI.parade);
     if (day && dv.fm) want('hint', HINT_PRI[dv.fm]);
     if (coach.el && !open && !R.coach.hidden) want('coach', PRI.coach);
-    calmHold = one && pri > PRI.banner;                      // a phone: banners wait for the golden bell and for the answer to a tap
-    if (one && bannerLive && !calmHold) kind = '';           // ... and everything else waits for the banner
-    R.banner.classList.toggle('is-calm', calmHold);
+    // a phone shows one thing: a banner waits for the golden bell, for the answer to a tap and for a toast already up;
+    // everything else waits for the banner
+    var urgent = one && pri > PRI.banner, news = !held && !urgent && (bannerLive || bannerQ.length > 0);
+    if (one && news && toastLive && !bannerLive && toastLive === t) news = false;
+    if (one && news) kind = '';
+    if (bannerLive && (held || urgent)) benchBanner();
     coach.out = !!coach.el && kind !== 'coach';
     show(bar.hint, kind === 'hint');
     show(bar.par, kind === 'par');
-    if (toastLive && (kind !== 'toast' || toastLive !== t)) dropToast(toastLive);
+    if (toastLive && (kind !== 'toast' || toastLive !== t)) dropToast(toastLive, now - toastLive.t0 < 1200);     // cut short before it could be read: it gets another turn
     if (kind === 'toast' && !toastLive) {
-      toastLive = t;
+      toastLive = t; t.t0 = now;
       toastHome();
       t.timer = setTimeout(function () { dropToast(t); }, toasts.length > 1 ? Math.max(1800, t.ms * 0.6) : t.ms);
     }
-    if (!bannerLive && bannerQ.length) pumpBanners();
+    if (news && !bannerLive && bannerQ.length) showBanner(bannerQ.shift());
   }
 
   /* Toasts: one on screen, the rest in line behind it */
@@ -977,13 +982,15 @@
     R.toast.classList.toggle('is-over-modal', over);
     if (toastLive && toastLive.el.parentNode !== home) home.append(toastLive.el);
   }
-  function dropToast(t) {
-    var i = toasts.indexOf(t);
-    if (i >= 0) toasts.splice(i, 1);
+  /** keep: it was cut short, so it stays in line (and may show again while it is still news) */
+  function dropToast(t, keep) {
+    var i = toasts.indexOf(t), el = t.el;
+    if (i >= 0 && !keep) toasts.splice(i, 1);
     clearTimeout(t.timer);
     if (toastLive === t) toastLive = null;
-    t.el.classList.add('is-out');
-    setTimeout(function () { t.el.remove(); }, SS.reduced() ? 0 : 140);
+    if (keep) t.el = el.cloneNode(true);                     // the copy on screen plays its goodbye
+    el.classList.add('is-out');
+    setTimeout(function () { el.remove(); }, SS.reduced() ? 0 : 140);
   }
   function queueToast(t) {
     if (!inited) init();
@@ -1032,7 +1039,7 @@
     while (i < bannerQ.length && (bannerQ[i].pri > o.pri || (bannerQ[i].pri === o.pri && !first))) i++;
     bannerQ.splice(i, 0, o);
     if (bannerQ.length > 6) bannerQ.pop();
-    pumpBanners();
+    calm();
   }
   /** the centre of an element in #fx canvas pixels */
   function fxAt(el) {
@@ -1043,18 +1050,12 @@
   function bannerCoins(el, n) {
     setTimeout(function () {
       var FX = SS.FX, p = el.isConnected && fxAt(el.querySelector('.banner-reward, .sq') || el);
-      if (!FX || !FX.coinsTo || !p || R.banner.classList.contains('is-held') || calmHold) return;
+      if (!FX || !FX.coinsTo || !p) return;
       try { FX.coinsTo(p.x, p.y, null, n); if (FX.burst) FX.burst('twinkle', p.x, p.y, { count: 6 }); } catch (e) { warn('FX.coinsTo', e); }
     }, SS.reduced() ? 0 : 380);
   }
-  function pumpBanners() {
-    var now = Date.now();
-    if (bannerLive || layers.length || ceremonyOn || calmHold) return;
-    while (bannerQ.length && now - bannerQ[0].born > bannerQ[0].keep) bannerQ.shift();
-    if (bannerQ.length) showBanner(bannerQ.shift());
-  }
   function showBanner(o) {
-    var gen = bannerGen, ms = o.ms || (bannerQ.length > 1 ? 2200 : o.goal ? 4200 : 3400);
+    var gen = ++bannerGen, ms = o.ms || (bannerQ.length > 1 ? 2200 : o.goal ? 4200 : 3400);
     var el = h('div', { class: 'banner banner--' + (o.kind || 'news') + (o.goal ? ' banner--goal' : '') },
       h('span', { class: 'banner-ico' }, ico(o.icon || 'star'), o.badge ? ico(o.badge, 'banner-badge') : null),
       h('span', { class: 'banner-text' },
@@ -1066,22 +1067,27 @@
       o.pill ? h('span', { class: 'banner-reward banner-pill display num' }, o.pill) : null,
       o.sq ? squeezy(o.sq) : null);
     if (o.sq) el.classList.add('has-sq');
-    bannerLive = o;
+    bannerLive = o; bannerEl = el; o.t0 = Date.now();
     R.banner.append(el);
-    if (o.sfx) SS.sfx(o.sfx);                               // news with no sound of its own lands with a soft pop
-    if (o.coins) bannerCoins(el, o.coins);
-    setTimeout(function () {
-      el.classList.add('is-out');
-      setTimeout(function () {
-        el.remove();
-        if (gen !== bannerGen) return;                        // the board was cleared meanwhile
-        bannerLive = null;
-        pumpBanners();
-      }, SS.reduced() ? 0 : 160);
-    }, ms);
+    if (o.sfx) { SS.sfx(o.sfx); o.sfx = null; }             // news with no sound of its own lands with a soft pop (once, even if it had to step aside)
+    if (o.coins) { bannerCoins(el, o.coins); o.coins = 0; }
+    setTimeout(function () { if (gen === bannerGen) { hideBanner(); calm(); } }, ms);
+  }
+  function hideBanner() {
+    var el = bannerEl;
+    bannerGen++; bannerLive = bannerEl = null;
+    if (!el) return;
+    el.classList.add('is-out');
+    setTimeout(function () { el.remove(); }, SS.reduced() ? 0 : 160);
+  }
+  /** a card took the screen, or a phone needs its one spot: the banner steps aside and comes back after, unless it had been read */
+  function benchBanner() {
+    var o = bannerLive;
+    hideBanner();
+    if (o && Date.now() - o.t0 < 1500) { o.born = Date.now(); bannerQ.unshift(o); }
   }
   function clearBanners() {
-    bannerGen++; bannerQ.length = 0; bannerLive = null;
+    bannerGen++; bannerQ.length = 0; bannerLive = bannerEl = null;
     if (R.banner) R.banner.replaceChildren();
   }
 
