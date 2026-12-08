@@ -6,7 +6,9 @@
  * and the Chapter 2 gold looks are drawn with the stand.
  * People share one rig, person(): two-part limbs with knees and elbows, a body and a head. Each kind has its own gait (GAIT), and
  * figure() gives every customer a pose for what they are doing: walking, waiting, ordering, and how the drink went down. A look's
- * head and body are painted once (part()) and blitted; limbs, ponytails and whatever is in a hand stay live. */
+ * head and body are painted once (part()) and blitted; limbs, ponytails and whatever is in a hand stay live.
+ * The stand's still parts (counter, signs, posts, awning, props) are sprites too (kit()); posePlan() works out the food
+ * preparation every frame from the sim's own progress: cutting and squeezing, the juicer, the pour, the cup changing hands. */
 (function () {
   'use strict';
   var SS = window.SS, W = SS.W, DATA = SS.DATA, INK = '#1b1f3b', TAU = Math.PI * 2;
@@ -1139,7 +1141,8 @@
   function wetTwin(ctx, e, wet, dx) {
     if (!(wet > 0.05) || !e) return;
     var ga = ctx.globalAlpha;
-    ctx.save(); ctx.translate(dx || 0, 2); ctx.scale(1, -0.5); ctx.globalAlpha = ga * 0.3 * wet; ctx.drawImage(e.cv, e.x, e.y, e.w, e.h); ctx.restore();
+    ctx.save(); ctx.translate(dx || 0, 2); ctx.beginPath(); ctx.rect(e.x - 1, 0, e.w + 2, 54); ctx.clip();        // no further than the kerb
+    ctx.scale(1, -0.5); ctx.globalAlpha = ga * 0.3 * wet; ctx.drawImage(e.cv, e.x, e.y, e.w, e.h); ctx.restore();
   }
   var glows2 = {};
   /** a soft round glow, painted once per colour ('r,g,b') */
@@ -1433,7 +1436,7 @@
     ctx.save(); ctx.translate(x + PROP_W.statue / 2, 0); ctx.scale(1.14, 1.14);
     glowAt(ctx, 0, -84, 46, '255,214,110', 0.35 + 0.5 * night);
     kit(ctx, 'plinth', -30, -58, 30, 3, plinthArt);
-    if (!squeezy(ctx, 0, -86, 76, GOLD_SQ)) { ctx.beginPath(); ctx.ellipse(0, -84, 28, 20, -0.35, 0, TAU); ctx.fillStyle = goldFill(ctx, -104, -64); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
+    if (!squeezy(ctx, 0, -83.5, 76, GOLD_SQ)) { ctx.beginPath(); ctx.ellipse(0, -84, 28, 20, -0.35, 0, TAU); ctx.fillStyle = goldFill(ctx, -104, -64); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
     glints(ctx, env, [-14, -96, 18, -80, -2, -120], 5.5, 0.9);
     ctx.restore();
   }
@@ -1919,7 +1922,7 @@
   var PAL = { skin: '#b07a4f', hair: '#2b2118', style: 'crop', wear: 'tee', legs: 'trousers', shirt: '#35c977', shirt2: '#f4f6ff', pants: '#2f3a6b',
     shoe: '#ffffff', eye: 1, glasses: null, freckles: false, blush: true, s: 0.84, apron: '#ffffff', cap: SQZ };
   var V_FEET = -54, V_SH = V_FEET - 0.655 * W.CHAR_H * VENDOR.s, REACH = 0.288 * W.CHAR_H * VENDOR.s, TOP = -82, LEMONS = [2, 3, 3, 4];
-  var VESSEL = [[26, 32], [32, 35], [36, 38], [42, 40]];     // pitcher, glass jug, party dispenser, mega tank: width and height
+  var VESSEL = [[26, 32], [32, 35], [38, 34], [46, 36]];     // pitcher, glass jug, party dispenser, mega tank: width and height (the big ones grow wide, so their mouths stay in reach)
   // where things stand this frame (layout() fills it from the upgrades and the look)
   var LAY = { f: 1, flip: false, pl: 0, pw: 26, ph: 32, px: 0, rim: -114, jl: 0, jx: 0, T: -122, ox: 2, oy: -117, home: 34, bd: 30, cx: -28, pull: 8, lift: 24,
     hx: -50, hfeet: -52, hl: SIB, hsh: 0, hr: 0, stack: -72, bell: 62, tip: 81, ex: -90 };
@@ -1927,9 +1930,9 @@
   var RIG = { vx: 34, face: -1, vb: -1, lvl: 0.85, tx: null, tf: -1, hx: null, htx: null, kick: 0 }, IDLE = { vx: 34, face: -1, vb: -1, lvl: 0.85, hx: null, kick: 0 };
   // this frame's pose: hands (v = vendor, h = helper; f = the near arm, b = the far one), props and streams
   var PO = { vfx: 0, vfy: 0, vbx: 0, vby: 0, vbob: 0, hfx: 0, hfy: 0, hbx: 0, hby: 0, hbob: 0, vxT: 0, hxT: 0, faceT: -1, expr: 'smile',
-    bx: 0, by: 0, a: 0, lvl: 0, cup: 0, cupX: 0, cupY: 0, cupA: 0, fill: 0, straw: 0, pour: 0, tail: 0, sx: 0, sy: 0,
-    wl: 0, wx: 0, wy: 0, wr: 0, ha: 0, hax: 0, hay: 0, hasq: 0, hb: 0, hbx2: 0, hby2: 0, rind: 0, rx: 0, ry: 0, rr: 0,
-    knife: 0, kx: 0, ky: 0, ka: 0, pr: 0, run: false, stream: 0, sfx: 0, sfy: 0, drip: false, ring: -1, ice: 0, iceN: 0, stir: 0, spx: 0, spy: 0, fizz: false, slosh: 1.2 };
+    bx: 0, by: 0, a: 0, lvl: 0, cup: 0, cupX: 0, cupY: 0, cupA: 0, fill: 0, straw: 0, pour: 0, tail: 0, sx: 0, sy: 0,   // the pitcher, the cup, the pour
+    wl: 0, wx: 0, wy: 0, wr: 0, knife: 0, ka: 0, wipe: 0, pr: 0, run: false, stream: 0, sfx: 0, sfy: 0, drip: false,   // the whole lemon, the knife, the juicer and its stream
+    ring: -1, ice: 0, iceN: 0, stir: 0, spx: 0, spy: 0, fizz: false, slosh: 1.2 };
   var ICE = [{ x: 0, y: 0, s: -1 }, { x: 0, y: 0, s: -1 }, { x: 0, y: 0, s: -1 }];
   var SPOUT = { x: 0, y: 0 }, GRIPPT = { x: 0, y: 0 }, KN = { x: 0, y: 0 }, KF = { x: 0, y: 0 }, TK = { x: -108, y: -66 }, K = [];
 
@@ -1953,7 +1956,7 @@
      lip comes down. The left end of the counter is always the hand-over. */
   function layout(up, look) {
     var f = look && look.layout === 'flipped' ? -1 : 1, pl = SS.clamp(up.pitcher | 0, 0, 3), jl = SS.clamp(up.juicer | 0, 0, 3), V = VESSEL[pl], hw = V[0] / 2, L = LAY, hl = (up.helper | 0) >= 2 ? PAL : SIB;
-    L.f = f; L.flip = f < 0; L.pl = pl; L.pw = V[0]; L.ph = V[1]; L.px = 0; L.rim = TOP - V[1] - (pl >= 2 ? 5 : 0); L.jl = jl;
+    L.f = f; L.flip = f < 0; L.pl = pl; L.pw = V[0]; L.ph = V[1]; L.px = 0; L.rim = TOP - V[1] - (pl >= 2 ? 4 : 0); L.jl = jl;
     L.ox = f * 2; L.oy = L.rim - 3; L.jx = -f * (hw - 3); L.T = L.rim - 9;
     L.home = f * (hw + 21); L.bd = L.home - f * 5;
     L.pull = 8 - (V[0] - 26) * 0.35; L.lift = 24 - pl * 1.5;
@@ -1966,7 +1969,7 @@
   }
   /** the hand press's knob (juicer 1) for press amount pr: a lever hinged on the post behind the mouth; its cap comes down on the cone */
   function knob(pr, out) {
-    var hy = LAY.rim - 25, len = LAY.pw + 7, th = -0.3 + 0.6 * pr;
+    var hy = LAY.rim - 25, len = LAY.pw + 7, th = -0.16 + 0.6 * pr;
     out.x = LAY.jx + LAY.f * len * Math.cos(th); out.y = hy + len * Math.sin(th); return out;
   }
 
@@ -2024,7 +2027,7 @@
       ctx.beginPath(); ctx.moveTo(cx - 60, 70); ctx.lineTo(cx - 60, sy);
       for (i = -6; i <= 6; i++) ctx.lineTo(cx + i * 8, sy + Math.sin(t * 5 + i * 1.3) * amp);
       ctx.lineTo(cx + 60, sy); ctx.lineTo(cx + 60, 70); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
-      ctx.fillStyle = ART.shade(col, 0.2); ctx.fillRect(cx + w * 0.5, sy - 3, 70, 90);                              // the shade side of the drink
+      ctx.fillStyle = ART.shade(col, 0.2); ctx.fillRect(cx + w * 0.5, sy + amp + 2.4, 70, 90);                              // the shade side of the drink
       ctx.beginPath(); for (i = -6; i <= 6; i++) ctx.lineTo(cx + i * 8, sy + Math.sin(t * 5 + i * 1.3) * amp + 1.2);
       ctx.strokeStyle = ART.tint(col, 0.62); ctx.lineWidth = 2.4; ctx.stroke();                                     // the meniscus: a bright line along the top
       if (lvl > 0.3) slice(ctx, cx - 4, sy * 0.5 + 1 + (red ? 0 : Math.sin(t * 1.1) * 1.2), 4.6);
@@ -2049,8 +2052,8 @@
     glint(ctx, -tw + 5, -ph + 8, ph * 0.42, 0.72); glint(ctx, -tw + 10.5, -ph + 8, ph * 0.17, 0.5);
     vesselPath(ctx, pl, pw, ph, f); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
     if (pl >= 2) {                                           // a lid with a filling hole; the tank wears chrome
-      slab(ctx, -w - 1.5, -ph - 5, pw + 3, 6.5, 3, pl === 2 ? SQZ : CHROME, 2.6);
-      rr(ctx, f * 2 - 5, -ph - 6.6, 10, 3.2, 1.6); ctx.fillStyle = INK; ctx.fill();
+      slab(ctx, -w - 1.5, -ph - 4.5, pw + 3, 6, 3, pl === 2 ? SQZ : CHROME, 2.6);
+      rr(ctx, f * 2 - 5, -ph - 5.8, 10, 3, 1.5); ctx.fillStyle = INK; ctx.fill();
       if (pl === 3) { ctx.fillStyle = CHROME; ctx.fillRect(-w + 1.5, -6.5, pw - 3, 3.4); ctx.strokeStyle = 'rgba(27,31,59,.5)'; ctx.lineWidth = 1.2; ctx.strokeRect(-w + 1.5, -6.5, pw - 3, 3.4); }
     } else { ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-tw + 3.5, -ph + 2.6); ctx.lineTo(tw - 3.5, -ph + 2.6); ctx.stroke(); }
     ctx.restore();
@@ -2099,16 +2102,16 @@
       limb(ctx, jx, hy, KN.x, KN.y, 4.5, '#d83a30');
       pip(ctx, jx, hy, 3.2, '#ff9f43', 1.8); pip(ctx, KN.x, KN.y, 5, INK, 0); pip(ctx, KN.x - 1.5, KN.y - 1.6, 1.4, 'rgba(255,255,255,.55)', 0);
     } else if (jl === 2) {                                         // electric: a white case, a sky collar, a reamer that spins
-      var ry = rim - 15, sp = run && !env.reduced ? env.t * 18 : 0;
-      slab(ctx, x - hw - 2.5, rim - 6, LAY.pw + 5, TOP - rim + 6, 8, '#f4f6ff', 3);
-      slab(ctx, x - hw - 4.5, ry, LAY.pw + 9, 11, 5, '#4cc3f0', 3);
-      pip(ctx, x + f * (hw - 2), ry + 5.5, 2.4, run ? '#35c977' : '#9aa0bf', 1.3);
-      if (run) glowAt(ctx, x + f * (hw - 2), ry + 5.5, 7, '53,201,119', 0.8);
-      ctx.save(); ctx.beginPath(); ctx.moveTo(ox - 8.5, ry); ctx.quadraticCurveTo(ox, ry - 17, ox + 8.5, ry); ctx.closePath(); ctx.fillStyle = '#fff4b8'; ctx.fill(); ctx.clip();
+      var ry = rim - 13, sp = run && !env.reduced ? env.t * 18 : 0;
+      slab(ctx, x - hw * 0.5, rim - 6, hw, TOP - rim + 6, 5, '#f4f6ff', 3); slab(ctx, x - hw * 0.72, TOP - 5, hw * 1.44, 5, 2, '#dfe3f2', 2.6);
+      slab(ctx, x - hw - 4.5, ry, LAY.pw + 9, 10, 5, '#4cc3f0', 3);
+      pip(ctx, x + f * (hw - 2), ry + 5, 2.4, run ? '#35c977' : '#9aa0bf', 1.3);
+      if (run) glowAt(ctx, x + f * (hw - 2), ry + 5, 7, '53,201,119', 0.8);
+      ctx.save(); ctx.beginPath(); ctx.moveTo(ox - 8.5, ry); ctx.quadraticCurveTo(ox, ry - 15, ox + 8.5, ry); ctx.closePath(); ctx.fillStyle = '#fff4b8'; ctx.fill(); ctx.clip();
       ctx.strokeStyle = 'rgba(242,174,0,.9)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); for (i = 0; i < 4; i++) { var rx = ox - 10 + ((i * 5 + sp) % 20); ctx.moveTo(rx, ry); ctx.lineTo(rx + 2, ry - 14); } ctx.stroke();
       ctx.restore();
-      ctx.beginPath(); ctx.moveTo(ox - 8.5, ry); ctx.quadraticCurveTo(ox, ry - 17, ox + 8.5, ry); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ox - 8.5, ry); ctx.quadraticCurveTo(ox, ry - 15, ox + 8.5, ry); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
       if (run && !env.reduced) { ctx.strokeStyle = 'rgba(27,31,59,.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); arcAt(ctx, ox, ry - 6, 15, Math.PI * 1.1, Math.PI * 1.35); arcAt(ctx, ox, ry - 6, 15, Math.PI * 1.65, Math.PI * 1.9); ctx.stroke(); }
     } else {                                                       // turbo: chrome, a hopper, blinking lights, a big red button
       slab(ctx, x - hw - 3, T, LAY.pw + 6, TOP - T, 7, CHROME, 3, 0.6, 0.35);
@@ -2172,7 +2175,7 @@
     PO.wl = PO.knife = PO.pr = PO.stream = PO.cup = PO.pour = PO.tail = PO.ice = PO.stir = PO.straw = PO.fill = PO.cupA = PO.wipe = 0; HALF[0].on = HALF[1].on = 0;
     PO.run = PO.drip = PO.fizz = false; PO.ring = -1; PO.slosh = 1.2 + 3 * tap; PO.expr = cheerT > 0 ? 'beam' : tap > 0.25 ? 'sour' : 'smile';
     PO.iceN = st && st.recipe && !(st.recipe.ice > 0) ? 0 : 3;
-    PO.bx = L.px; PO.by = TOP; PO.a = 0; PO.vbob = 0; PO.hbob = 0; PO.vxT = home; PO.hxT = L.hx; PO.faceT = -1;
+    PO.bx = L.px; PO.by = TOP; PO.a = 0; PO.vbob = 0; PO.hbob = 0; PO.vxT = home; PO.hxT = L.hx; PO.faceT = -f;
     PO.vfx = vx - d * 7; PO.vfy = restY; PO.vbx = vx + d * 9; PO.vby = restY - 1;      // at rest: arms loose at the sides
     PO.hfx = hx + 6; PO.hfy = L.hsh + L.hr - 1; PO.hbx = hx - 8; PO.hby = L.hsh + L.hr - 2;
     var base = P ? SS.clamp(P.cups / Math.max(1, P.max), 0, 1) : 0.85, lvl = base;
@@ -2213,15 +2216,15 @@
         if (chop(u, 0.04, 0.1, 0.125, 0.19)) {
           e = SS.ease.outBack(seg(u, 0.1, 0.14));
           if (u < 0.145) onBoard(A, 0, e); else if (u < 0.235) inHand(A, seg(u, 0.145, 0.235), -f * 0.7 + (f > 0 ? 0 : Math.PI));
-          else if (u < 0.56) { A.on = 1; A.h = 0; A.x = L.ox; A.y = L.rim - 19 + 3 * PO.pr; A.f = DOWN; A.sq = 0.75 * PO.pr; A.sc = 1; }
+          else if (u < 0.56) { A.on = 1; A.h = 0; A.x = L.ox; A.y = L.rim - 18 + 2.5 * PO.pr; A.f = DOWN; A.sq = 0.75 * PO.pr; A.sc = 1; }
           else if (u < 0.615) { inHand(A, 1, DOWN); A.sq = 0.6; }
           if (u < 0.66) onBoard(B, 1, e); else if (u < 0.715) inHand(B, seg(u, 0.66, 0.715), f * 0.7 + (f > 0 ? Math.PI : 0));
-          else if (u < 0.96) { B.on = 1; B.h = 0; B.x = L.ox; B.y = L.rim - 19 + 3 * PO.pr; B.f = DOWN; B.sq = 0.75 * PO.pr; B.sc = 1; }
+          else if (u < 0.96) { B.on = 1; B.h = 0; B.x = L.ox; B.y = L.rim - 18 + 2.5 * PO.pr; B.f = DOWN; B.sq = 0.75 * PO.pr; B.sc = 1; }
           else { inHand(B, 1, DOWN); B.sq = 0.6; }
         }
         if (PO.pr > 0.25) { PO.stream = 0.8 + 2.2 * PO.pr; PO.sfx = L.ox; PO.sfy = L.rim - 4; }
       } else if (jl === 2 && vb < 0.8) {                             // electric: each half is pushed down on the spinning reamer
-        var ry = L.rim - 29, on = (u >= 0.25 && u < 0.53) || (u >= 0.715 && u < 0.945);
+        var ry = L.rim - 25, on = (u >= 0.25 && u < 0.53) || (u >= 0.715 && u < 0.945);
         K.push(0, sx0, sy0, 0.03, dipX, dipY, 0.085, bdX, bdY, 0.15, bdX, bdY, 0.25, L.ox, ry, 0.53, L.ox, ry, 0.59, dipX, dipY, 0.635, bdX + f * 7, bdY, 0.715, L.ox, ry, 0.945, L.ox, ry, 1, dipX, dipY);
         along(K, u, 8); PO.vbx = KF.x; PO.vby = KF.y;
         if (u >= 0.03 && u < 0.11) { PO.wl = u < 0.085 ? 2 : 1; PO.wx = bdX; PO.wy = TOP - 9.5; PO.wr = u < 0.085 ? (0.085 - u) * 50 * f : 0; }
@@ -2306,7 +2309,7 @@
         PO.cupX = SS.lerp(x0, cx, e); PO.cupY = TOP + 20 * (1 - ease(seg(p, 0, 0.05)));
         q = 1 - ease(seg(p, 0.07, 0.15)); PO.vfx = SS.lerp(PO.vfx, SS.lerp(x0 + f * 6, x0 - f * 3, seg(p, 0.05, 0.08)), q); PO.vfy = SS.lerp(PO.vfy, PO.cupY - 8, q);
         q = 0;
-        if (p >= 0.82) { PO.vxT = cx + 20; PO.faceT = -1; }                              // then round behind the pitcher to send it off
+        if (p >= 0.82) PO.vxT = f > 0 ? cx + 20 : cx - 12;                               // then round behind the pitcher to send it off
       }
       if (g > 0) {                                                   // along the counter to its end, then down into the customer's hand
         e = ease(seg(g, 0, 0.6)); PO.cupX = SS.lerp(cx, ex, e); PO.cupY = TOP - (helps ? 3 * Math.sin(Math.PI * e) : 0);
