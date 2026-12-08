@@ -73,12 +73,16 @@
     if (SS.Screens && SS.Screens.open) { try { SS.Screens.open(name); } catch (e) { warn('Screens.open', e); } }
     else refuse(null, 'That screen is still being set up.');
   }
-  /* Squeezy, the mascot, as a little sticker in the UI: an <img> of the mark (its SVG ids stay out of the page).
-   * Poses (css/ui.css): talk cheer wow sad sleep. */
-  var SQ_SRC = '';
+  /* Squeezy, the mascot, as a little sticker in the UI: an <img> of his art for the pose (its SVG ids stay out of the page).
+   * Poses (js/mascot.js draws them, css/ui.css moves the sticker): talk wave cheer wow think wink worried proud sleepy point. */
+  function sqSrc(pose) {
+    var M = SS.Mascot;
+    return !M ? '' : M.src ? M.src(pose) : M.svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(M.svg) : '';
+  }
   function squeezy(pose) {
-    if (!SQ_SRC && SS.Mascot && SS.Mascot.svg) SQ_SRC = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SS.Mascot.svg);
-    return h('span', { class: 'sq sq--' + (pose || 'talk'), 'aria-hidden': 'true' }, SQ_SRC ? h('img', { src: SQ_SRC, alt: '', draggable: 'false' }) : ico('lemon'));
+    pose = pose || 'talk';
+    var src = sqSrc(pose);
+    return h('span', { class: 'sq sq--' + pose, 'data-sq': pose, 'aria-hidden': 'true' }, src ? h('img', { src: src, alt: '', draggable: 'false' }) : ico('lemon'));
   }
   function oneOf(a) { return a[Math.floor(Math.random() * a.length)]; }
   var PAUSE_LINES = ['Squeezy is taking a juice break too.', 'Even lemons need a breather.', 'Ahh, a little shade. Take your time.', 'Squeezy is guarding the pitcher. Nobody sips.'];
@@ -776,6 +780,8 @@
   function onSettings() {
     var s = SS.state && SS.state.settings;
     refreshSound();
+    // Squeezy's art moves by itself (a blink, a wave): stickers on screen stop or start with the Reduced motion switch
+    [].forEach.call(document.querySelectorAll('.sq[data-sq] > img'), function (im) { var u = sqSrc(im.parentNode.getAttribute('data-sq')); if (u && im.src !== u) im.src = u; });
     if (!s || !R.modal) return;
     var rows = R.modal.querySelectorAll('[data-set]');
     for (var i = 0; i < rows.length; i++) rows[i].setAttribute('aria-checked', String(!!s[rows[i].getAttribute('data-set')]));

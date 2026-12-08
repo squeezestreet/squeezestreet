@@ -474,7 +474,7 @@
 .banner { position: relative; display: flex; align-items: center; gap: var(--s3); max-width: min(480px, 100%); min-height: 56px; padding: 6px var(--s4) 6px 6px; color: var(--ink); background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); transform-origin: 50% 0; animation: banner-in var(--t-base) var(--ease-out) backwards; }
 .banner.is-out { animation: ss-out-up var(--t-ui) var(--ease-in) forwards; }
 @keyframes banner-in { 0% { opacity: 0; transform: translateY(-20px) scale(.92); } }
-.banner-ico { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; font-size: 24px; background: var(--sheen), var(--lemon); border: 2px solid var(--ink); border-radius: 12px; }
+.banner-ico { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; font-size: 24px; background: var(--sheen), var(--lemon); border: 2px solid var(--ink); border-radius: 12px; }
 .banner-ico .ico { vertical-align: 0; }
 .banner-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.2; }
 .banner-title { font-size: var(--fs-md); font-weight: 800; text-wrap: balance; }
@@ -695,10 +695,198 @@
 @media (max-width: 420px) { .win-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .win-hero { width: 120px; height: 120px; } .win-trophy { width: 84px; height: 84px; } }
 
 /* ====================================================================== *
- * Reduced motion: keep the things that would vanish with their animation
+ * Squeezy, the mascot, in the UI (js/ui.js squeezy(pose)): a sticker that gives the coach tips, some toasts and banners,
+ * and naps on the pause card. The art per pose comes from js/mascot.js (it blinks and waves by itself); this only moves the sticker.
  * ====================================================================== */
-#game.reduced .hud-delta { animation: none; }
-@media (prefers-reduced-motion: reduce) { .hud-delta { animation: none; } }
-/* the title is shown at rest (zeroed durations would still hold its parts back through their delays) */
-#game.reduced :is(.lg, .lg *, .title-tag, .title-actions > *, .title-play::after, .title-rays::before, .title-rays::after, .win-hero, .win-stat) { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { :is(.lg, .lg *, .title-tag, .title-actions > *, .title-play::after, .title-rays::before, .title-rays::after, .win-hero, .win-stat, .boot-mark, .boot-bar > i) { animation: none !important; } }
+.sq { position: relative; display: inline-block; flex: 0 0 auto; width: 40px; height: 40px; line-height: 0; transform-origin: 50% 90%; }
+.sq img { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
+.sq .ico { width: 100%; height: 100%; }
+:is(.sq--talk, .sq--wave, .sq--point, .sq--think, .sq--wink) { animation: sq-bob 2.6s ease-in-out infinite; }
+:is(.sq--cheer, .sq--proud) { animation: sq-cheer 1s ease-in-out 3; }
+.sq--wow { animation: sq-wow var(--t-slow) var(--ease-out) both; }
+:is(.sq--sleep, .sq--sleepy) { animation: sq-breathe 3.2s ease-in-out infinite; }
+:is(.sq--sleep, .sq--sleepy)::after { content: 'z'; position: absolute; right: -6px; top: -10px; font: 400 18px/1 var(--font-display); color: var(--grape); animation: sq-z 2.4s ease-in-out infinite; }
+@keyframes sq-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-3px) rotate(3deg); } }
+@keyframes sq-cheer { 0%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(0) scale(1.1, .9); } 45% { transform: translateY(-8px) scale(.95, 1.07) rotate(-5deg); } 70% { transform: translateY(0) scale(1.05, .95) rotate(2deg); } }
+@keyframes sq-wow { 0% { opacity: 0; transform: scale(.6) rotate(-12deg); } 100% { opacity: 1; transform: none; } }
+@keyframes sq-breathe { 0%, 100% { transform: scale(1) rotate(-6deg); } 50% { transform: scale(1.04, .97) rotate(-6deg); } }
+@keyframes sq-z { 0% { opacity: 0; transform: translate(0, 6px) scale(.6); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -10px) scale(1.1); } }
+@keyframes sq-beat { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.25); } 60% { transform: scale(.96); } }
+
+.coach-bubble.has-sq { padding-left: 64px; }
+.coach-bubble > .sq { position: absolute; left: 8px; top: 8px; width: 48px; height: 48px; }
+.toast--sq { padding-left: 6px; }
+.toast--sq .sq { width: 32px; height: 32px; }
+.banner.has-sq { padding-right: var(--s2); }
+.banner > .sq { width: 48px; height: 48px; }
+.pause-sq { display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
+.pause-sq .sq { width: 80px; height: 80px; }
+.pause-sq-line { margin: 0; font-size: var(--fs-sm); font-weight: 800; color: var(--grape); text-wrap: balance; }
+@media (max-height: 480px) { .pause-sq .sq { width: 44px; height: 44px; } }
+
+/* ====================================================================== *
+ * "Mom Got Groceries!": the one big banner, with a chip for each thing she brought; and its beep-beep heads-up
+ * ====================================================================== */
+.banner--groc { max-width: min(540px, 100%); padding: var(--s2) var(--s3) var(--s2) var(--s2); background: var(--berry-pale); border-radius: var(--r-lg); box-shadow: var(--drop-lg); animation-duration: var(--t-slow); }
+.banner--groc .banner-ico { width: 60px; height: 60px; font-size: 36px; background: var(--paper); border-radius: var(--r-md); }
+.banner--groc .banner-ico > .ico:first-child { animation: ss-wiggle .5s ease-in-out .5s 3; }
+.banner-badge { position: absolute; right: -8px; top: -8px; width: 24px; height: 24px; animation: sq-beat .9s ease-in-out .6s 3; }
+.banner--groc .label { color: #b3245a; }
+.banner--groc .banner-title { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-xl); line-height: 1.05; }
+.banner-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: 6px; }
+.banner-chip { min-height: 28px; padding: 2px 10px 2px var(--s1); font-size: var(--fs-sm); background: var(--paper); animation: ss-pop-in var(--t-slow) var(--ease-out) backwards; animation-delay: calc(.4s + var(--i, 0) * .12s); }
+.banner-chip .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
+.banner--groc > .sq { width: 60px; height: 60px; align-self: flex-end; }
+@media (max-width: 520px) {
+  .banner--groc { gap: var(--s2); padding: var(--s2); }
+  .banner--groc .banner-ico { width: 48px; height: 48px; font-size: 28px; }
+  .banner--groc .banner-title { font-size: var(--fs-lg); }
+  .banner--groc > .sq { display: none; }                      /* the chips get the room */
+}
+/* a phone on its side: one slim row in the top-left corner, clear of the stand, Mom and the car */
+@media (max-height: 480px) {
+  .banner--groc { gap: var(--s2); padding: var(--s1) var(--s2) var(--s1) var(--s1); border-radius: 22px; box-shadow: var(--drop); }
+  .banner--groc .banner-text { flex-direction: row; align-items: center; gap: var(--s2); }
+  .banner--groc .banner-title { font-size: var(--fs-md); white-space: nowrap; }
+  .banner--groc .banner-chips { flex-wrap: nowrap; margin-top: 0; }
+  .banner--groc .banner-chip { min-height: 24px; padding: 1px var(--s2) 1px 3px; font-size: var(--fs-xs); }
+  .banner--groc .banner-ico { width: 36px; height: 36px; font-size: 22px; border-radius: 10px; }
+  .banner--groc .banner-badge { width: 20px; height: 20px; right: -6px; top: -6px; }
+  .banner--groc > .sq { display: none; }
+}
+/* the heads-up: one slim line (the car is pulling up under it) */
+.banner--groc-ping { min-height: 44px; padding: 3px var(--s4) 3px 3px; background: var(--berry-pale); border-radius: 22px; }
+.banner--groc-ping .banner-ico { width: 34px; height: 34px; font-size: 20px; background: var(--paper); border-radius: 50%; }
+.banner--groc-ping .banner-title { font-size: var(--fs-sm); }
+
+/* ====================================================================== *
+ * Gold: franchising and Chapter 2 in the shell. The "#N" badge on the day, Franchise HQ's button, gold goals and
+ * banners, gold card heads, the win card's franchise side, the Chapter 2 and legend cards, the title's badge
+ * ====================================================================== */
+.hud-fr { position: absolute; top: -10px; right: -18px; z-index: 1; min-width: 28px; padding: 2px 6px 1px; font-size: var(--fs-xs); font-weight: 900; line-height: 1.2; text-align: center; color: var(--ink); background: var(--gold-metal); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink); transform: rotate(8deg); }
+.hud-frbtn { --btn-bg: var(--gold-metal); --btn-sheen: none; }
+.daybar-goal.is-gold { background: var(--gold-metal); }
+
+.banner--gold { background: var(--gold-metal); }
+.banner--gold .banner-ico { color: var(--gold); background: var(--royal); }
+.banner--gold :is(.label, .banner-desc) { color: var(--gold-ink); }
+.banner--gold .banner-pill { background: var(--paper); }
+.banner--gold.banner--goal::after { background: rgba(255, 255, 255, .8); }
+
+.modal-layer:is([data-modal="franchise"], [data-modal="chapter"], [data-modal="legend"]) .modal-head { background: var(--gold-metal); }
+.modal-how-fr { display: block; margin-top: 6px; }
+
+/* the win card: a gold hero and seal on later runs, the Chapter 2 strip, the franchise button */
+.win-hero--gold .win-rays { background: repeating-conic-gradient(var(--gold) 0 15deg, var(--gold-pale) 15deg 30deg); }
+.win-seal { position: relative; display: block; width: 112px; height: 112px; animation: ss-float 3s ease-in-out infinite; filter: drop-shadow(0 4px 0 var(--ink)); }
+.win-seal .seal { display: block; width: 100%; height: 100%; }
+.win-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 420px) { .win-grid--3 .win-val { font-size: var(--fs-md); } }
+@media (max-height: 520px) {
+  .win-hero { width: 96px; height: 96px; }
+  .win-trophy, .win-seal { width: 68px; height: 68px; }
+  .win-title { font-size: var(--fs-xl); }
+  .win-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+  .win-stat { padding: var(--s1) 6px; }
+  .win-val { font-size: var(--fs-md); }
+  .ch2-title { font-size: var(--fs-2xl); }
+  .legend-hero { width: 120px; height: 120px; }
+  .legend-cv { width: 92px; height: 92px; }
+  .legend-plinth { width: 72px; height: 20px; margin-left: -36px; }
+}
+.win-ch2 { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s2) var(--s3); text-align: left; color: #fff; background: var(--sheen), var(--royal); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); animation: ss-rise var(--t-slow) var(--ease-out) .7s backwards; }
+.win-ch2-ico { width: 48px; height: 48px; flex: 0 0 auto; }
+.win-ch2-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: 1.25; }
+.win-ch2-text .label { color: var(--gold); }
+.win-ch2-text .display { font-size: var(--fs-xl); color: var(--gold); -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill; }
+.win-ch2-go { flex: 0 0 auto; }
+.win-body .win-keep { margin-bottom: 7px; }
+/* the actions stick to the foot of the scrolling card, over a fade, so the big button is always in view */
+.win-acts { position: sticky; bottom: calc(-1 * var(--s4)); z-index: 2; width: 100%; margin-bottom: calc(-1 * var(--s4)); padding: var(--s3) 0 calc(var(--s4) - 7px); background: linear-gradient(rgba(255, 255, 255, 0), var(--paper) var(--s3)); }
+/* short, wide screens (a phone on its side): the two buttons side by side, and the Chapter 2 strip is the hero */
+@media (max-height: 520px) and (min-width: 560px) { .win-acts { display: flex; gap: var(--s2); } .win-acts > .btn { flex: 1 1 0; min-width: 0; } .win-body:has(.win-ch2) .win-hero { display: none; } }
+.win-body .win-go { margin-bottom: var(--s1); padding-left: var(--s3); padding-right: var(--s3); white-space: normal; }
+/* phones: the franchise button stays in view (two fewer tiles, one line on the button) */
+@media (max-width: 420px) {
+  .win-grid--fr .win-stat:nth-child(n+5) { display: none; }
+  .win-body .win-go .ico { display: none; }
+  .win-ch2-ico { display: none; }
+}
+
+/* Chapter 2 and the legend: gold lettering with the logo's ink outline, Squeezy cast in gold on a plinth */
+.ch2-k { margin-bottom: -6px; color: var(--gold-deep); }
+.ch2-title { font-size: var(--fs-3xl); color: var(--gold); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; text-shadow: 0 4px 0 var(--ink); }
+.legend-hero { width: 172px; height: 172px; }
+.legend-cv { position: relative; z-index: 1; width: 132px; height: 132px; }   /* a statue: he stands still on his plinth */
+.legend-plinth { position: absolute; z-index: 0; left: 50%; bottom: 6px; width: 96px; height: 26px; margin-left: -48px; background: var(--gold-metal); border: var(--line) solid var(--ink); border-radius: 8px 8px 12px 12px; box-shadow: var(--drop); }
+.legend-twinkle { position: absolute; z-index: 2; left: var(--x); top: var(--y); width: 18px; height: 18px; background: #fff; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); animation: legend-tw 2s ease-in-out var(--d) infinite; }
+@keyframes legend-tw { 0%, 100% { opacity: .1; transform: scale(.3) rotate(0); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
+.legend-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+
+/* the title: which franchise the save is on */
+.title-badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; margin: calc(-1 * var(--s2)) 0 0; padding: var(--s1) var(--s4) var(--s1) var(--s2); font-size: var(--fs-sm); font-weight: 900; color: var(--ink); background: var(--gold-metal); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); animation: ss-pop-in var(--t-slow) var(--ease-out) 1.1s backwards; }
+.title-badge .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
+.title-fr { display: inline-flex; align-items: center; gap: var(--s1); margin: 1px 0 -1px; padding: 1px 10px 1px 5px; font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 900; letter-spacing: .02em; background: var(--gold-metal); border: 2px solid var(--ink); border-radius: 999px; }
+.title-fr .ico { width: 1.3em; height: 1.3em; vertical-align: 0; }
+@media (max-height: 520px) { .title-badge { margin-top: calc(-1 * var(--s1)); padding: 2px var(--s3) 2px 6px; font-size: var(--fs-xs); } }
+
+/* ====================================================================== *
+ * The bell's power: the Golden Bell Parade and the special rings (core.js ITEMS AND BELL contract)
+ * ====================================================================== */
+/* the parade pill on the shelf: "Ring the golden bell!" and the seconds left, then a draining bar and the groups served */
+.daybar-par { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 3px; white-space: nowrap; color: #fff; background: var(--sheen), var(--coral-deep); border: var(--line) solid var(--ink); box-shadow: var(--drop); pointer-events: none; }
+.daybar-par.is-ready { color: var(--gold-ink); background: var(--gold-metal); animation: hint-in var(--t-base) var(--ease-out) backwards, par-glow 1s ease-in-out var(--t-base) infinite; }
+.daybar-par-ico { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
+.daybar-par-ico .ico { width: 28px; height: 28px; vertical-align: 0; }
+.daybar-par.is-ready .daybar-par-ico .ico { animation: ss-wiggle .4s ease-in-out infinite; }
+.daybar-par-main { display: flex; flex-direction: column; justify-content: center; gap: var(--s1); min-width: 120px; }
+.daybar-par-l { font-size: var(--fs-lg); line-height: 1; letter-spacing: .01em; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.daybar-par.is-ready .daybar-par-track { display: none; }
+.daybar-par-track { position: relative; height: 10px; overflow: hidden; background: rgba(19, 26, 58, .45); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-par-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v, 1) * 100%); background: repeating-linear-gradient(-45deg, var(--lemon) 0 7px, var(--lemon-deep) 7px 14px); background-size: 200% 100%; border-radius: 999px; transition: width .15s linear; animation: daybar-stripes .6s linear infinite; }
+.daybar-par-n { flex: 0 0 auto; display: grid; place-items: center; min-width: 36px; height: 36px; padding: 2px var(--s2) 0; font-size: var(--fs-xl); line-height: 1; color: var(--ink); background: var(--sheen), var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-par.is-on .daybar-par-n { font-size: var(--fs-lg); }
+.daybar-par.is-last .daybar-par-n { color: var(--coral-deep); background: var(--paper); }
+@keyframes par-glow { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 216, 61, .8); } 50% { box-shadow: var(--drop), 0 0 0 8px rgba(255, 216, 61, 0), 0 0 24px 6px rgba(255, 200, 40, .6); } }
+@media (max-width: 479px), (max-height: 480px) {
+  .daybar-par-l { font-size: var(--fs-md); -webkit-text-stroke-width: 3px; }
+  .daybar-par-main { min-width: 96px; }
+  .daybar-par-n { font-size: var(--fs-lg); }
+  .daybar-par.is-on .daybar-par-n { font-size: var(--fs-md); }
+}
+/* the golden bell: gold all over, with a halo that breathes */
+.daybar-bell.is-golden::before { background: var(--gold-metal); animation: par-glow 1s ease-in-out infinite; }
+.daybar-bell.is-golden .daybar-bell-face { background: var(--sheen), var(--gold); }
+.daybar-bell.is-golden .daybar-bell-face .ico { opacity: 1; animation: ss-wiggle .4s ease-in-out infinite; }
+/* the special ring at work: its icon and seconds left on the bell's shoulder */
+.daybar-bell-fx { position: absolute; left: -6px; top: -8px; display: flex; align-items: center; gap: 1px; height: 24px; padding: 0 6px 0 1px; font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: var(--ink); background: var(--rc, var(--lemon)); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink); animation: ss-pop-in var(--t-base) var(--ease-out) backwards; }
+.daybar-bell-fx-ico .ico { width: 20px; height: 20px; vertical-align: 0; }
+.daybar-bell.has-fx::before { box-shadow: var(--drop), 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
+/* the charged rings: a row of chunky round buttons on their rarity's colour, each with its count */
+.daybar-rings { display: flex; align-items: center; justify-content: center; gap: var(--s2); }
+.daybar-ring { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; background: var(--sheen), color-mix(in srgb, var(--rc, var(--lemon)) 55%, #fff); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: var(--drop); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), opacity var(--t-base); }
+.daybar-ring:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.daybar-ring .ico { width: 28px; height: 28px; vertical-align: 0; }
+.daybar-ring b { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--s1); font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: #fff; background: var(--ink); border-radius: 999px; }
+.daybar-ring[aria-disabled="true"] { opacity: .5; }
+.daybar-ring.is-on { animation: ss-pulse 1s ease-in-out infinite; }
+/* one-row bars have no room in the row: the rings ride in a tray over the bar's left end, clear of the goal chip */
+@media (min-width: 1100px), (min-width: 760px) and (max-height: 480px) {
+  .daybar-rings { position: absolute; left: 6px; bottom: calc(100% + 8px); padding: var(--s1) var(--s2); background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); }
+  .daybar-panel.has-goal .daybar-rings { bottom: calc(100% + 20px); }
+  .daybar-rings .daybar-ring { width: 40px; height: 40px; box-shadow: var(--drop-sm); }
+}
+@media (min-width: 760px) and (max-width: 1099px) and (max-height: 480px) {   /* narrow: the shelf steps aside for the tray */
+  .daybar-panel.has-rings .daybar-float { left: calc(50% + 80px); }
+}
+@media (max-width: 380px), (max-height: 480px) and (orientation: landscape) {
+  .daybar-rings { gap: 6px; }
+  .daybar-ring, .daybar-rings .daybar-ring { width: 36px; height: 36px; }
+  .daybar-ring .ico { width: 24px; height: 24px; }
+}
+
+/* ====================================================================== *
+ * Reduced motion: no loops, and nothing that would wait out an animation's delay (zeroed durations still hold their delays)
+ * ====================================================================== */
+#game.reduced :is(.hud-delta, .lg, .lg *, .title-tag, .title-badge, .title-actions > *, .title-play::after, .title-rays::before, .title-rays::after, .win-hero, .win-stat, .win-ch2, .legend-twinkle, .sq, .sq::after, .res-sq, .banner-chip, .banner-badge, .banner-reward, .banner--goal::after, .toast-card-art, .daybar-par, .daybar-par .ico, .daybar-bell::before, .daybar-bell .ico, .daybar-ring, .hud-clock-sun::before, .coach-ring) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { :is(.hud-delta, .lg, .lg *, .title-tag, .title-badge, .title-actions > *, .title-play::after, .title-rays::before, .title-rays::after, .win-hero, .win-stat, .win-ch2, .legend-twinkle, .sq, .sq::after, .res-sq, .banner-chip, .banner-badge, .banner-reward, .banner--goal::after, .toast-card-art, .daybar-par, .daybar-par .ico, .daybar-bell::before, .daybar-bell .ico, .daybar-ring, .hud-clock-sun::before, .coach-ring, .boot-mark, .boot-bar > i) { animation: none !important; } }
