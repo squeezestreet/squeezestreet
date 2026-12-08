@@ -38,6 +38,12 @@
   function safe(what, fn) { try { return fn(); } catch (e) { if (window.console) console.error('[SS.Screens] ' + what + ' failed', e); } }
   function listJoin(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function tinted(icon, color, c) { return h('span', { class: c, style: 'color:' + color, html: SS.icon(icon) }); }
+  /** a small burst on the FX layer at the middle of an element: the sparkle on every purchase, scrub and arrival */
+  function burstAt(el, kind, count, power) {
+    var FX = SS.FX, cv = document.getElementById('fx'), r = el && el.getBoundingClientRect(), c = cv && cv.getBoundingClientRect();
+    if (!FX || !FX.burst || !c || !r || !r.width || SS.reduced()) return;
+    safe('burst', function () { FX.burst(kind, r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: count, power: power || 1 }); });
+  }
   /** today's Dex the Dealer info, or null when the sim cannot say */
   function dex() { var S = sim(); var d = S && S.dealerInfo ? safe('dealerInfo', S.dealerInfo) : null; return d && Array.isArray(d.offers) ? d : null; }
   function boostDef(id) { return (D.boosts && D.byId(D.boosts, id)) || null; }
@@ -439,12 +445,7 @@
     restart(b, 'is-arriving');
     setTimeout(function () { b.classList.remove('is-arriving'); }, 1500);
     if (SS.reduced()) return;
-    setTimeout(function () {
-      var FX = SS.FX, cv = document.getElementById('fx');
-      if (!FX || !FX.burst || !cv || !b.isConnected || b.hidden || document.querySelector('#modal-root > *')) return;
-      var r = b.getBoundingClientRect(), c = cv.getBoundingClientRect();
-      safe('deals twinkle', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 9, power: 1.5 }); });
-    }, 330);
+    setTimeout(function () { if (b.isConnected && !b.hidden && !document.querySelector('#modal-root > *')) burstAt(b, 'twinkle', 9, 1.5); }, 330);
   }
 
   /* ------------------------------------------------------------------ *
@@ -618,8 +619,8 @@
       if (!instant) SS.sfx('whoosh');
     }, hero);
     rows.forEach(function (el) { step(el, 190, function (instant) { if (!instant) SS.sfx('tally'); if (el._in) el._in(instant); }); });
-    step(totalRow, 240, function (instant) { if (!instant) { SS.sfx('tally'); restart(heroN, 'res-pop'); } });
-    if (ribbon) step(ribbon, 200);
+    step(totalRow, 240, function (instant) { if (!instant) { SS.sfx('tally'); restart(heroN, 'res-pop'); if (profit > 0.004) burstAt(heroN, 'twinkle', 8, 1.3); } });
+    if (ribbon) step(ribbon, 200, function (instant) { if (!instant) burstAt(ribbon, 'star', 6, 1.2); });
     step(cashLine, 260);
 
     /* hourly chart */
@@ -813,6 +814,7 @@
     var el = card.querySelector('.shop-stamp');
     if (el) el.textContent = text;
     restart(card, 'shop-stamped');
+    burstAt(card.querySelector('.shop-art, .map-art, .dex-art, .dex-lim-glass, .item-swap-arrow') || card, 'twinkle', 8, 1.3);
     clearTimeout(card._stampT);
     card._stampT = setTimeout(function () { card.classList.remove('shop-stamped'); }, 1250);
   }
@@ -863,11 +865,7 @@
     var an = el.animate([{ transform: 'translate(-50%,-50%) scale(1.3)', opacity: 1 },
       { transform: 'translate(calc(-50% + ' + dx * 0.5 + 'px), calc(-50% + ' + (dy * 0.5 - 70) + 'px)) scale(1) rotate(-20deg)', opacity: 1, offset: 0.55 },
       { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.25) rotate(20deg)', opacity: 0.3 }], { duration: 620, easing: 'ease-in' });
-    an.onfinish = function () {
-      el.remove();
-      var FX = SS.FX, c = document.getElementById('fx');
-      if (FX && FX.burst && c) { var r = c.getBoundingClientRect(); safe('bell sparkle', function () { FX.burst('twinkle', b.left + b.width / 2 - r.left, b.top + b.height / 2 - r.top, { count: 10, power: 1.4 }); }); }
-    };
+    an.onfinish = function () { el.remove(); burstAt(to, 'twinkle', 10, 1.4); };
   }
 
   /* ------------------------------------------------------------------ *
@@ -974,7 +972,7 @@
     var heldN = h('b', { class: 'num' }), ringsN = h('b', { class: 'num' }), bellI = I('bell', 'item-bell');
     var buyT = h('span', { class: 'num' }), tradeT = h('span');
     var buyB = d.cash > 0 ? h('button', { class: 'btn btn--primary shop-buy', type: 'button', onclick: buy }, I('coin'), buyT) : null;
-    var tradeB = h('button', { class: 'btn btn--gold shop-buy item-trade', type: 'button', onclick: trade }, I('bell'), tradeT);
+    var tradeB = h('button', { class: 'btn btn--sky shop-buy item-trade', type: 'button', onclick: trade }, I('bell'), tradeT);
     var armBuy = buyB ? twoTap(buyB, buyT) : null, armTrade = twoTap(tradeB, tradeT), art = itemArt(id, 'shop-art');
     var only = d.cash > 0 ? null : h('p', { class: 'item-only' }, I('dealer'), h('span', null, 'Only from Dex\'s Deals or a swap'));
     var card = h('article', { class: 'panel shop-card item-card item-card--' + d.rarity, style: '--rc:' + rarityOf(id).color }, art,
@@ -1024,8 +1022,8 @@
   function swapRow(sw) {
     var S = sim(), why = h('p', { class: 'shop-why dex-why', role: 'alert', hidden: true }), t = h('span');
     var b = h('button', { class: 'btn btn--sky item-swap-btn', type: 'button', onclick: go }, I('restart'), t), arm;
-    function side(label, bag) {
-      return h('div', { class: 'item-swap-side' }, h('span', { class: 'label' }, label),
+    function side(label, bag, k) {
+      return h('div', { class: 'item-swap-side item-swap-side--' + k }, h('span', { class: 'label' }, label),
         h('div', { class: 'item-swap-list' }, Object.keys(bag).filter(function (k) { return ITEMS5[k]; }).map(function (k) {
           return h('span', { class: 'item-swap-one', title: ITEMS5[k].name }, itemArt(k, 'item-art--sm'), h('b', { class: 'num' }, 'x' + bag[k]));
         })));
@@ -1033,7 +1031,7 @@
     function words(bag) { return listJoin(Object.keys(bag).filter(function (k) { return ITEMS5[k]; }).map(function (k) { return itemsText(k, bag[k]); })); }
     var say = 'You give ' + words(sw.give) + ' and get ' + words(sw.get) + '.';
     var row = h('article', { class: 'panel item-swap' },
-      side('You give', sw.give), h('span', { class: 'item-swap-arrow', 'aria-hidden': 'true' }, I('arrowRight')), side('You get', sw.get),
+      side('You give', sw.give, 'give'), h('span', { class: 'item-swap-arrow', 'aria-hidden': 'true' }, I('arrowRight')), side('You get', sw.get, 'get'),
       h('div', { class: 'item-swap-act' }, b, h('p', { class: 'item-swap-say' }, say), why), stampEl());
     var last = null;
     arm = twoTap(b, t, row);
@@ -1042,7 +1040,7 @@
       if (b.getAttribute('aria-disabled') !== 'true') {
         if (!arm.tap()) return;
         r = S && S.swapItems ? safe('swapItems', function () { return S.swapItems(sw.id, { confirmed: true }); }) : null;
-        if (r && r.ok) { why.hidden = true; stamp(row, 'Swapped!'); return; }
+        if (r && r.ok) { why.hidden = true; stamp(row, 'Swapped!'); restart(row, 'is-swapped'); return; }
       }
       refuse(row, why, (r || last || {}).reason); restart(why, 'is-alert');
     }
@@ -1089,11 +1087,11 @@
     }
     function tab(k, label, icon) {
       counts[k] = h('span', { class: 'num shop-tab-n' });
-      return (tabs[k] = h('button', { class: 'shop-tab', type: 'button', role: 'tab', onclick: function () { if (shopTab !== k) { SS.sfx('click'); setTab(k); } } }, icon, h('span', null, label), counts[k]));
+      return (tabs[k] = h('button', { class: 'tab shop-tab', type: 'button', role: 'tab', onclick: function () { if (shopTab !== k) { SS.sfx('tab'); setTab(k); } } }, icon, h('span', null, label), counts[k]));
     }
     var el = h('div', { class: 'shop' },
       h('div', { class: 'shop-bar' }, strip.el,
-        h('div', { class: 'shop-tabs', role: 'tablist' }, tab('upgrades', 'Upgrades', I('juicer')), tab('flavors', 'Flavors', tinted('drink', '#ff8fb3', 'shop-tab-drink')), tab('items', 'Items', I('goldenClapper')))),
+        h('div', { class: 'tabs shop-tabs', role: 'tablist' }, tab('upgrades', 'Upgrades', I('juicer')), tab('flavors', 'Flavors', tinted('drink', '#ff8fb3', 'shop-tab-drink')), tab('items', 'Items', I('goldenClapper')))),
       grids.upgrades, grids.flavors, grids.items);
     function refresh() {
       var st = SS.state;
@@ -1135,7 +1133,7 @@
           h('div', { class: 'meter', style: '--v:' + SS.clamp(v / max, 0.04, 1).toFixed(3) + ';--meter-fill:' + fill, role: 'img', 'aria-label': label + ' ' + Math.round(v / max * 100) + ' percent of the busiest spot' }, h('i')));
       }
       var card = h('article', { class: 'panel map-card' },
-        h('div', { class: 'map-art', html: SS.icon('loc' + loc.id.charAt(0).toUpperCase() + loc.id.slice(1)) }),
+        h('div', { class: 'map-art map-art--' + loc.id, html: SS.icon('loc' + loc.id.charAt(0).toUpperCase() + loc.id.slice(1)) }),
         h('div', { class: 'map-main' },
           h('div', { class: 'map-top' }, h('h4', { class: 'display map-name' }, loc.name), here),
           h('p', { class: 'map-blurb' }, loc.blurb),
@@ -1319,9 +1317,9 @@
     }
     function tab(k, label, icon) {
       counts[k] = h('span', { class: 'num shop-tab-n' });
-      return (tabs[k] = h('button', { class: 'shop-tab', type: 'button', role: 'tab', onclick: function () { if (goalsTab !== k) { SS.sfx('click'); setTab(k); } } }, icon, h('span', null, label), counts[k]));
+      return (tabs[k] = h('button', { class: 'tab shop-tab', type: 'button', role: 'tab', onclick: function () { if (goalsTab !== k) { SS.sfx('tab'); setTab(k); } } }, icon, h('span', null, label), counts[k]));
     }
-    var el = h('div', { class: 'goal' }, h('div', { class: 'shop-tabs goal-tabs', role: 'tablist' }, tab('goals', 'Goals', I('trophy')), tab('regulars', 'Regulars', I('regular'))), pane, regs.el);
+    var el = h('div', { class: 'goal' }, h('div', { class: 'tabs shop-tabs goal-tabs', role: 'tablist' }, tab('goals', 'Goals', I('trophy')), tab('regulars', 'Regulars', I('regular'))), pane, regs.el);
     function refreshAll() {
       var st = SS.state;
       if (!st) return;
@@ -1607,9 +1605,12 @@
     var c = arcCtl(a, b);
     return 'M' + (a.x * MAP_W).toFixed(1) + ' ' + (a.y * MAP_H).toFixed(1) + 'Q' + (c.x * MAP_W).toFixed(1) + ' ' + (c.y * MAP_H).toFixed(1) + ' ' + (b.x * MAP_W).toFixed(1) + ' ' + (b.y * MAP_H).toFixed(1);
   }
-  /** the country: sea, land, a desert, mountains, a forest, a lake, and roads to each town's two nearest neighbours */
+  /** the country, drawn like the rest of the game (ink outlines, light from the upper left, one shade per form): shallows round a
+   *  sandy shore, a desert with cacti, snowy mountains, pines, a lake and its river, fields, and roads to each town's two nearest neighbours */
   function mapSvg() {
-    var K = '#1b1f3b', roads = '', seen = {};
+    var A = SS.ART, P = A.pal, K = P.ink, roads = '', seen = {};
+    var sea = A.tint(P.sky, 0.38), shallow = A.tint(P.sky, 0.64), land = A.tint(P.leaf, 0.6), lit = A.tint(P.leaf, 0.74), sand = A.mix(P.lemonPale, P.wood, 0.16);
+    var rock = A.tint(P.inkSoft, 0.5), rockShade = A.tint(P.inkSoft, 0.22), dune = A.mix(P.lemonDeep, P.wood, 0.45);
     D.cities.forEach(function (a) {
       D.cities.filter(function (b) { return b !== a; }).sort(function (p, q) { return Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y); })
         .slice(0, 2).forEach(function (b) {
@@ -1617,24 +1618,47 @@
           if (!seen[k]) { seen[k] = 1; roads += '<path d="' + arcD(a, b) + '"/>'; }
         });
     });
-    var wave = function (x, y) { return '<path d="M' + x + ' ' + y + 'q5-5 10 0t10 0"/>'; };
-    var peak = function (x, y, s) { return '<path d="M' + x + ' ' + y + 'l' + 16 * s + '-26' + 'l' + 16 * s + ' 26z" fill="#aab1d8"/><path d="M' + (x + 10 * s) + ' ' + (y - 16) + 'l' + 6 * s + '-10l' + 6 * s + ' 10l-3 2-3-2-3 2z" fill="#fff" stroke-width="2"/>'; };
-    var tree = function (x, y) { return '<circle cx="' + x + '" cy="' + y + '" r="7" fill="#35c977"/>'; };
+    function wave(x, y) { return '<path d="M' + x + ' ' + y + 'q5-5 10 0t10 0"/>'; }
+    function peak(x, y, s) {
+      var w = 16 * s;
+      return '<path d="M' + x + ' ' + y + 'l' + w + '-26l' + w + ' 26z" fill="' + rock + '" stroke="none"/><path d="M' + (x + w) + ' ' + (y - 26) + 'l' + w + ' 26h' + (-w * 0.7) + 'z" fill="' + rockShade + '" stroke="none"/>' +
+        '<path d="M' + (x + 10 * s) + ' ' + (y - 16) + 'l' + 6 * s + '-10l' + 6 * s + ' 10l-3 2-3-2-3 2z" fill="#fff" stroke-width="2"/><path d="M' + x + ' ' + y + 'l' + w + '-26l' + w + ' 26z"/>';
+    }
+    function tree(x, y) { return '<path d="M' + x + ' ' + y + 'v-4" stroke-width="3"/><circle cx="' + x + '" cy="' + (y - 9) + '" r="6.5" fill="' + P.leaf + '"/><path d="M' + (x - 3.5) + ' ' + (y - 10) + 'a4 4 0 0 1 3.5-3" stroke="#fff" stroke-width="2" opacity=".6"/>'; }
+    function pine(x, y) { return '<path d="M' + x + ' ' + y + 'v-4" stroke-width="3"/><path d="M' + (x - 7) + ' ' + (y - 3) + 'l7-11 7 11z" fill="' + P.leafDeep + '"/><path d="M' + (x - 5) + ' ' + (y - 10) + 'l5-9 5 9z" fill="' + P.leafDeep + '"/>'; }
+    function cased(d, c, w) { return '<path d="' + d + '" stroke-width="' + (w + 3) + '"/><path d="' + d + '" stroke="' + c + '" stroke-width="' + w + '"/>'; }
+    function cactus(x, y) { return cased('M' + x + ' ' + y + 'v-13M' + (x - 6) + ' ' + (y - 10) + 'v4h6M' + (x + 6) + ' ' + (y - 12) + 'v4h-6', P.leaf, 3); }
+    function palm(x, y) { return cased('M' + x + ' ' + y + 'q-2-8 2-14', P.wood, 2.5) + cased('M' + (x + 2) + ' ' + (y - 14) + 'q-8-6-12 1M' + (x + 2) + ' ' + (y - 14) + 'q8-6 12 1M' + (x + 2) + ' ' + (y - 14) + 'q-2-8-8-9M' + (x + 2) + ' ' + (y - 14) + 'q3-8 9-8', P.leafDeep, 2.5); }
+    function tent(x, y) {
+      return '<path d="M' + (x - 9) + ' ' + y + 'l2-9 7-7 7 7 2 9z" fill="' + P.coral + '"/><path d="M' + (x - 2.5) + ' ' + y + 'l2.5-16 2.5 16z" fill="#fff" stroke="none"/>' +
+        '<path d="M' + (x - 9) + ' ' + y + 'l2-9 7-7 7 7 2 9z"/><path d="M' + x + ' ' + (y - 16) + 'v-6"/><path d="M' + x + ' ' + (y - 22) + 'l6 2-6 2z" fill="' + P.lemon + '" stroke-width="1.5"/>';
+    }
+    function farm(x, y) {
+      return '<path d="M' + x + ' ' + y + 'l26-6 6 14-26 6z" fill="' + P.lemonPale + '"/><path d="M' + (x + 2) + ' ' + (y + 4.7) + 'l26-6 2 4.6-26 6z" fill="' + A.tint(P.leaf, 0.35) + '" stroke="none"/><path d="M' + x + ' ' + y + 'l26-6 6 14-26 6z"/>';
+    }
     return '<svg class="camp-svg" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" aria-hidden="true" stroke="' + K + '" stroke-linecap="round" stroke-linejoin="round" fill="none">' +
-      '<rect x="-4" y="-4" width="408" height="268" fill="#8fd3ff" stroke="none"/>' +
-      '<g stroke="#fff" stroke-width="2.5" opacity=".7">' + wave(372, 16) + wave(8, 232) + wave(372, 238) + wave(6, 128) + wave(196, 252) + '</g>' +
+      '<defs><clipPath id="camp-land"><path d="' + LAND + '"/></clipPath></defs>' +
+      '<rect x="-4" y="-4" width="408" height="268" fill="' + sea + '" stroke="none"/>' +
+      '<path d="' + LAND + '" stroke="' + shallow + '" stroke-width="16"/>' +
+      '<g stroke="#fff" stroke-width="2.5" opacity=".75">' + wave(372, 14) + wave(6, 226) + wave(368, 244) + wave(4, 132) + wave(196, 254) + wave(60, 8) + '</g>' +
       '<path d="' + LAND + '" transform="translate(0 6)" fill="' + K + '" opacity=".16" stroke="none"/>' +
-      '<path d="' + LAND + '" fill="#c8f0d2" stroke-width="3"/>' +
-      '<ellipse cx="92" cy="182" rx="50" ry="34" fill="#ffe9a6" stroke="none"/>' +
-      '<g stroke="#e0b34a" stroke-width="2.5"><path d="M62 186q8-5 16 0M98 200q8-5 16 0M104 166q8-5 16 0"/></g>' +
+      '<path d="' + LAND + '" fill="' + land + '" stroke="none"/>' +
+      '<g clip-path="url(#camp-land)" stroke="none"><path d="' + LAND + '" transform="translate(-5 -6)" fill="' + lit + '"/>' +
+      '<path d="' + LAND + '" fill="none" stroke="' + sand + '" stroke-width="9"/>' +
+      '<ellipse cx="92" cy="184" rx="52" ry="35" fill="' + sand + '"/></g>' +
+      '<path d="' + LAND + '" stroke-width="3"/>' +
+      '<g stroke="' + dune + '" stroke-width="2.5"><path d="M56 188q8-5 16 0M100 206q8-5 16 0M108 168q8-5 16 0"/></g>' +
+      '<g stroke-width="2">' + farm(236, 160) + '</g>' +
       '<g stroke-width="2.5">' + peak(92, 72, 1) + peak(150, 66, 1) + peak(176, 74, 0.8) + '</g>' +
-      '<g stroke-width="2.5">' + tree(276, 122) + tree(289, 114) + tree(266, 132) + tree(214, 76) + tree(225, 70) + '</g>' +
-      '<path d="M320 152Q350 162 372 152" stroke-width="7"/><path d="M320 152Q350 162 372 152" stroke="#8fd3ff" stroke-width="3"/>' +
-      '<ellipse cx="300" cy="150" rx="22" ry="12" fill="#8fd3ff" stroke-width="2.5"/>' +
-      '<g class="camp-roads" stroke="#fff" stroke-width="3" stroke-dasharray="1 7">' + roads + '</g>' +
-      '<path class="camp-trip" d="" stroke="' + K + '" stroke-width="7"/><path class="camp-trip camp-trip-in" d="" stroke="#ff6257" stroke-width="3.5"/>' +
+      '<g stroke-width="2">' + pine(64, 90) + pine(76, 96) + pine(192, 92) + tree(276, 128) + tree(289, 120) + tree(264, 138) + tree(214, 82) + tree(226, 76) + tree(152, 134) + tree(240, 200) +
+      cactus(62, 210) + cactus(134, 166) + palm(344, 186) + tent(206, 208) + '</g>' +
+      '<path d="M320 152Q350 162 372 152" stroke-width="7"/><path d="M320 152Q350 162 372 152" stroke="' + sea + '" stroke-width="3"/>' +
+      '<ellipse cx="300" cy="150" rx="22" ry="12" fill="' + sea + '" stroke-width="2.5"/><path d="M288 147q4-3 8 0" stroke="#fff" stroke-width="2" opacity=".8"/>' +
+      '<g class="camp-roads" stroke="' + A.alpha(K, 0.32) + '" stroke-width="6">' + roads + '</g><g class="camp-roads" stroke="' + P.lemonPale + '" stroke-width="3">' + roads + '</g>' +
+      '<path class="camp-trip" d="" stroke="' + K + '" stroke-width="7"/><path class="camp-trip camp-trip-in" d="" stroke="' + P.coral + '" stroke-width="3.5"/>' +
       '<path class="camp-plan" d="" stroke="' + K + '" stroke-width="3" stroke-dasharray="8 7"/>' +
-      '<g transform="translate(378 212)" stroke-width="2.5"><circle r="12" fill="#fff"/><path d="M0-9l4 9-4 9-4-9z" fill="#ff6257"/>' +
+      '<g stroke-width="2"><path d="M14 240h18l-3 6H17z" fill="' + P.coral + '"/><path d="M23 238v-15l9 13z" fill="#fff"/></g>' +
+      '<g transform="translate(378 212)" stroke-width="2.5"><circle r="12" fill="#fff"/><path d="M0-9l4 9h-8z" fill="' + P.coral + '"/><path d="M0 9l4-9h-8z" fill="' + P.inkFaint + '"/>' +
       '<path d="M-3 -19v-6l6 6v-6" stroke-width="2"/></g>' +
       '</svg>';
   }
@@ -1865,7 +1889,7 @@
       dStats.replaceChildren.apply(dStats, (home ? [] : [
         stat('people', 'Foot traffic', int(sel.traffic) + ' a day', [sel.traffic / maxT, 'var(--sky)']),
         stat('drop', 'Thirst', thirst, [sel.demand / maxD, 'var(--coral)']),
-        stat('tag', 'Price tolerance', tol > 0 ? 'Pays ' + tol + '% more' : 'Usual prices', [sel.tolerance / maxP, 'var(--lemon)']),
+        stat('tag', 'Spending', tol > 0 ? 'Pays ' + tol + '% more' : 'Usual prices', [sel.tolerance / maxP, 'var(--lemon)']),
         stat('pin', 'Rent', money(rent) + ' a day')
       ]).concat([
         stat('fuel', 'Fuel from here', isDest ? 'Paid' : here ? 'None' : money(fuel)),
@@ -1893,8 +1917,8 @@
         dEst.append(
           h('div', { class: 'camp-est-top' }, h('span', { class: 'label' }, 'A day of trading'),
             h('span', { class: 'chip camp-verdict' }, I(tone === 'good' ? 'faceHappy' : tone === 'meh' ? 'faceMeh' : 'faceSad'), tone === 'good' ? 'Worth it' : tone === 'meh' ? 'Risky' : 'Losing money')),
-          h('strong', { class: 'display num camp-est-range' }, signed(lo) + ' to ' + signed(hi)),
-          h('p', null, (typeof e.cupsLo === 'number' ? int(e.cupsLo) + ' to ' + int(e.cupsHi) + ' cups at ' + money(num(tr.price)) + ', after ' + money(rent) + ' rent and supplies. ' : 'After rent and supplies. ') +
+          h('strong', { class: 'display num camp-est-range' }, signed(lo) === signed(hi) ? signed(lo) : signed(lo) + ' to ' + signed(hi)),   // a sold-out day has one answer, not a range
+          h('p', null, (typeof e.cupsLo === 'number' ? (int(e.cupsLo) === int(e.cupsHi) ? int(e.cupsLo) : int(e.cupsLo) + ' to ' + int(e.cupsHi)) + ' cups at ' + money(num(tr.price)) + ', after ' + money(rent) + ' rent and supplies. ' : 'After rent and supplies. ') +
             (tone === 'bad' ? 'Even a good day here loses money: try a lower price or a cheaper town.' : tone === 'meh' ? 'A good day pays the rent, a slow one does not.' : 'It should beat the rent even on a slow day.') +
             (num(e.sure) > 0 && num(e.sure) < 0.7 ? ' The forecast is shaky, so the weather may not play along.' : '') +
             (!here && !isDest && fuel > 0 && mid > 0 ? ' The fuel pays for itself in about ' + int(Math.max(1, Math.ceil(fuel / mid))) + ' ' + plural(Math.max(1, Math.ceil(fuel / mid)), 'day') + '.' : '')));
@@ -2085,8 +2109,14 @@
   /** a reward look from a Chapter 2 goal: it gets a gold frame */
   function cusGold(o) { var m = o.req && D.byId(D.milestones, o.req); return !!m && chapterOf(m) === 2; }
   /** the little picture on an option: a colour swatch (with its pattern), an icon, or Squeezy */
+  /* the looks that show Squeezy, each in the pose it wears in the scene: [pose, finish and outfit] (the statue is the mascot's own gold) */
+  var SQ_LOOK = { squeezy: ['talk'], cutout: ['wave'], costume: ['cheer'], statue: ['proud', { gold: true, outfit: 'ceo' }] };
+  function sqArt(look) {
+    var M = SS.Mascot, src = look[1] && M && M.src ? safe('mascot art', function () { return M.src(look[0], look[1]); }) : '';
+    return src ? h('span', { class: 'sq', 'aria-hidden': 'true' }, h('img', { src: src, alt: '', draggable: 'false' })) : squeezy(look[0]);
+  }
   function optArt(slot, o, look) {
-    var art = h('span', { class: 'cus-art' + (o.id === 'statue' ? ' cus-art--statue' : '') }), sq = o.id === 'squeezy' || o.id === 'cutout' || o.id === 'costume' || o.id === 'statue';
+    var art = h('span', { class: 'cus-art' }), sq = SQ_LOOK[o.id];
     if (SWATCH[slot]) {
       art.className = 'cus-art cus-sw' + (o.pattern ? ' cus-pat--' + o.pattern : '') + (slot === 'wrap' ? ' cus-pat--' + o.id : '') + (!o.color && !o.colors && slot !== 'wrap' ? ' cus-sw--classic' : '');
       if (o.colors) {
@@ -2094,8 +2124,8 @@
         for (i = 0; i < n; i++) s.push(o.colors[i % o.colors.length] + ' ' + (i * 100 / n) + '% ' + ((i + 1) * 100 / n) + '%');
         art.style.background = 'linear-gradient(90deg,' + s.join(',') + ')';
       } else if (o.color || slot === 'wrap') art.style.setProperty('--c', o.color || truckPaint(look));
-      if (sq) art.append(squeezy());
-    } else if (sq) art.append(squeezy());
+      if (sq) art.append(sqArt(sq));
+    } else if (sq) art.append(sqArt(sq));
     else art.innerHTML = SS.icon((OPT_ICON[slot] && OPT_ICON[slot][o.id]) || SLOT[slot][1]);
     if (o.id === 'flipped') art.classList.add('is-flip');
     return art;
@@ -2115,10 +2145,10 @@
     var sayT = h('span', { class: 'cus-say-text' }), say = h('p', { class: 'cus-say', role: 'status' }, squeezy('talk'), sayT);
     var list = h('div', { class: 'cus-list' });
     function tab(k, label, icon) {
-      return (tabs[k] = h('button', { class: 'shop-tab cus-tab', type: 'button', role: 'tab', onclick: function () { if (v.target !== k) { SS.sfx('click'); setTab(k); } } }, I(icon), h('span', null, label)));
+      return (tabs[k] = h('button', { class: 'tab shop-tab cus-tab', type: 'button', role: 'tab', onclick: function () { if (v.target !== k) { SS.sfx('tab'); setTab(k); } } }, I(icon), h('span', null, label)));
     }
     var root = h('div', { class: 'cus' },
-      h('div', { class: 'cus-side' }, h('div', { class: 'shop-tabs cus-tabs', role: 'tablist' }, tab('stand', 'Stand', 'stand'), tab('truck', 'Truck', 'truck')), stage, tryBar, say),
+      h('div', { class: 'cus-side' }, h('div', { class: 'tabs shop-tabs cus-tabs', role: 'tablist' }, tab('stand', 'Stand', 'stand'), tab('truck', 'Truck', 'truck')), stage, tryBar, say),
       h('div', { class: 'cus-main' }, strip.el, list));
 
     function tell(text, bad) { txt(sayT, text); cls(say, 'is-bad', !!bad); restart(say, 'cus-say-pop'); }
@@ -2310,15 +2340,15 @@
   function squeezyReact(r, raw) {
     var said, pose, p = num(r.profit), wet = r.weather && (r.weather.type === 'rainy' || r.weather.type === 'storm');
     if (r.bestDay && num(r.profit) > 0) { pose = 'cheer'; said = ['Best day yet! I\'m bursting with zest!', 'Record day! Somebody pinch my peel.']; }
-    else if (raw && raw.groceries) { pose = 'cheer'; said = ['Thanks, Mom! Free lemons are the best lemons.', 'Mom saved the day. Again.']; }
+    else if (raw && raw.groceries && p > -0.004) { pose = 'cheer'; said = ['Thanks, Mom! Free lemons are the best lemons.', 'Mom saved the day. Again.']; }
     else if (r.people && r.people.soldout > 0) { pose = 'wow'; said = ['We squeezed the pantry dry! Stock up more tomorrow.', 'Sold out! That is a juicy problem to have.']; }
     else if (p < -0.004 && raw && raw.truck && num(raw.truck.profit) < 0 && num(raw.standProfit) > 0) {   // the stand did fine: the truck cost the day
       pose = 'talk'; said = raw.truck.status === 'trading' ? ['The stand did fine. The truck wants a cheaper town or a better price.'] : ['Fuel now, cups later. Road trips pay off once we get there!'];
     }
-    else if (wet && p <= 40) { pose = p < 0 ? 'sad' : 'talk'; said = ['Rain, rain, go away. Come back on a lemonade day!']; }
+    else if (wet && p <= 40) { pose = p < 0 ? 'worried' : 'talk'; said = ['Rain, rain, go away. Come back on a lemonade day!']; }
     else if (p > 40) { pose = 'cheer'; said = ['That is what I call a squeeze of success!', 'Cha-ching! We are on a zest streak.']; }
     else if (p > 0.004) { pose = 'talk'; said = ['A tidy little profit. Every cup counts!', 'Not bad at all. Let\'s squeeze out a bit more tomorrow.']; }
-    else if (p < -0.004) { pose = 'sad'; said = ['Ouch, a sour one. Tomorrow we turn it into lemonade.', 'When life hands you a loss, make a better recipe.']; }
+    else if (p < -0.004) { pose = 'worried'; said = ['Ouch, a sour one. Tomorrow we turn it into lemonade.', 'When life hands you a loss, make a better recipe.']; }
     else { pose = 'talk'; said = ['Even-steven. Tomorrow we squeeze harder!']; }
     return h('div', { class: 'res-sq res-sq--' + pose }, squeezy(pose), h('p', { class: 'res-sq-line' }, h('b', null, D.mascot.name + ': '), said[num(r.day) % said.length]));
   }
@@ -2441,10 +2471,7 @@
     function bought(card, art) {
       refresh();
       restart(hero, 'fr-hero-ping');
-      var FX = SS.FX, cv = document.getElementById('fx');
-      if (!FX || !FX.burst || !cv || SS.reduced()) return;
-      var r = art.getBoundingClientRect(), c = cv.getBoundingClientRect();
-      safe('perk sparkle', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 12, power: 1.6 }); FX.burst('spark', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 8 }); });
+      burstAt(art, 'spark', 8);                              // on top of the stamp's twinkles: a perk is a bigger buy
     }
     var perks = (D.perks || []).map(function (p, i) { var c = perkCard(p, bought); c.el.style.setProperty('--i', i); return c; });
     var perkHead = h('div', { class: 'fr-sec-head' }, h('h3', { class: 'display fr-sec-title' }, I('zest'), 'Perks'), h('span', { class: 'fr-sec-note' }, 'Bought with Golden Zest. Yours for good, in every franchise.'));
@@ -2551,6 +2578,7 @@
     var st = SS.state, f = frInfo() || {}, n = num(p && p.number) || frLevel() + 1, zest = Math.max(0, num(p && p.zest)), bal = zestBal(f);
     var play = !SS.reduced(), timers = [], raf = 0, t0 = 0, tNow = play ? 0 : 99, done = !play, fired = {};
     var cv = h('canvas', { class: 'fc-cv', 'aria-hidden': 'true' });
+    ['cheer', 'proud'].forEach(function (k) { var M = SS.Mascot; if (M && M.sprite) safe('mascot', function () { M.sprite(150, { pose: k, outfit: 'ceo' }); }); });   // load his later poses while the curtains part
     var zestN = h('b', { class: 'display num fc-zest-n' }, play ? '+0' : '+' + int(zest));
     var go = h('button', { class: 'btn btn--gold btn--lg fc-go', type: 'button', onclick: function () { SS.sfx('click'); close(); } }, 'Open Franchise #' + int(n), I('arrowRight'));
     var canSpend = (call('perkInfo') || []).some(function (x) { return x && x.canBuy; });     // a perk it actually affords
@@ -2587,9 +2615,10 @@
     }
     function confetti(x, y, count) { var FX = SS.FX, q = fxAt(x, y); if (FX && FX.confetti && !SS.reduced()) safe('confetti', function () { FX.confetti({ x: q.x, y: q.y, count: count }); }); }
     function seal() {                                       // the seal's centre, for its confetti
-      var r = cert.querySelector('.fc-seal-in').getBoundingClientRect(), fx = document.getElementById('fx'), c = fx ? fx.getBoundingClientRect() : { left: 0, top: 0 };
+      var el = cert.querySelector('.fc-seal-in'), r = el.getBoundingClientRect(), fx = document.getElementById('fx'), c = fx ? fx.getBoundingClientRect() : { left: 0, top: 0 };
       var FX = SS.FX;
-      if (FX && FX.burst && !SS.reduced()) safe('seal burst', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 14, power: 2 }); FX.confetti({ x: r.left + r.width / 2 - c.left, y: r.top - c.top, count: 50 }); });
+      burstAt(el, 'twinkle', 14, 2);
+      if (FX && FX.confetti && !SS.reduced()) safe('seal confetti', function () { FX.confetti({ x: r.left + r.width / 2 - c.left, y: r.top - c.top, count: 50 }); });
     }
     function count() { if (!fired.count) { fired.count = 1; SS.countTo(zestN, zest, { from: 0, ms: play && !done ? 1100 : 0, fmt: function (v) { return '+' + int(v); } }); } }
     if (play) {
@@ -2670,8 +2699,11 @@
   }
   function seg(t, a, b) { return SS.clamp((t - a) / (b - a), 0, 1); }
   var INK = '#1b1f3b';
+  /** polished gold along a line; made once per canvas and reused every frame (the art contract: no gradients built per frame) */
   function goldFill(g, x0, y0, x1, y1) {
-    var gr = g.createLinearGradient(x0, y0, x1, y1);
+    var m = g._gold || (g._gold = {}), k = x0 + ',' + y0 + ',' + x1 + ',' + y1, gr = m[k];
+    if (gr) return gr;
+    gr = m[k] = g.createLinearGradient(x0, y0, x1, y1);
     gr.addColorStop(0, '#fff7cf'); gr.addColorStop(0.3, '#ffd94a'); gr.addColorStop(0.55, '#e9a400'); gr.addColorStop(0.75, '#ffe58a'); gr.addColorStop(1, '#b97a00');
     return gr;
   }
@@ -2680,8 +2712,8 @@
     var A = { x: 58, y: 206 }, B = { x: 342, y: 206 }, C = { x: 200, y: 246 }, uc = 0.7;   // ribbon: post tops, sag control, cut point (bezier t)
     var floor = 262;
     /* light pool and red carpet */
-    var pool = g.createRadialGradient(200, 258, 10, 200, 258, 190);
-    pool.addColorStop(0, 'rgba(255,226,122,.55)'); pool.addColorStop(1, 'rgba(255,226,122,0)');
+    var pool = g._pool;
+    if (!pool) { pool = g._pool = g.createRadialGradient(200, 258, 10, 200, 258, 190); pool.addColorStop(0, 'rgba(255,226,122,.55)'); pool.addColorStop(1, 'rgba(255,226,122,0)'); }
     g.fillStyle = pool; g.beginPath(); g.ellipse(200, 258, 190, 42, 0, 0, Math.PI * 2); g.fill();
     g.lineJoin = 'round'; g.lineCap = 'round';
     g.beginPath(); g.moveTo(160, 236); g.lineTo(240, 236); g.lineTo(300, 300); g.lineTo(100, 300); g.closePath();
@@ -2699,8 +2731,8 @@
     });
     /* Squeezy: anticipation squat, a stretchy hop on the snip, a squashy landing, then a happy bob */
     /* the podium Squeezy stands on, "#N" on its front (the ribbon hides it until the snip) */
-    var pg = g.createLinearGradient(0, 214, 0, 254);
-    pg.addColorStop(0, '#e7395a'); pg.addColorStop(1, '#a3102a');
+    var pg = g._pod;
+    if (!pg) { pg = g._pod = g.createLinearGradient(0, 214, 0, 254); pg.addColorStop(0, '#e7395a'); pg.addColorStop(1, '#a3102a'); }
     g.lineWidth = 3; g.strokeStyle = INK;
     g.fillStyle = pg; g.beginPath(); g.roundRect ? g.roundRect(130, 213, 116, 41, 6) : g.rect(130, 213, 116, 41); g.fill(); g.stroke();
     g.fillStyle = '#ff6b7f'; g.beginPath(); g.roundRect ? g.roundRect(126, 205, 124, 11, 5) : g.rect(126, 205, 124, 11); g.fill(); g.stroke();
@@ -2714,8 +2746,13 @@
     else if (t < 2.15) { var c = seg(t, 1.7, 2.15); sy = 1 - 0.14 * Math.sin(c * Math.PI) * (1 - c); sx = 2 - sy; }
     else { var k = idle - 2.15; sy = 1 + 0.02 * Math.sin(k * 4.2); sx = 2 - sy; rot = 0.05 * Math.sin(k * 2.1); }
     g.fillStyle = 'rgba(27,31,59,.3)'; g.beginPath(); g.ellipse(cx, feet + 2, 54 * (1 - hop / 90), 9 * (1 - hop / 90), 0, 0, Math.PI * 2); g.fill();
-    var M = SS.Mascot;
-    if (M && M.draw) { g.save(); g.translate(cx, feet - hop); g.scale(sx, sy); M.draw(g, 0, -0.39 * S, S, { outfit: 'ceo', rot: rot }); g.restore(); }
+    /* he talks through the build-up, cheers as the ribbon falls and ends standing proud; a pose still loading keeps the last one */
+    var M = SS.Mascot, pose = t < CUT ? 'talk' : t < 2.7 ? 'cheer' : 'proud';
+    if (M && M.draw) {
+      if (M.sprite && pose !== 'talk' && !M.sprite(S, { pose: pose, outfit: 'ceo' })) pose = g._pose || 'talk';
+      g._pose = pose;
+      g.save(); g.translate(cx, feet - hop); g.scale(sx, sy); M.draw(g, 0, -0.39 * S, S, { outfit: 'ceo', rot: rot, pose: pose, t: t < 2.15 ? null : idle, seed: 3 }); g.restore();
+    }
     /* the ribbon: whole until the snip, then each half drops from its post and settles on the carpet */
     function q(p0, p1, p2, u) { var v = 1 - u; return { x: v * v * p0.x + 2 * v * u * p1.x + u * u * p2.x, y: v * v * p0.y + 2 * v * u * p1.y + u * u * p2.y }; }
     function lerpP(p, r, k) { return { x: SS.lerp(p.x, r.x, k), y: SS.lerp(p.y, r.y, k) }; }
@@ -2828,10 +2865,10 @@
     for (i = 0; i < 7; i++) {
       var n = i + 1, got = n <= streak, now = n === today, nx = n === next, big = n === 7;
       var li = h('li', { class: 'greet-day' + (got ? ' is-got' : now ? ' is-today' : nx ? ' is-next' : ' is-later') + (big ? ' is-big' : '') },
-        h('span', { class: 'greet-day-k' }, now ? 'Today' : nx ? 'Next' : 'Day ' + n),
+        h('span', { class: 'hud-sr' }, 'Day ' + n + (got ? ', collected: ' : now ? ', ready today: ' : nx ? ', next time: ' : ': ')),
+        h('span', { class: 'greet-day-k', 'aria-hidden': 'true' }, h('span', { class: 'greet-day-kl' }, now ? 'Today' : nx ? 'Next' : 'Day ' + n), h('span', { class: 'greet-day-ks' }, String(n))),
         h('span', { class: 'greet-day-ico' }, I(got ? 'check' : big ? 'moneybag' : 'coin')),
-        h('b', { class: 'greet-day-v num' }, moneyShort(num(rewards[i]))),
-        h('span', { class: 'hud-sr' }, got ? ', collected' : now ? ', ready today' : nx ? ', next time' : ''));
+        h('b', { class: 'greet-day-v num' }, moneyShort(num(rewards[i]))));
       if (now) todayEl = li;
       row.append(li);
     }
@@ -2868,15 +2905,48 @@
     if (modal || document.querySelector('#modal-root > :not(.is-closing)')) { setTimeout(function () { carWash(p); }, 400); return; }   // after Dex or the Shop closes
     washP = p || {}; open('carwash');
   }
-  var MUD = [[20, 44], [36, 62], [47, 30], [62, 58], [78, 46], [28, 80], [55, 80], [72, 76]];   // spots, as % of the picture
-  var CAR = '<svg viewBox="0 0 320 170" aria-hidden="true"><ellipse cx="160" cy="158" rx="138" ry="8" fill="rgba(27,31,59,.16)"/>' +
-    '<path d="M28 122V94q0-12 14-15l50-7 32-34q6-8 18-8h72q12 0 20 10l28 34 22 6q12 4 12 18v22q0 8-8 8H36q-8 0-8-8z" fill="#5ec6e8" stroke="#1b1f3b" stroke-width="6" stroke-linejoin="round"/>' +
-    '<path d="M104 74l28-30q4-4 10-4h34v34z" fill="#e3f6ff" stroke="#1b1f3b" stroke-width="5" stroke-linejoin="round"/>' +
-    '<path d="M188 40h24q8 0 13 6l25 28h-62z" fill="#e3f6ff" stroke="#1b1f3b" stroke-width="5" stroke-linejoin="round"/>' +
-    '<path d="M182 80v44" stroke="#1b1f3b" stroke-width="4"/><rect x="196" y="90" width="18" height="5" rx="2.5" fill="#1b1f3b"/>' +
-    '<rect x="284" y="92" width="12" height="9" rx="3" fill="#ffd83d" stroke="#1b1f3b" stroke-width="3"/>' +
-    '<circle cx="90" cy="130" r="22" fill="#1b1f3b"/><circle cx="90" cy="130" r="9" fill="#c9cde0"/>' +
-    '<circle cx="240" cy="130" r="22" fill="#1b1f3b"/><circle cx="240" cy="130" r="9" fill="#c9cde0"/></svg>';
+  var MUD = [[20, 46], [36, 64], [47, 30], [62, 58], [79, 50], [27, 78], [54, 80], [73, 76]];   // spots, as % of the picture
+  /* Mr. Patel's hatchback, drawn to the art contract: ink outline, one highlight up and to the left, one shade below,
+     glass with a glint, tyres with bright rims. The film of dust fades as the spots go; the glint sweeps when it is clean. */
+  var CAR_BODY = 'M28 124V98q0-14 16-18l40-34q8-8 20-8h76q12 0 20 8l34 34 42 8q20 4 20 20v16q0 8-8 8H36q-8 0-8-8z';
+  var CAR = (function () {
+    var P = SS.ART.pal, ink = P.ink, deep = SS.ART.mix(P.sky, P.skyDeep, 0.55), glass = SS.ART.tint(P.sky, 0.78), rim = SS.ART.tint(P.inkFaint, 0.5);
+    function wheel(x) {
+      return '<path d="M' + (x - 27) + ' 132a27 27 0 0 1 54 0z" fill="' + SS.ART.shade(deep, 0.5) + '"/>' +
+        '<circle cx="' + x + '" cy="128" r="21" fill="' + P.asphalt + '" stroke="' + ink + '" stroke-width="5"/>' +
+        '<circle cx="' + x + '" cy="128" r="10.5" fill="' + rim + '" stroke="' + ink + '" stroke-width="3.5"/>' +
+        '<path d="M' + (x - 6) + ' 123a8 8 0 0 1 8-3" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>' +
+        '<circle cx="' + x + '" cy="128" r="3" fill="' + P.inkSoft + '"/>';
+    }
+    return '<svg viewBox="0 0 320 176" aria-hidden="true"><defs><clipPath id="wash-body"><path d="' + CAR_BODY + '"/></clipPath></defs>' +
+      '<ellipse cx="162" cy="152" rx="136" ry="9" fill="' + SS.ART.alpha(ink, 0.17) + '"/>' +
+      '<path d="M176 38l10-18" stroke="' + ink + '" stroke-width="3.5" stroke-linecap="round"/><circle cx="187" cy="18" r="4" fill="' + P.coral + '" stroke="' + ink + '" stroke-width="3"/>' +
+      '<path d="' + CAR_BODY + '" fill="' + P.sky + '"/>' +
+      '<g clip-path="url(#wash-body)"><path d="M20 110h290v30H20z" fill="' + deep + '" opacity=".55"/>' +
+      '<path d="M46 90q4-5 14-6h84M214 86l58 10" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".5"/>' +
+      '<path class="wash-film" d="M0 0h320v176H0z" fill="' + P.woodDeep + '"/>' +
+      '<path class="wash-glint" d="M-70 20h34l-40 130h-34z" fill="#fff"/></g>' +
+      '<path d="' + CAR_BODY + '" fill="none" stroke="' + ink + '" stroke-width="6" stroke-linejoin="round"/>' +
+      '<path d="M64 78l26-25q5-5 12-5h36v30z" fill="' + glass + '" stroke="' + ink + '" stroke-width="4.5" stroke-linejoin="round"/>' +
+      '<path d="M150 48h28q7 0 12 5l26 25h-66z" fill="' + glass + '" stroke="' + ink + '" stroke-width="4.5" stroke-linejoin="round"/>' +
+      '<path d="M102 72l18-18M114 73l12-12M160 72l16-17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".85"/>' +
+      '<path d="M144 82v44" stroke="' + ink + '" stroke-width="3.5" stroke-linecap="round"/><rect x="154" y="92" width="18" height="6" rx="3" fill="' + ink + '"/>' +
+      '<ellipse cx="226" cy="79" rx="8" ry="6" fill="' + P.sky + '" stroke="' + ink + '" stroke-width="4"/>' +
+      '<rect x="276" y="97" width="16" height="11" rx="4.5" fill="' + P.lemon + '" stroke="' + ink + '" stroke-width="3.5"/>' +
+      '<rect x="24" y="96" width="10" height="14" rx="4" fill="' + P.coral + '" stroke="' + ink + '" stroke-width="3.5"/>' +
+      '<rect x="282" y="116" width="22" height="11" rx="5.5" fill="' + rim + '" stroke="' + ink + '" stroke-width="3.5"/>' +
+      '<rect x="18" y="116" width="22" height="11" rx="5.5" fill="' + rim + '" stroke="' + ink + '" stroke-width="3.5"/>' +
+      wheel(92) + wheel(236) + '</svg>';
+  })();
+  /* a splat of mud: a lumpy blob with flung drops, in the scene's wood brown */
+  var SPLAT = (function () {
+    var P = SS.ART.pal, mud = SS.ART.shade(P.woodDeep, 0.25), ink = P.ink;
+    return '<svg viewBox="0 0 60 48" aria-hidden="true"><g fill="' + mud + '" stroke="' + ink + '" stroke-width="3" stroke-linejoin="round">' +
+      '<path d="M14 30C6 30 4 20 11 17 10 9 20 5 26 10 31 3 43 5 44 13 52 12 57 21 51 27 55 34 46 41 39 37 34 44 22 43 20 36 17 38 13 35 14 30z"/>' +
+      '<circle cx="6" cy="40" r="3.5"/><circle cx="54" cy="41" r="2.8"/><circle cx="51" cy="6" r="2.8"/></g>' +
+      '<path d="M16 20c1-5 7-8 11-6" fill="none" stroke="' + P.wood + '" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<circle cx="35" cy="27" r="3" fill="' + SS.ART.alpha(ink, 0.28) + '"/><circle cx="26" cy="31" r="1.8" fill="' + SS.ART.alpha(ink, 0.28) + '"/></svg>';
+  })();
   function buildCarWash() {
     var p = washP || {}, amt = Math.max(0, num(p.amount)), left = MUD.length, close = null, el;
     var say = h('p', { class: 'wash-say' }, 'Out of cash? Mr. Patel next door paid you ' + moneyShort(amt) + ' up front to wash his car. Tap the mud off!');
@@ -2887,23 +2957,27 @@
       setTimeout(function () { coinsFrom(r, 8); }, SS.reduced() ? 0 : 120);
     } }, I('coin'), 'Thanks, Mr. Patel!');
     MUD.forEach(function (xy, i) {
-      var b = h('button', { class: 'wash-mud', type: 'button', style: 'left:' + xy[0] + '%;top:' + xy[1] + '%;--r:' + (i * 47 % 90) + 'deg', 'aria-label': 'Scrub a mud spot' });
+      var b = h('button', { class: 'wash-mud' + (i % 2 ? ' is-flip' : ''), type: 'button', style: 'left:' + xy[0] + '%;top:' + xy[1] + '%;--r:' + (i * 47 % 70 - 35) + 'deg', 'aria-label': 'Scrub a mud spot', html: SPLAT });
       b.addEventListener('click', function () {
         if (b.disabled) return;
         var next = [].filter.call(car.querySelectorAll('.wash-mud'), function (x) { return x !== b && !x.disabled; })[0];
         if (next && document.activeElement === b) next.focus();       // keyboard players keep scrubbing with Enter
         b.disabled = true; b.classList.add('is-clean'); left--;
+        car.style.setProperty('--dirt', (left / MUD.length).toFixed(2));
         SS.sfx('squish', { pitch: 1 + (MUD.length - left) * 0.06 });
+        burstAt(b, 'drop', 5, 0.9);
         txt(count, (MUD.length - left) + ' of ' + MUD.length);
         if (left) return;
         el.classList.add('is-done');
         txt(say, 'Sparkling clean! Mr. Patel is thrilled. The ' + moneyShort(amt) + ' is yours.');
         SS.sfx('ding');
+        burstAt(car, 'twinkle', 12, 1.6);
         go.hidden = false; go.focus();
       });
       car.append(b);
     });
-    el = h('div', { class: 'wash' }, h('div', { class: 'wash-top' }, squeezy('talk'), say), car,
+    [[14, 30], [50, 12], [88, 40], [70, 88]].forEach(function (xy, i) { car.append(h('i', { class: 'wash-tw', style: 'left:' + xy[0] + '%;top:' + xy[1] + '%;--i:' + i, html: SS.icon('sparkle') })); });
+    el = h('div', { class: 'wash' }, h('div', { class: 'wash-top' }, squeezy('point'), say), car,
       h('p', { class: 'wash-count' }, I('sparkle'), count, ' spots clean'), go);
     return { el: el, refresh: function () {}, setClose: function (c) { close = c; } };
   }
