@@ -293,7 +293,7 @@
     setCash(p && typeof p.amount === 'number' ? p.amount : s.cash, true);
     if (!delta) return;
     anim(hud.cashSeg, [{ backgroundColor: delta > 0 ? '#a6efc4' : '#ffbcb6' }, { backgroundColor: 'rgba(255,255,255,0)' }], 600);
-    if (delta > 0) anim(hud.cash, BUMP, 260);
+    if (delta > 0) anim(hud.cash, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: 0.4 }, { transform: 'scale(1)' }], 260);     // (a small one: the coin sits right beside it)
     pendDelta += delta;
     if (!deltaTimer) deltaTimer = setTimeout(flushDelta, 170);   // a burst of sales shows as one number
   }
@@ -858,8 +858,8 @@
       btn('btn btn--block win-keep', 'Keep playing', function () { if (close) close(); })
     ] : [btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' })]);
     var hero = again
-      ? h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), h('span', { class: 'win-seal', html: SS.Screens && SS.Screens.seal ? SS.Screens.seal(n) : '' }))
-      : h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy'));
+      ? h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), h('span', { class: 'win-seal', html: SS.Screens && SS.Screens.seal ? SS.Screens.seal(n) : '' }), squeezy('proud'))
+      : h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy'), squeezy('cheer'));
     var ch2 = chap ? h('div', { class: 'win-ch2' }, ico('chapter2', 'win-ch2-ico'),
       h('div', { class: 'win-ch2-text' }, h('span', { class: 'label' }, 'Chapter 2 unlocked'), h('b', { class: 'display' }, 'Empire'),
         h('span', null, chapterCount() + ' golden goals for your whole career.')),
@@ -889,7 +889,7 @@
     if (!SS.state || phase === 'title') return;
     var close = null;
     var body = h('div', { class: 'win-body ch2-body' },
-      h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('chapter2', 'win-trophy')),
+      h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('chapter2', 'win-trophy'), squeezy('wow')),
       h('span', { class: 'label ch2-k' }, 'Chapter 2 unlocked'),
       h('h3', { class: 'win-title display ch2-title' }, 'Empire'),
       h('p', { class: 'win-text' }, chapterCount() + ' golden goals that count your whole career and stay done through every franchise. They pay Golden Zest and unlock solid gold looks.'),
@@ -945,7 +945,7 @@
   function calm() {
     if (!R.banner || !bar.hint) return;
     var now = Date.now(), t, pri = 0, kind = '', open = layers.length > 0, one = PHONE.matches && !open, day = phase === 'day' && !open;
-    var held = open || ceremonyOn || !!pause.on;             // a card has the screen: the sky's news waits for it
+    var held = open || ceremonyOn || !!pause.on || !!hud.menuOn;     // a card or the menu has the screen: the sky's news waits for it
     function want(k, p) { if (p > pri) { pri = p; kind = k; } }
     while ((t = toasts[0]) && t !== toastLive && now - t.born > t.keep) toasts.shift();
     if (calmHeld && !held) bannerQ.forEach(function (q) { q.born = now; });     // news is not stale for having waited behind a card
