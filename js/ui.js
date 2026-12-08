@@ -2,6 +2,8 @@
  * The interface shell (DOM only): HUD, title screen, day bar, pause card, modals, toasts,
  * banners, coach tips, settings, how to play and the win screen.
  * Builds SS.UI exactly as the contract in core.js describes. Styles live in css/ui.css.
+ * Everything that talks over the street (banners, toasts, hint pills, coach tips) goes through calm(): one banner in
+ * the sky, one small hint over the day bar, and on a phone only one of the two.
  */
 (function () {
   'use strict';
@@ -19,7 +21,7 @@
   var ITEMS5 = D.items5 || {}, IR = D.itemRules || { rarity: {} };
   function rarityOf(id) { var it = ITEMS5[id]; return (it && IR.rarity && IR.rarity[it.rarity]) || { name: '', color: '#ffd83d' }; }
   function goalIcon(m) { return (m && m.starter && GOAL_ICON[m.kind]) || ''; }
-  var BUMP = [{ transform: 'scale(1)' }, { transform: 'scale(1.28)', offset: 0.4 }, { transform: 'scale(1)' }];
+  var BUMP = [{ transform: 'scale(1)' }, { transform: 'scale(1.22)', offset: 0.4 }, { transform: 'scale(1)' }];
   var SHAKE = [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }];
 
   var R = {};                                   // root elements
@@ -48,27 +50,39 @@
     return b;
   }
   function put(el, v) { if (el && el._v !== v) { el._v = v; el.textContent = v; return true; } return false; }
-  function setIcon(holder, name) { if (holder && holder._n !== name) { holder._n = name; holder.innerHTML = SS.icon(name); } }
+  function setIcon(holder, name) { if (holder && holder._n !== name) { holder._n = name; holder.innerHTML = SS.icon(name); return true; } return false; }
   /** one-shot flourish; skipped entirely when motion is reduced */
   function anim(el, frames, ms, easing) {
     if (!el || !el.animate || SS.reduced()) return;
     try { el.animate(frames, { duration: ms, easing: easing || 'ease-out' }); } catch (e) { /* cosmetic only */ }
   }
+  /** show or hide a piece of the shell with a goodbye: .is-leaving plays the exit (css), then `hidden` takes it off the page */
+  function show(el, on) {
+    if (!el || on !== !!(el.hidden || el._bye)) return;     // it is so already (or already on its way out)
+    clearTimeout(el._bye); el._bye = 0;
+    el.classList.toggle('is-leaving', !on && !SS.reduced());
+    if (on || SS.reduced()) { el.hidden = !on; return; }
+    el._bye = setTimeout(function () { el._bye = 0; el.hidden = true; el.classList.remove('is-leaving'); }, 130);
+  }
   function stars1(v) { return (Math.round((Number(v) || 0) * 10) / 10).toFixed(1); }
   function itemName(id) { var it = D.items[id]; return it ? it.name.toLowerCase() : 'supplies'; }
-  function refuse(el, text, icon) { SS.sfx('error'); anim(el, SHAKE, 300); if (text) toast(text, 'info', icon || 'info'); }
+  function refuse(el, text, icon) { SS.sfx('error'); anim(el, SHAKE, 300); if (text) toast(text, 'info', icon || 'info', true); }
   function soundOn() { var s = SS.state && SS.state.settings; return !!s && !!(s.sfx || s.music); }
   function toggleSound() { var on = !soundOn(); sim('setSetting', 'sfx', on); sim('setSetting', 'music', on); }
   function openScreen(name) {
     if (SS.Screens && SS.Screens.open) { try { SS.Screens.open(name); } catch (e) { warn('Screens.open', e); } }
     else refuse(null, 'That screen is still being set up.');
   }
-  /* Squeezy, the mascot, as a little sticker in the UI: an <img> of the mark (its SVG ids stay out of the page).
-   * Poses (css/ui.css): talk cheer wow sad sleep. */
-  var SQ_SRC = '';
+  /* Squeezy, the mascot, as a little sticker in the UI: an <img> of his art for the pose (its SVG ids stay out of the page).
+   * Poses (js/mascot.js draws them, css/ui.css moves the sticker): talk wave cheer wow think wink worried proud sleepy point. */
+  function sqSrc(pose) {
+    var M = SS.Mascot;
+    return !M ? '' : M.src ? M.src(pose) : M.svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(M.svg) : '';
+  }
   function squeezy(pose) {
-    if (!SQ_SRC && SS.Mascot && SS.Mascot.svg) SQ_SRC = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SS.Mascot.svg);
-    return h('span', { class: 'sq sq--' + (pose || 'talk'), 'aria-hidden': 'true' }, SQ_SRC ? h('img', { src: SQ_SRC, alt: '', draggable: 'false' }) : ico('lemon'));
+    pose = pose || 'talk';
+    var src = sqSrc(pose);
+    return h('span', { class: 'sq sq--' + pose, 'data-sq': pose, 'aria-hidden': 'true' }, src ? h('img', { src: src, alt: '', draggable: 'false' }) : ico('lemon'));
   }
   function oneOf(a) { return a[Math.floor(Math.random() * a.length)]; }
   var PAUSE_LINES = ['Squeezy is taking a juice break too.', 'Even lemons need a breather.', 'Ahh, a little shade. Take your time.', 'Squeezy is guarding the pitcher. Nobody sips.'];
@@ -89,6 +103,7 @@
    * HUD
    * ------------------------------------------------------------------ */
   var pendDelta = 0, deltaTimer = 0;
+  var NARROW = window.matchMedia ? window.matchMedia('(max-width: 520px)') : { matches: false };
 
   function buildHud() {
     hud.dayNum = h('b', { class: 'hud-day-num display num' }, '1');
@@ -142,10 +157,10 @@
   function refreshDeals() {
     if (!hud.deals) return;
     var s = SS.state, info = s && s.phase === 'day' ? sim('dealerInfo') : null;
-    var show = !!(info && info.present && Array.isArray(info.offers));
-    hud.deals.hidden = !show;
-    R.hud.classList.toggle('has-deals', show);
-    if (!show) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } return; }
+    var on = !!(info && info.present && Array.isArray(info.offers));
+    show(hud.deals, on);
+    R.hud.classList.toggle('has-deals', on);
+    if (!on) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } fitHud(); return; }
     var act = (info.active || []).filter(function (id) { return D.boosts && D.byId(D.boosts, id); }), key = act.join(',');
     var lim = info.offers.some(function (o) { return (o.kind === 'limited' || o.kind === 'item') && !o.sold; });
     if (hud.dealsKey !== key) {
@@ -165,10 +180,11 @@
     var label = 'Dex\'s deals' + (names.length ? '. Active today: ' + names.join(', ') : '') + (lim ? '. Something limited is in today' : '');
     hud.deals.setAttribute('aria-label', label);
     hud.deals.title = label;
+    fitHud();
   }
 
   function onLoc() {
-    if (phase === 'day') refuse(hud.loc, 'You can move the stand before you open or after you close.', 'map');
+    if (phase === 'day') refuse(hud.loc, 'The stand stays put while it is open.', 'map');
     else openScreen('map');
   }
 
@@ -177,8 +193,9 @@
   }
   function toggleMenu(force) {
     if (!hud.menu) return;
-    var open = typeof force === 'boolean' ? force : hud.menu.hidden;
-    if (open === !hud.menu.hidden) return;
+    var open = typeof force === 'boolean' ? force : !hud.menuOn;
+    if (open === !!hud.menuOn) return;
+    hud.menuOn = open;
     if (open) {
       var items = [menuItem('trophy', 'Goals', function () { openScreen('goals'); })];
       if (frShown()) items.push(menuItem('franchise', 'Franchise HQ', function () { openScreen('franchise'); }));
@@ -190,7 +207,7 @@
       items.push(menuItem('gear', 'Settings', openSettings));
       hud.menu.replaceChildren.apply(hud.menu, items);
     }
-    hud.menu.hidden = !open;
+    show(hud.menu, open);
     hud.menuBtn.setAttribute('aria-expanded', String(open));
     R.hud.classList.toggle('is-menu-open', open);
     if (open && hud.menu.firstChild) hud.menu.firstChild.focus();
@@ -213,7 +230,7 @@
     var wx = (s.phase === 'day' && s.today && s.today.weatherNow) || (fc ? s.forecast : s.weather) || s.forecast;
     if (!wx) return;
     var def = D.weather[wx.type] || D.weather.sunny, temp = SS.fmtTemp(wx.temp);
-    setIcon(hud.wxIco, def.icon);
+    if (setIcon(hud.wxIco, def.icon)) anim(hud.wxIco, BUMP, 300);       // the sky changed: the icon pops
     put(hud.wxTemp, temp);
     put(hud.wxName, ' ' + def.name + (fc ? ' forecast' : ''));
     hud.wxTag.hidden = !fc;
@@ -226,29 +243,41 @@
     if (hud.repOn) hud.repOn.style.width = (v / 5 * 100).toFixed(1) + '%';
     hud.rep.setAttribute('aria-label', 'Reputation: ' + stars1(v) + ' out of 5 stars');
   }
+  /** a phone has no room for the cents of a four-figure sum (rounded down: never more than there is) */
+  function cashFmt(v) { var m = SS.fmtMoney(v); return NARROW.matches && Math.abs(v) >= 1000 ? SS.fmtMoney(Math.floor(v)).replace(/\.\d\d$/, '') : m; }
   function setCash(amount, tick) {
     amount = Number(amount) || 0;
-    hud.cashSeg.classList.toggle('is-long', SS.fmtMoney(amount).length > 9);
-    SS.countTo(hud.cash, amount, { ms: tick ? 500 : 0 });
+    var len = cashFmt(amount).length;
+    hud.cashSeg.classList.toggle('is-long', len > 9);
+    SS.countTo(hud.cash, amount, { ms: tick ? 500 : 0, fmt: cashFmt });
+    if (hud.cashLen !== len) { hud.cashLen = len; fitHud(); }
+  }
+  /** the stats bar must never run off its edge: when it would (the smallest phones), the day pill gives up its word.
+   *  Measured only when something that sets the widths changed, never per frame. */
+  function fitHud() {
+    if (!hud.stats || R.hud.hidden) return;
+    R.hud.classList.remove('is-tight');
+    if (hud.stats.scrollWidth > hud.stats.clientWidth + 1) R.hud.classList.add('is-tight');
   }
 
   function refreshHud() {
     var s = SS.state;
     if (!s || !hud.day) return;
     var inDay = s.phase === 'day', loc = D.byId(D.locations, s.location) || D.locations[0];
-    put(hud.dayNum, String(s.day || 1));
+    if (put(hud.dayNum, String(s.day || 1))) anim(hud.dayNum, BUMP, 300);
     setIcon(hud.locIco, LOC_ICON[loc.id] || 'map');
     put(hud.locName, loc.name);
     hud.loc.title = inDay ? loc.name : 'Open the map';
     hud.loc.setAttribute('aria-label', inDay ? 'Your stand is at ' + loc.name : loc.name + '. Open the map');
     hud.loc.classList.toggle('is-fixed', inDay);
-    hud.clock.hidden = !inDay;
+    show(hud.clock, inDay);
     R.hud.classList.toggle('is-day', inDay);
     refreshWeather();
     setRep(s.reputation);
     setCash(s.cash, false);
     refreshSound();
     refreshFranchise();
+    fitHud();
   }
   function refreshFranchise() {
     if (!hud.frBadge) return;
@@ -278,6 +307,7 @@
     setCash(p && typeof p.amount === 'number' ? p.amount : s.cash, true);
     if (!delta) return;
     anim(hud.cashSeg, [{ backgroundColor: delta > 0 ? '#a6efc4' : '#ffbcb6' }, { backgroundColor: 'rgba(255,255,255,0)' }], 600);
+    if (delta > 0) anim(hud.cash, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: 0.4 }, { transform: 'scale(1)' }], 260);     // (a small one: the coin sits right beside it)
     pendDelta += delta;
     if (!deltaTimer) deltaTimer = setTimeout(flushDelta, 170);   // a burst of sales shows as one number
   }
@@ -333,7 +363,7 @@
     bar.floatText = h('span', { class: 'daybar-float-text' });
     bar.floatMeter = h('div', { class: 'meter daybar-float-meter' }, h('i'));
     bar.closeBtn = btn('btn btn--sm btn--primary', 'Close up early', onCloseEarly);
-    bar.float = h('div', { class: 'daybar-float', role: 'status', hidden: true }, bar.floatIco, bar.floatMeter, bar.floatText, bar.closeBtn);
+    bar.hint = h('div', { class: 'daybar-hint', role: 'status', hidden: true }, bar.floatIco, bar.floatMeter, bar.floatText, bar.closeBtn);
     // the Golden Bell Parade: "Ring the golden bell!" and the seconds left while it glows, then a draining bar and the groups
     // served while the band marches (the numbers stay out of the live region)
     bar.parL = h('span', { class: 'daybar-par-l display' });
@@ -347,7 +377,10 @@
     bar.goalText = h('span', { class: 'daybar-goal-text' });
     bar.goalIco = h('span', { class: 'hud-ico' });
     bar.goal = h('div', { class: 'chip daybar-goal', hidden: true }, bar.goalIco, bar.goalText);
-    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.par, bar.goal, ctl, bar.rings, stats);
+    // the shelf over the bar holds one small hint at a time (calm() picks it): the mixing, sold-out or quiet-day pill, the
+    // parade pill or a toast. render.js keeps the street clear of it by this class name.
+    bar.float = h('div', { class: 'daybar-float' }, bar.hint, bar.par);
+    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.goal, ctl, bar.rings, stats);
     R.daybar.replaceChildren(bar.panel);
   }
 
@@ -382,7 +415,7 @@
 
   /** the clock has run out: the line is still being served, but the bell is done for today */
   function closing() { var td = SS.state && SS.state.today; return !!td && td.clock >= SS.DAY_LENGTH; }
-  var CLOSING = 'The stand is closing. The bell rests until tomorrow.';
+  var CLOSING = 'Closing time. The bell rests now.';
   function onBell() {
     if (sim('ringBell') === true) anim(bar.bell, BUMP, 280);
     else refuse(bar.bell, closing() ? CLOSING : '', closing() ? 'clock' : null);
@@ -391,7 +424,7 @@
   function onRing(id, b) {
     var td = SS.state && SS.state.today, it = ITEMS5[id];
     if (closing()) { refuse(b, CLOSING, 'clock'); return; }
-    if (td && td.bell && td.bell.cd > 0) { refuse(b, 'The bell needs a moment. Try again when it is ready.', 'clock'); return; }
+    if (td && td.bell && td.bell.cd > 0) { refuse(b, 'The bell needs a moment.', 'clock'); return; }
     if (sim('ringBell', id) === true) { anim(bar.bell, BUMP, 280); anim(b, BUMP, 280); }
     else refuse(b, it ? 'The ' + it.ring.name + ' can\'t ring right now.' : '');
   }
@@ -416,6 +449,7 @@
     var a = document.activeElement, had = a && bar.rings.contains(a) ? a.getAttribute('data-ring') : null;
     bar.rings.hidden = !rows.some(function (r) { return r.rings > 0; });
     bar.panel.classList.toggle('has-rings', !bar.rings.hidden);
+    bar.panel.style.setProperty('--rings', rows.filter(function (r) { return r.rings > 0; }).length);     // css/ui.css keeps the shelf clear of the tray
     bar.rings.replaceChildren.apply(bar.rings, rows.filter(function (r) { return r.rings > 0; }).map(function (r) {
       var it = ITEMS5[r.id], label = it.ring.name + ': ' + it.ring.desc + ' ' + r.rings + ' left.';
       return btn('daybar-ring' + (r.active > 0 ? ' is-on' : ''), [ico(it.icon), h('b', { class: 'num' }, r.rings)], function (e, b) { onRing(r.id, b); },
@@ -446,12 +480,13 @@
     if (hud.track) hud.track.style.setProperty('--t', 0);
     refreshGoal();
   }
-  /** mode 1: mixing a batch, 2: sold out (Close up early asks first), 3: a rainy day gone quiet (Close up early closes) */
+  /** mode 1: mixing a batch, 2: sold out (Close up early asks first), 3: a rainy day gone quiet (Close up early closes).
+   *  What it says is set here; whether it shows is calm()'s call. */
   function setFloat(mode, out, sqz) {
     dv.fm = mode; dv.out = out; dv.sqz = sqz;
-    bar.float.hidden = !mode;
-    bar.float.classList.toggle('is-out', mode === 2);
-    bar.float.classList.toggle('is-wet', mode === 3);
+    if (!mode) return;                                       // on its way out it keeps its last words
+    bar.hint.classList.toggle('is-sold', mode === 2);
+    bar.hint.classList.toggle('is-wet', mode === 3);
     bar.floatMeter.hidden = mode !== 1;
     bar.closeBtn.hidden = mode < 2;
     if (mode === 1) { setIcon(bar.floatIco, sqz ? 'squeeze' : 'juicer'); put(bar.floatText, sqz ? 'Hit the gold zone for extra cups' : 'Tap the stand to squeeze faster'); }
@@ -486,6 +521,7 @@
     var P = td.pitcher || dv, brewing = P.brew != null, max = P.max || 0, cups = Math.floor((P.cups || 0) + 1e-6);
     n = brewing ? -1 : cups * 1000 + max;
     if (dv.pit !== n) {
+      if (!brewing && dv.pit === -1) anim(bar.pit, BUMP, 280);     // a fresh batch is in
       dv.pit = n; bar.pitNum.textContent = brewing ? 'Mixing' : cups + '/' + max;
       bar.pit.classList.toggle('is-brew', brewing);
       bar.pit.classList.toggle('is-over', !brewing && cups > max);     // a perfect squeeze topped it up past its size
@@ -498,9 +534,12 @@
       var it = ITEMS[i], cell = bar.stock[i], have = stock[it] || 0;
       var per = it === 'cups' ? 1 : it === 'ice' ? (rc.ice || 0) : (rc[it] || 0) / 10;
       n = Math.floor(have + 1e-6);
-      if (cell.n !== n) { cell.n = n; cell.num.textContent = n; }
+      if (cell.n !== n) { if (n > cell.n && cell.n >= 0) anim(cell.num, BUMP, 260); cell.n = n; cell.num.textContent = n; }     // a restock bumps
       n = !(per > 0) ? 0 : have / per < 1 - 1e-6 ? 2 : have / per < max ? 1 : 0;      // 1 = under one pitcher left, 2 = none
-      if (cell.lvl !== n) { cell.lvl = n; cell.el.classList.toggle('is-low', n === 1); cell.el.classList.toggle('is-out', n === 2); }
+      if (cell.lvl !== n) {
+        if (n > cell.lvl && cell.lvl >= 0) anim(cell.el, n === 2 ? SHAKE : BUMP, 300);     // running low nudges, running out shakes
+        cell.lvl = n; cell.el.classList.toggle('is-low', n === 1); cell.el.classList.toggle('is-out', n === 2);
+      }
     }
 
     n = td.queue ? td.queue.length : 0;
@@ -508,7 +547,7 @@
     n = td.sold || 0;
     if (bar.sold.n !== n) { if (n > bar.sold.n && bar.sold.n >= 0) anim(bar.sold.num, BUMP, 240); bar.sold.n = n; bar.sold.num.textContent = n; }
     n = Math.round(((td.revenue || 0) + (td.tipsEarned || 0)) * 100);
-    if (bar.take.n !== n) { bar.take.n = n; bar.take.num.textContent = SS.fmtMoney(n / 100); }
+    if (bar.take.n !== n) { SS.countTo(bar.take.num, n / 100, { ms: n > bar.take.n && bar.take.n >= 0 ? 320 : 0 }); bar.take.n = n; }
 
     n = (s.settings && s.settings.speed) || 1;
     if (dv.sp !== n) {
@@ -550,24 +589,20 @@
     }
     return mode;
   }
+  /** what the pill says is set here; whether it shows is calm()'s call */
   function setParade(mode) {
-    var was = dv.pm;
     dv.pm = mode; dv.pn = -1;
-    clearTimeout(bar.parT);
-    bar.par.classList.remove('is-gone');
-    if (!mode && was === 1 && !SS.reduced() && phase === 'day') {      // missed: the gold fades out instead of blinking off
-      bar.par.classList.add('is-gone');
-      bar.parT = setTimeout(function () { bar.par.hidden = true; bar.par.classList.remove('is-gone'); layoutToasts(); }, 700);
-    } else bar.par.hidden = !mode;
-    layoutToasts();
-    bar.par.classList.toggle('is-ready', mode === 1);
-    bar.par.classList.toggle('is-on', mode === 2);
-    bar.par.classList.remove('is-last');
+    if (mode) {                                              // on its way out it keeps its last words
+      bar.par.classList.toggle('is-ready', mode === 1);
+      bar.par.classList.toggle('is-on', mode === 2);
+      bar.par.classList.remove('is-last');
+      put(bar.parL, mode === 1 ? 'Ring the golden bell!' : 'Golden Bell Parade');
+    }
     bar.bell.classList.toggle('is-golden', mode === 1);
     bar.bell.setAttribute('aria-label', mode === 1 ? 'Ring the golden bell to start the parade' : 'Ring the bell');
     R.game.classList.toggle('is-parade', mode === 2);
-    put(bar.parL, mode === 1 ? 'Ring the golden bell!' : 'Golden Bell Parade');
     put(bar.parSr, mode === 1 ? 'The bell is golden. Ring it to start a parade!' : mode === 2 ? 'The parade is here! Serve the groups for a bonus.' : '');
+    if (mode !== 1 && tutIs('parade')) tutNext();            // the gold is gone, and so is the tip that pointed at it
   }
 
   /* ------------------------------------------------------------------ *
@@ -586,17 +621,19 @@
         h('span', null, key('Space'), ' pause'), h('span', null, key('1'), key('2'), key('3'), ' speed'),
         h('span', null, key('B'), ' bell'), h('span', null, key('M'), ' mute')));
     pause.el = h('div', { class: 'pause-layer', id: 'pause-root', hidden: true }, pause.card);
+    pause.on = false;
     R.ui.insertBefore(pause.el, R.modal);
   }
   function onPause(p) {
     if (!pause.el) return;
-    var show = !!(p && p.paused) && phase === 'day' && !layers.length;
-    if (show === !pause.el.hidden) return;
-    pause.el.hidden = !show;
-    if (show) put(pause.sqLine, oneOf(PAUSE_LINES));
+    var on = !!(p && p.paused) && phase === 'day' && !layers.length;
+    if (on === pause.on) return;
+    pause.on = on;
+    show(pause.el, on);
+    if (on) put(pause.sqLine, oneOf(PAUSE_LINES));
     toggleMenu(false);
     // focus the card itself, not a button, so main.js still hears Space and P
-    if (show) { try { pause.card.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ } }
+    if (on) { try { pause.card.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ } }
     else if (pause.el.contains(document.activeElement)) document.activeElement.blur();
   }
   function onQuit() {
@@ -635,9 +672,8 @@
     var open = layers.length > 0, inDay = !!SS.state && SS.state.phase === 'day';
     if (open && !pausedByModal && inDay) { pausedByModal = true; prevPaused = SS.paused; SS.setPaused(true); }
     else if (!open && pausedByModal) { pausedByModal = false; if (inDay) SS.setPaused(prevPaused); }
-    layoutToasts();
-    if (R.banner) R.banner.classList.toggle('is-held', open || ceremonyOn);      // news waits until the modal (or the franchise ceremony) is gone
-    if (!open) pumpBanners();
+    toastHome();
+    calm();                                                  // news waits until the modal (or the franchise ceremony) is gone
   }
   function openLayer(o) {
     if (!inited) init();
@@ -711,13 +747,13 @@
   function onKey(e) {
     var top = layers[layers.length - 1];
     if (e.key === 'Escape') {
-      if (hud.menu && !hud.menu.hidden) { e.preventDefault(); toggleMenu(false); hud.menuBtn.focus(); }
+      if (hud.menuOn) { e.preventDefault(); toggleMenu(false); hud.menuBtn.focus(); }
       else if (top) { e.preventDefault(); top.close(); }
-      else if (pause.el && !pause.el.hidden) { e.preventDefault(); SS.setPaused(false); }
+      else if (pause.on) { e.preventDefault(); SS.setPaused(false); }
       return;
     }
     if (e.key !== 'Tab') return;
-    var box = top ? top.card : pause.el && !pause.el.hidden ? pause.card : null;
+    var box = top ? top.card : pause.on ? pause.card : null;
     if (!box) return;
     var f = focusables(box), a = document.activeElement;
     if (!f.length) { e.preventDefault(); box.focus(); return; }
@@ -757,6 +793,8 @@
   function onSettings() {
     var s = SS.state && SS.state.settings;
     refreshSound();
+    // Squeezy's art moves by itself (a blink, a wave): stickers on screen stop or start with the Reduced motion switch
+    [].forEach.call(document.querySelectorAll('.sq[data-sq] > img'), function (im) { var u = sqSrc(im.parentNode.getAttribute('data-sq')); if (u && im.src !== u) im.src = u; });
     if (!s || !R.modal) return;
     var rows = R.modal.querySelectorAll('[data-set]');
     for (var i = 0; i < rows.length; i++) rows[i].setAttribute('aria-checked', String(!!s[rows[i].getAttribute('data-set')]));
@@ -776,6 +814,7 @@
   function openHowTo() {
     var close = null;
     var body = h('div', { class: 'modal-how' },
+      h('p', { class: 'modal-how-hi' }, squeezy('wave'), h('span', null, 'Hi, I\'m Squeezy! Here is how to run the best stand in town.')),
       h('ol', { class: 'modal-how-list' }, HOW.map(function (r) {
         return h('li', { class: 'modal-how-item' }, ico(r[0], 'ico--lg'), h('div', null, h('b', null, r[1]), h('p', null, r[2])));
       })),
@@ -835,8 +874,8 @@
       btn('btn btn--block win-keep', 'Keep playing', function () { if (close) close(); })
     ] : [btn('btn btn--go btn--lg btn--block', 'Keep playing', function () { if (close) close(); }, { 'data-autofocus': '' })]);
     var hero = again
-      ? h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), h('span', { class: 'win-seal', html: SS.Screens && SS.Screens.seal ? SS.Screens.seal(n) : '' }))
-      : h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy'));
+      ? h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), h('span', { class: 'win-seal', html: SS.Screens && SS.Screens.seal ? SS.Screens.seal(n) : '' }), squeezy('proud'))
+      : h('div', { class: 'win-hero', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('trophy', 'win-trophy'), squeezy('cheer'));
     var ch2 = chap ? h('div', { class: 'win-ch2' }, ico('chapter2', 'win-ch2-ico'),
       h('div', { class: 'win-ch2-text' }, h('span', { class: 'label' }, 'Chapter 2 unlocked'), h('b', { class: 'display' }, 'Empire'),
         h('span', null, chapterCount() + ' golden goals for your whole career.')),
@@ -846,7 +885,7 @@
         h('h3', { class: 'win-title display' }, 'Franchise #' + n + ' made it'),
         h('p', { class: 'win-text' }, can ? 'Another $10,000 stand. Hand it over now for +' + z + ' Golden Zest, or keep selling: every sale past $10,000 makes the hand-over worth more.'
           : 'Another $10,000 stand. The whole town is in your line again.'),
-        h('div', { class: 'win-grid win-grid--3' }, statTile('Total sales', s.lifetimeEarnings, function (v) { return SS.fmtMoney(v).replace(/\.\d\d$/, ''); }),
+        h('div', { class: 'win-grid win-grid--3' }, statTile('Sales', s.lifetimeEarnings, function (v) { return SS.fmtMoney(v).replace(/\.\d\d$/, ''); }),
           statTile('Days open', st.days, SS.fmtInt), statTile('Stars', s.reputation, stars1)),
         acts)
       : h('div', { class: 'win-body' }, hero,
@@ -866,7 +905,7 @@
     if (!SS.state || phase === 'title') return;
     var close = null;
     var body = h('div', { class: 'win-body ch2-body' },
-      h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('chapter2', 'win-trophy')),
+      h('div', { class: 'win-hero win-hero--gold', 'aria-hidden': 'true' }, h('i', { class: 'win-rays' }), ico('chapter2', 'win-trophy'), squeezy('wow')),
       h('span', { class: 'label ch2-k' }, 'Chapter 2 unlocked'),
       h('h3', { class: 'win-title display ch2-title' }, 'Empire'),
       h('p', { class: 'win-text' }, chapterCount() + ' golden goals that count your whole career and stay done through every franchise. They pay Golden Zest and unlock solid gold looks.'),
@@ -908,65 +947,117 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Toasts
+   * The calm message system. Two places talk over the street: the sky under the HUD shows one banner, and the shelf
+   * over the day bar one small hint (a toast, the parade or sold-out pill, the mixing hint; a coach tip counts as the
+   * hint too). A phone shows only one of the two. The highest priority wins, the rest wait their turn, and whatever
+   * has waited too long is dropped: old news is no news.
    * ------------------------------------------------------------------ */
-  var toasts = [];
-  function dropToast(t) {
-    var i = toasts.indexOf(t);
-    if (i < 0) return;
-    toasts.splice(i, 1);
-    clearTimeout(t.timer);
-    t.el.classList.add('is-out');
-    setTimeout(function () { t.el.remove(); }, SS.reduced() ? 0 : 220);
+  var PRI = { golden: 100, tap: 90, banner: 60, coach: 55, sold: 50, parade: 45, toast: 40, wet: 30, mix: 20 };
+  var HINT_PRI = [0, PRI.mix, PRI.sold, PRI.wet];           // by setFloat's mode
+  var PHONE = window.matchMedia ? window.matchMedia('(max-width: 520px), (max-height: 480px)') : { matches: false };
+  var toasts = [], toastLive = null, bannerQ = [], bannerLive = null, bannerEl = null, bannerGen = 0, calmHeld = false;
+
+  /** Who gets to talk. Runs every frame and whenever a message comes or goes; only touches the page when the answer changed. */
+  function calm() {
+    if (!R.banner || !bar.hint) return;
+    var now = Date.now(), t, i, pri = 0, kind = '', top = layers[layers.length - 1], open = !!top, one = PHONE.matches && !open, day = phase === 'day' && !open;
+    var held = open || ceremonyOn || !!pause.on || !!hud.menuOn;     // a card or the menu has the screen: the sky's news waits for it
+    function want(k, p) { if (p > pri) { pri = p; kind = k; } }
+    while ((t = toasts[0]) && t !== toastLive && now - t.born > t.keep) toasts.shift();
+    // over an open card only what was said since it opened (the answer to a tap in it): older words wait for it to close
+    for (i = 0, t = null; i < toasts.length && !t; i++) if (!top || toasts[i] === toastLive || toasts[i].born >= top.t0) t = toasts[i];
+    if (calmHeld && !held) bannerQ.forEach(function (q) { q.born = now; });     // news is not stale for having waited behind a card
+    calmHeld = held;
+    while (!held && bannerQ.length && now - bannerQ[0].born > bannerQ[0].keep) bannerQ.shift();
+    if (t) want('toast', t.pri);
+    if (day && dv.pm) want('par', dv.pm === 1 ? PRI.golden : PRI.parade);
+    if (day && dv.fm) want('hint', HINT_PRI[dv.fm]);
+    if (coach.el && !open && !R.coach.hidden) want('coach', PRI.coach);
+    // a phone shows one thing: a banner waits for the golden bell, for the answer to a tap and for a toast already up;
+    // everything else waits for the banner
+    var urgent = one && pri > PRI.banner, news = !held && !urgent && (bannerLive || bannerQ.length > 0);
+    if (one && news && toastLive && !bannerLive && toastLive === t) news = false;
+    if (one && news) kind = '';
+    if (bannerLive && (held || urgent)) benchBanner();
+    coach.out = !!coach.el && kind !== 'coach';
+    show(bar.hint, kind === 'hint');
+    show(bar.par, kind === 'par');
+    if (toastLive && (kind !== 'toast' || toastLive !== t)) dropToast(toastLive, now - toastLive.t0 < 1200);     // cut short before it could be read: it gets another turn
+    if (kind === 'toast' && !toastLive) {
+      toastLive = t; t.t0 = now;
+      toastHome();
+      t.timer = setTimeout(function () { dropToast(t); }, toasts.length > 1 ? Math.max(1800, t.ms * 0.6) : t.ms);
+    }
+    if (news && !bannerLive && bannerQ.length) showBanner(bannerQ.shift());
   }
-  function toast(text, kind, icon) {
-    if (!text) return;
+
+  /* Toasts: one on screen, the rest in line behind it */
+  /** the toast on screen sits over an open modal (so it never hides what the player is tapping), on the day bar's shelf
+   *  while the stand is open, else in its own corner (css/ui.css places that per phase) */
+  function toastHome() {
+    if (!R.toast) return;
+    var over = layers.length > 0, home = !over && phase === 'day' && bar.float ? bar.float : R.toast;
+    R.toast.classList.toggle('is-over-modal', over);
+    if (toastLive && toastLive.el.parentNode !== home) home.append(toastLive.el);
+  }
+  /** keep: it was cut short, so it stays in line (and may show again while it is still news) */
+  function dropToast(t, keep) {
+    var i = toasts.indexOf(t), el = t.el;
+    if (i >= 0 && !keep) toasts.splice(i, 1);
+    clearTimeout(t.timer);
+    if (toastLive === t) toastLive = null;
+    if (keep) t.el = el.cloneNode(true);                     // the copy on screen plays its goodbye
+    el.classList.add('is-out');
+    setTimeout(function () { el.remove(); }, SS.reduced() ? 0 : 140);
+  }
+  function queueToast(t) {
     if (!inited) init();
     if (!R.toast) return;
-    text = String(text);
-    var t = null, ms = clamp(2400 + text.length * 45, 2800, 6500), i;
-    for (i = 0; i < toasts.length; i++) if (toasts[i].text === text) t = toasts[i];
-    if (t) { clearTimeout(t.timer); anim(t.el, BUMP, 260); }       // the same message again: just keep it up longer
-    else {
-      t = { text: text, timer: 0, el: h('div', { class: 'toast toast--' + (kind === 'good' || kind === 'bad' ? kind : 'info') + (icon === 'squeezy' ? ' toast--sq' : '') },
-        icon === 'squeezy' ? squeezy('talk') : icon ? ico(icon) : null, h('span', null, text)) };
-      toasts.push(t);
-      R.toast.append(t.el);
-      if (toasts.length > 3) dropToast(toasts[0]);
+    var i, old = null;
+    for (i = 0; i < toasts.length; i++) if (toasts[i].text === t.text) old = toasts[i];
+    if (old) {                                               // the same message again: it just stays a little longer
+      old.born = Date.now();
+      if (old === toastLive) { clearTimeout(old.timer); old.timer = setTimeout(function () { dropToast(old); }, old.ms); anim(old.el, BUMP, 260); }
+      return;
     }
-    t.timer = setTimeout(function () { dropToast(t); }, ms);
+    t.born = Date.now();
+    // the answer to a tap goes ahead of everything, other answers included; the rest keep their order
+    for (i = 0; i < toasts.length && (toasts[i].pri > t.pri || (toasts[i].pri === t.pri && t.pri !== PRI.tap)); i++);
+    toasts.splice(i, 0, t);
+    if (toasts.length > 4) toasts.pop();
+    calm();
+  }
+  /** tap: the answer to something the player just pressed, so it shows at once */
+  function toast(text, kind, icon, tap) {
+    if (!text) return;
+    text = String(text);
+    kind = kind === 'good' || kind === 'bad' ? kind : 'info';
+    if (tap !== true) SS.sfx('blip', { kind: kind });        // (a refusal already made its own sound)
+    queueToast({ text: text, pri: tap === true ? PRI.tap : PRI.toast, keep: tap === true ? 1500 : kind === 'info' ? 6000 : 15000, ms: clamp(2000 + text.length * 45, 2400, 6000),
+      el: h('div', { class: 'toast toast--' + kind + (icon === 'squeezy' ? ' toast--sq' : '') }, icon === 'squeezy' ? squeezy('talk') : icon ? ico(icon) : null, h('span', null, text)) });
   }
   /** a collectible card: the icon on its rarity colour, a label, a title and a line under it */
   function cardToast(icon, color, label, title, sub) {
-    if (!inited) init();
-    if (!R.toast) return;
-    var t = { text: label + title, timer: 0, el: h('div', { class: 'toast toast--card', style: '--rc:' + color },
+    queueToast({ text: label + title, pri: PRI.toast, keep: 15000, ms: 4200, el: h('div', { class: 'toast toast--card', style: '--rc:' + color },
       h('span', { class: 'toast-card-art' }, ico(icon)),
-      h('span', { class: 'toast-card-text' }, label ? h('span', { class: 'label' }, label) : null, h('b', { class: 'toast-card-title' }, title), sub ? h('span', { class: 'toast-card-sub' }, sub) : null)) };
-    toasts.push(t);
-    R.toast.append(t.el);
-    if (toasts.length > 3) dropToast(toasts[0]);
-    t.timer = setTimeout(function () { dropToast(t); }, 4600);
-  }
-  /** above the day bar; over the top of an open modal, so a toast never hides what the player is tapping */
-  function layoutToasts() {
-    if (!R.toast) return;
-    var over = layers.length > 0;
-    R.toast.classList.toggle('is-over-modal', over);
-    var par = bar.par && !bar.par.hidden ? bar.par.offsetHeight + 16 : 0;      // the Golden Bell Parade pill sits over the day bar: toasts go above it
-    R.toast.style.bottom = !over && phase === 'day' && !R.daybar.hidden ? (R.daybar.offsetHeight + 72 + par) + 'px' : '';
+      h('span', { class: 'toast-card-text' }, label ? h('span', { class: 'label' }, label) : null, h('b', { class: 'toast-card-title' }, title), sub ? h('span', { class: 'toast-card-sub' }, sub) : null)) });
   }
 
-  /* ------------------------------------------------------------------ *
-   * Banners: one on screen at a time, the rest wait their turn (and wait for open modals)
-   * ------------------------------------------------------------------ */
-  var bannerQ = [], bannersLive = 0, bannerGen = 0;
-  /** first: jump the queue (Squeezy's gift explains the Shop tip, so it goes before the morning news) */
+  /* Banners: one in the sky at a time. Gifts go first, then rewards, then news (and all of them wait for open modals). */
+  var BANNER_PRI = { goal: 2, gold: 2, parade: 2, groc: 2, 'groc-ping': 2 };
+  /** first: jump the queue (Squeezy's gift explains the Shop tip, so it goes before the morning news).
+   *  o.key: the latest word on one subject replaces an older one still waiting; o.keep: ms it may wait before it is old news */
   function banner(o, first) {
     if (!R.banner || phase === 'title' || !o || !o.title) return;
-    if (bannerQ.length >= 6) bannerQ.shift();
-    if (first) bannerQ.unshift(o); else bannerQ.push(o);
-    pumpBanners();
+    var i = 0;
+    o.pri = first ? 3 : BANNER_PRI[o.kind] || 1;
+    o.born = Date.now();
+    o.keep = o.keep || (o.pri > 1 ? 40000 : 12000);
+    if (o.key) bannerQ = bannerQ.filter(function (q) { return q.key !== o.key; });
+    while (i < bannerQ.length && (bannerQ[i].pri > o.pri || (bannerQ[i].pri === o.pri && !first))) i++;
+    bannerQ.splice(i, 0, o);
+    if (bannerQ.length > 6) bannerQ.pop();
+    calm();
   }
   /** the centre of an element in #fx canvas pixels */
   function fxAt(el) {
@@ -977,15 +1068,12 @@
   function bannerCoins(el, n) {
     setTimeout(function () {
       var FX = SS.FX, p = el.isConnected && fxAt(el.querySelector('.banner-reward, .sq') || el);
-      if (!FX || !FX.coinsTo || !p || R.banner.classList.contains('is-held')) return;
+      if (!FX || !FX.coinsTo || !p) return;
       try { FX.coinsTo(p.x, p.y, null, n); if (FX.burst) FX.burst('twinkle', p.x, p.y, { count: 6 }); } catch (e) { warn('FX.coinsTo', e); }
     }, SS.reduced() ? 0 : 380);
   }
-  function pumpBanners() {
-    while (bannersLive < 1 && bannerQ.length && !layers.length && !ceremonyOn) showBanner(bannerQ.shift());
-  }
   function showBanner(o) {
-    var gen = bannerGen, ms = o.ms || (bannerQ.length > 1 ? 2200 : o.goal ? 4200 : 3400);
+    var gen = ++bannerGen, ms = o.ms || (bannerQ.length > 1 ? 2200 : o.goal ? 4200 : 3400);
     var el = h('div', { class: 'banner banner--' + (o.kind || 'news') + (o.goal ? ' banner--goal' : '') },
       h('span', { class: 'banner-ico' }, ico(o.icon || 'star'), o.badge ? ico(o.badge, 'banner-badge') : null),
       h('span', { class: 'banner-text' },
@@ -997,27 +1085,33 @@
       o.pill ? h('span', { class: 'banner-reward banner-pill display num' }, o.pill) : null,
       o.sq ? squeezy(o.sq) : null);
     if (o.sq) el.classList.add('has-sq');
-    bannersLive++;
+    bannerLive = o; bannerEl = el; o.t0 = Date.now();
     R.banner.append(el);
-    if (o.coins) bannerCoins(el, o.coins);
-    setTimeout(function () {
-      el.classList.add('is-out');
-      setTimeout(function () {
-        el.remove();
-        if (gen !== bannerGen) return;                        // the board was cleared meanwhile
-        bannersLive--;
-        pumpBanners();
-      }, SS.reduced() ? 0 : 240);
-    }, ms);
+    if (o.sfx) { SS.sfx(o.sfx); o.sfx = null; }             // news with no sound of its own lands with a soft pop (once, even if it had to step aside)
+    if (o.coins) { bannerCoins(el, o.coins); o.coins = 0; }
+    setTimeout(function () { if (gen === bannerGen) { hideBanner(); calm(); } }, ms);
+  }
+  function hideBanner() {
+    var el = bannerEl;
+    bannerGen++; bannerLive = bannerEl = null;
+    if (!el) return;
+    el.classList.add('is-out');
+    setTimeout(function () { el.remove(); }, SS.reduced() ? 0 : 160);
+  }
+  /** a card took the screen, or a phone needs its one spot: the banner steps aside and comes back after, unless it had been read */
+  function benchBanner() {
+    var o = bannerLive;
+    hideBanner();
+    if (o && Date.now() - o.t0 < 1500) { o.born = Date.now(); bannerQ.unshift(o); }
   }
   function clearBanners() {
-    bannerGen++; bannerQ.length = 0; bannersLive = 0;
+    bannerGen++; bannerQ.length = 0; bannerLive = bannerEl = null;
     if (R.banner) R.banner.replaceChildren();
   }
 
   function onEvent(p) {
     if (!p || !p.title) return;
-    var o = { icon: p.icon || 'newspaper', label: phase === 'prep' ? 'Morning news' : 'News flash', title: p.title, desc: p.desc, kind: 'news' };
+    var o = { icon: p.icon || 'newspaper', label: phase === 'prep' ? 'Morning news' : 'News flash', title: p.title, desc: p.desc, kind: 'news', sfx: 'pop' };
     if (phase === 'prep') setTimeout(function () { if (phase === 'prep') banner(o); }, 0);    // a 'gift' in the same breath goes first
     else banner(o);
   }
@@ -1025,14 +1119,14 @@
     refreshWeather();
     var def = p && D.weather[p.type];
     if (!def) return;
-    banner({ icon: def.icon, title: def.name + ', ' + SS.fmtTemp(p.temp), desc: WX_NOTE[p.type], kind: 'sky' });
+    banner({ icon: def.icon, title: def.name + ', ' + SS.fmtTemp(p.temp), desc: WX_NOTE[p.type], kind: 'sky', key: 'wx', sfx: 'pop' });
   }
   function onSoldOut(p) {
-    banner({ icon: 'warning', title: 'Out of ' + itemName(p && p.missing), desc: 'Nobody can buy until you restock tomorrow.', kind: 'bad' });
+    banner({ icon: 'warning', title: 'Out of ' + itemName(p && p.missing), desc: 'Nobody can buy until you restock tomorrow.', kind: 'bad', key: 'out', sq: 'worried' });
   }
   function onUnlock(p) {
     var loc = p && D.byId(D.locations, p.id);
-    if (loc) banner({ icon: LOC_ICON[loc.id] || 'map', label: 'New spot', title: loc.name + ' is yours', desc: 'Pick it on the map to set up there.', kind: 'good' });
+    if (loc) banner({ icon: LOC_ICON[loc.id] || 'map', label: 'New spot', title: loc.name + ' is yours', desc: 'Pick it on the map to set up there.', kind: 'good', sq: 'proud' });
   }
   function onUpgrade(p) {
     var def = p && D.byId(D.upgrades, p.id), lv = def && def.levels[(p.level || 1) - 1];
@@ -1055,7 +1149,7 @@
     for (var i = 0; i < bannerQ.length; i++) {
       var q = bannerQ[i];
       if (!q.ch1) continue;
-      q.n++; q.reward += cash; q.label = q.n + ' goals complete'; q.desc = (q.desc ? q.desc + ', ' : 'And ') + (p.title || m && m.title || 'one more');
+      q.n++; q.reward += cash; q.label = q.n + ' goals complete'; q.desc = (q.desc ? q.desc + ', ' : 'Also: ') + (p.title || m && m.title || 'one more');
       q.coins = Math.min(12, q.coins + 3); if (q.ms) q.ms = Math.max(q.ms, 3200);
       return;
     }
@@ -1068,7 +1162,7 @@
   function onRescue(p) {
     var amt = Number(p && p.amount) || 0, m = SS.fmtMoney(amt), got = [];
     if (p && p.kind === 'carwash' && SS.Screens && SS.Screens.carWash) { SS.Screens.carWash(p); return; }
-    if (p && p.kind === 'cushions') { banner({ icon: 'coin', label: 'Lucky find', title: 'You found ' + m + ' in the couch cushions!', kind: 'gift', sq: 'cheer', coins: 5, ms: 4200 }, true); return; }
+    if (p && p.kind === 'cushions') { banner({ icon: 'coin', label: 'Lucky find', title: 'You found ' + m + ' in the couch cushions!', kind: 'gift', sq: 'wow', coins: 5, ms: 4200 }, true); return; }
     if (p && p.kind === 'tree') {
       D.itemOrder.forEach(function (it) { var n = Math.floor(Number(p.items && p.items[it]) || 0); if (n > 0) got.push(n + ' ' + D.items[it].unit + (n === 1 ? '' : 's')); });
       banner({ icon: 'bag', label: 'A neighbor helps out', title: 'Mrs. Lee next door shared her spare supplies: ' + got.join(', ') + '.', kind: 'gift', sq: 'cheer', ms: 5200 }, true);
@@ -1093,7 +1187,7 @@
     if (phase !== 'day') return;                               // ended by closing: the results card has the line
     banner({ icon: 'goldBell', label: b > 0.004 ? 'Parade bonus' : 'Golden Bell Parade', title: served && served >= groups ? 'What a parade!' : 'The band marched on', kind: 'parade', ms: 4600,
       desc: 'You served ' + served + ' of ' + groups + ' ' + (groups === 1 ? 'group' : 'groups') + '.' + (p && p.item && ITEMS5[p.item] ? ' The band leader left you a thank-you gift!' : ''),
-      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null, sq: served ? 'cheer' : null, coins: b > 0.004 ? 6 : 0 });
+      pill: b > 0.004 ? '+' + SS.fmtMoney(b) : null, sq: served ? 'cheer' : 'worried', coins: b > 0.004 ? 6 : 0 });
   }
   /** a limited item arrives: a card-style toast with its icon on its rarity's colour */
   var FROM = { dex: 'From Dex\'s Deals', shop: 'Bought in the Shop', parade: 'A thank-you gift from the band leader', swap: 'Swapped in' };
@@ -1104,7 +1198,7 @@
   }
   function onRingSpecial(p) {
     var it = p && ITEMS5[p.id];
-    if (it) cardToast(it.icon, rarityOf(p.id).color, it.ring.name, it.ring.desc, '');
+    if (it) cardToast(it.icon, rarityOf(p.id).color, 'Special ring', it.ring.name, it.ring.desc);
   }
   function onRingEnd(p) {
     var it = p && ITEMS5[p.id];
@@ -1131,7 +1225,7 @@
   function onGroceriesIncoming(p) {
     var st = SS.state, sp = (st && st.settings && st.settings.speed) || 1, eta = Number(p && p.eta) || 0;
     // gone before the bags land, so the big banner can follow at once
-    banner({ kind: 'groc-ping', icon: 'bag', title: 'Beep beep! Mom is on her way with groceries!', ms: SS.clamp(eta * 1000 / sp - 450, 1000, 2600) });
+    banner({ kind: 'groc-ping', icon: 'bag', title: 'Beep beep! Mom is on her way with groceries!', ms: SS.clamp(eta * 1000 / sp - 450, 1000, 2600), keep: 1500 });
   }
   function onGroceries(p) {
     var items = (p && p.items) || {}, chips = [];
@@ -1147,7 +1241,7 @@
     banner({ icon: 'regular', label: 'New regular', title: regName(r) + (k ? ' the ' + k.name : ''), desc: 'Keep them happy and they pay a little extra every visit.', kind: 'regular' });
   }
   function onRegLost(p) {
-    banner({ icon: 'faceSad', label: 'Regular lost', title: regName(p && p.regular) + ' stopped coming', desc: 'Two bad visits in a row.', kind: 'bad' });
+    banner({ icon: 'faceSad', label: 'Regular lost', title: regName(p && p.regular) + ' stopped coming', desc: 'Two bad visits in a row.', kind: 'bad', sq: 'worried' });
   }
   function onRegStreak(p) {
     var n = p && Math.floor(Number(p.streak) || 0);
@@ -1208,7 +1302,7 @@
   var SQ_TIP = 'Tap the stand when the lemon hits the gold zone for a perfect squeeze and extra cups.';
   var TIPS = {
     prep: [
-      { at: 'open', text: 'Your stand is stocked. Open up and watch the street come to life.' }
+      { at: 'open', pose: 'wave', text: 'Your stand is stocked. Open up and watch the street come to life.' }
     ],
     day: [
       { at: 'bell', act: true, ms: 8000, text: 'Ring the bell to call people over.' },
@@ -1231,13 +1325,17 @@
     return D.upgrades.some(function (u) { return u.levels[0] && u.levels[0].cost <= spare + 1e-9; });
   }
   var DEX_TIP = [
-    { at: 'deals', once: 'dex', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
+    { at: 'deals', once: 'dex', pose: 'think', text: 'This is Dex. He turns up some mornings with boosts that last one day, and sometimes a limited-edition flavor you can\'t get anywhere else.' }
   ];
   var coach = { phase: '', steps: null, i: 0, tries: 0, timer: 0, el: null, ring: null, node: null, tip: null, bw: 0, bh: 0, side: '', x: 0, y: 0, ax: 0, ay: 0, l: 0, t: 0, w: 0, h: 0 };
 
   function tutDrop() {
-    if (coach.el) coach.el.remove();
-    if (coach.ring) coach.ring.remove();
+    [coach.el, coach.ring].forEach(function (el) {
+      if (!el) return;
+      if (SS.reduced() || el.hidden) { el.remove(); return; }
+      el.classList.add('is-leaving');
+      setTimeout(function () { el.remove(); }, 130);
+    });
     coach.el = coach.ring = coach.node = null;
   }
   function tutClear() {
@@ -1286,10 +1384,12 @@
   function tutReady(at) {
     var td = SS.state && SS.state.today, tips = td && td.tips;
     if (at === 'stand') return !!(td && td.pitcher && td.pitcher.brew != null);
-    if (at === 'coin') return !!(tips && tips.length && tips[tips.length - 1].ttl > 4) && !R.banner.firstElementChild;
+    if (at === 'coin') return !!(tips && tips.length && tips[tips.length - 1].ttl > 4) && !bannerLive;
     return true;
   }
   function tutNext() { tutMarkOnce(); coach.i++; coach.tries = 0; tutStep(); }
+  /** the tip up now (or due next) is the one-time tip with this flag */
+  function tutIs(once) { var st = coach.steps && coach.steps[coach.i]; return !!st && st.once === once; }
   function tutStep() {
     clearTimeout(coach.timer);
     tutDrop();
@@ -1326,7 +1426,7 @@
     coach.node = node;
     coach.ring = h('div', { class: 'coach-ring', 'aria-hidden': 'true' });
     coach.el = h('div', { class: 'coach-bubble has-sq' + (step.act ? ' is-act' : ''), role: 'status' },
-      squeezy('talk'), h('p', { class: 'coach-text' }, step.sq && squeezeOn() ? step.sq : step.text),
+      squeezy(step.pose || (step.act ? 'point' : 'talk')), h('p', { class: 'coach-text' }, step.sq && squeezeOn() ? step.sq : step.text),
       step.act ? null : h('div', { class: 'coach-foot' }, btn('coach-skip', 'Skip tips', tutFinish), btn('btn btn--primary', last ? 'Got it' : 'Next', tutNext)),
       h('i', { class: 'coach-arrow' }));
     if (step.act) coach.el.addEventListener('click', tutNext);       // nothing to press, so a tap on it puts it away
@@ -1338,7 +1438,7 @@
   }
   /** Keep the bubble glued to its anchor (sheets scroll, the camera eases). Writes only on change. */
   function trackCoach() {
-    var hide = layers.length > 0 || ceremonyOn || (pause.el && !pause.el.hidden);
+    var hide = layers.length > 0 || ceremonyOn || !!pause.on;
     if (R.coach.hidden !== hide) R.coach.hidden = hide;
     if (hide || !coach.el) return;
     var node = coach.node, W = R.coach.clientWidth, H = R.coach.clientHeight, l, t, w, ht, bar = null;
@@ -1400,13 +1500,14 @@
       var br = bn.getBoundingClientRect(), oc = R.coach.getBoundingClientRect();
       if (x < br.right - oc.left && x + bw > br.left - oc.left && y < br.bottom - oc.top && y + bh > br.top - oc.top) coach.coverT = now;
     }
+    if (coach.out) coach.coverT = now;                       // calm() gave the word to something else: step out the same way
     if (now - (coach.coverT || 0) < 600) covered = true;
     // no room under it (short screens): the bubble steps out while the banner is up (the ring stays), and gets its full time after
     if (covered && step.ms) { clearTimeout(coach.timer); coach.timer = setTimeout(tutNext, step.ms); }
-    if (coach.el.hidden !== covered) coach.el.hidden = covered;
+    show(coach.el, !covered);
     x = Math.round(x); y = Math.round(y); l = Math.round(l); t = Math.round(t); w = Math.round(w); ht = Math.round(ht);
     var ax = Math.round(clamp(l + w / 2 - x, 22, bw - 22)), ay = Math.round(clamp(cy - y, 22, bh - 22));
-    if (side !== coach.side || x !== coach.x || y !== coach.y || ax !== coach.ax || ay !== coach.ay) {
+    if (!covered && (side !== coach.side || x !== coach.x || y !== coach.y || ax !== coach.ax || ay !== coach.ay)) {     // (a bubble stepping out stays where it was)
       coach.side = side; coach.x = x; coach.y = y; coach.ax = ax; coach.ay = ay;
       coach.el.setAttribute('data-side', side);
       coach.el.style.cssText = 'left:' + x + 'px;top:' + y + 'px;--ax:' + ax + 'px;--ay:' + ay + 'px';
@@ -1426,6 +1527,7 @@
     // the mascot logo (js/logo.js): both cuts are in the page, css/ui.css shows the wide one on short screens and animates both
     var logo = h('h1', { class: 'title-logo display', 'aria-label': 'Squeeze Street' });
     if (SS.LOGO) logo.innerHTML = SS.LOGO.stacked + SS.LOGO.horizontal; else logo.textContent = 'Squeeze Street';
+    logo.prepend(h('i', { class: 'title-rays', 'aria-hidden': 'true' }));     // a slow sunburst behind Squeezy lifts the logo off the street
     logo.addEventListener('click', squeezeLogo);
     // the entrance plays once per showing: when it ends or is cut short (lg-grin is its last beat) css/ui.css drops it,
     // so a layout switch or turning Reduce motion off shows the logo at rest instead of replaying it
@@ -1476,16 +1578,17 @@
     ttl.badge.hidden = lvl < 1;
     if (lvl > 0) ttl.badge.replaceChildren(ico('crown'), h('span', null, lvl + ' ' + (lvl === 1 ? 'franchise' : 'franchises') + ' opened'));
     if (has) {
-      kids.push(btn('btn btn--go btn--lg title-continue', [
-        h('span', null, 'Continue'),
+      kids.push(btn('btn btn--go btn--lg title-play title-continue', [
+        h('span', { class: 'title-play-l' }, ico('play'), 'Continue'),
         lvl > 0 ? h('small', { class: 'title-fr' }, ico('franchise'), 'Franchise #' + (lvl + 1)) : null,
         sum ? h('small', { class: 'title-save num' }, 'Day ' + sum.day + ' · ' + SS.fmtMoney(sum.cash) + ' · ' + stars1(sum.reputation) + ' stars') : null
       ], function (e, b) {
         if (sim('continueGame') === false) { refuse(b, 'That save could not be opened. Start a new game instead.', 'warning'); refreshTitle(); }
       }));
     }
-    kids.push(btn('btn btn--lg ' + (has ? 'btn--primary' : 'btn--go'), 'New game', onNewGame));
-    kids.push(btn('btn title-how', [ico('info'), 'How to play'], openHowTo));
+    // one clear way in (Play, or Continue once there is a save); the rest sit quietly under it
+    else kids.push(btn('btn btn--go btn--lg title-play', h('span', { class: 'title-play-l' }, ico('play'), 'Play'), onNewGame));
+    kids.push(h('div', { class: 'title-row' }, has ? btn('btn', [ico('restart'), 'New game'], onNewGame) : null, btn('btn title-how', [ico('info'), 'How to play'], openHowTo)));
     ttl.actions.replaceChildren.apply(ttl.actions, kids);
     refreshSound();
   }
@@ -1524,16 +1627,16 @@
     pausedByModal = false;
     toggleMenu(false);
     showTitle(to === 'title');
-    R.hud.hidden = to === 'title';
-    R.daybar.hidden = to !== 'day';
-    if (pause.el) pause.el.hidden = true;
+    show(R.hud, to !== 'title');
+    show(R.daybar, to === 'day');
+    if (pause.el) { pause.on = false; show(pause.el, false); }
     // the results card lists the day's goals and news itself: a banner left over from the last seconds would sit on its title
     if (to === 'title' || to === 'results' || (p && p.from === 'results')) clearBanners();
     if (to === 'day') resetDay();
     else if (bar.par) setParade(0);
     refreshHud();
     refreshDeals();
-    layoutToasts();
+    toastHome();
     tutStart(to);
     if (to === 'prep') dexWait(); else clearTimeout(dexTimer);
   }
@@ -1542,6 +1645,7 @@
     requestAnimationFrame(frame);
     try {
       if (phase === 'day') refreshDay();
+      calm();
       if (coach.el) trackCoach();
     } catch (e) { warn('frame', e); }
   }
@@ -1554,6 +1658,15 @@
     if (!R.ui || !R.hud || !R.daybar || !R.title || !R.modal || !R.coach) { warn('init', 'the page is missing its UI containers'); return; }
     R.game = R.game || document.body;
     buildHud(); buildDaybar(); buildPause(); buildTitle();
+    // the loading splash (index.html) leaves once the type has loaded, or after a moment; the title's entrance waits for it (css/ui.css)
+    var boot = $('boot'), bye = function () {
+      if (!boot) return;
+      var b = boot; boot = null;
+      b.classList.add('is-leaving');
+      setTimeout(function () { b.remove(); }, SS.reduced() ? 0 : 260);
+    };
+    if (boot && document.fonts && document.fonts.ready) document.fonts.ready.then(bye, bye);
+    setTimeout(bye, 1200);
 
     SS.on('phase', onPhase);
     SS.on('cash', onCash);
@@ -1611,7 +1724,7 @@
     SS.on('rescue', onRescue);
     // the Golden Bell Parade, limited items and special rings
     SS.on('parade:ready', onParadeReady);
-    SS.on('parade:missed', function () { refreshGoal(); if (phase === 'day') toast('The golden bell faded. Maybe next time!', 'info', 'goldBell'); });
+    SS.on('parade:missed', function () { refreshGoal(); if (phase === 'day') toast('The golden bell faded. Maybe next time!', 'info', 'goldBell', true); });     // it takes the pill's place at once
     ['parade:start', 'parade:serve'].forEach(function (e) { SS.on(e, refreshGoal); });
     SS.on('parade:end', onParadeEnd);
     SS.on('item:get', onItemGet);
@@ -1622,9 +1735,9 @@
 
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', function (e) {
-      if (hud.menu && !hud.menu.hidden && !hud.menu.contains(e.target) && !hud.menuBtn.contains(e.target)) toggleMenu(false);
+      if (hud.menuOn && !hud.menu.contains(e.target) && !hud.menuBtn.contains(e.target)) toggleMenu(false);
     }, true);
-    window.addEventListener('resize', function () { toggleMenu(false); layoutToasts(); coach.bw = 0; });
+    window.addEventListener('resize', function () { toggleMenu(false); coach.bw = 0; fitHud(); });
 
     onPhase({ from: null, to: SS.state ? SS.state.phase : 'title' });
     requestAnimationFrame(frame);
