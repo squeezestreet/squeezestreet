@@ -38,6 +38,12 @@
   function safe(what, fn) { try { return fn(); } catch (e) { if (window.console) console.error('[SS.Screens] ' + what + ' failed', e); } }
   function listJoin(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function tinted(icon, color, c) { return h('span', { class: c, style: 'color:' + color, html: SS.icon(icon) }); }
+  /** a small burst on the FX layer at the middle of an element: the sparkle on every purchase, scrub and arrival */
+  function burstAt(el, kind, count, power) {
+    var FX = SS.FX, cv = document.getElementById('fx'), r = el && el.getBoundingClientRect(), c = cv && cv.getBoundingClientRect();
+    if (!FX || !FX.burst || !c || !r || !r.width || SS.reduced()) return;
+    safe('burst', function () { FX.burst(kind, r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: count, power: power || 1 }); });
+  }
   /** today's Dex the Dealer info, or null when the sim cannot say */
   function dex() { var S = sim(); var d = S && S.dealerInfo ? safe('dealerInfo', S.dealerInfo) : null; return d && Array.isArray(d.offers) ? d : null; }
   function boostDef(id) { return (D.boosts && D.byId(D.boosts, id)) || null; }
@@ -439,12 +445,7 @@
     restart(b, 'is-arriving');
     setTimeout(function () { b.classList.remove('is-arriving'); }, 1500);
     if (SS.reduced()) return;
-    setTimeout(function () {
-      var FX = SS.FX, cv = document.getElementById('fx');
-      if (!FX || !FX.burst || !cv || !b.isConnected || b.hidden || document.querySelector('#modal-root > *')) return;
-      var r = b.getBoundingClientRect(), c = cv.getBoundingClientRect();
-      safe('deals twinkle', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 9, power: 1.5 }); });
-    }, 330);
+    setTimeout(function () { if (b.isConnected && !b.hidden && !document.querySelector('#modal-root > *')) burstAt(b, 'twinkle', 9, 1.5); }, 330);
   }
 
   /* ------------------------------------------------------------------ *
@@ -813,6 +814,7 @@
     var el = card.querySelector('.shop-stamp');
     if (el) el.textContent = text;
     restart(card, 'shop-stamped');
+    burstAt(card.querySelector('.shop-art, .map-art, .dex-art, .dex-lim-glass, .item-swap-arrow') || card, 'twinkle', 8, 1.3);
     clearTimeout(card._stampT);
     card._stampT = setTimeout(function () { card.classList.remove('shop-stamped'); }, 1250);
   }
@@ -863,11 +865,7 @@
     var an = el.animate([{ transform: 'translate(-50%,-50%) scale(1.3)', opacity: 1 },
       { transform: 'translate(calc(-50% + ' + dx * 0.5 + 'px), calc(-50% + ' + (dy * 0.5 - 70) + 'px)) scale(1) rotate(-20deg)', opacity: 1, offset: 0.55 },
       { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.25) rotate(20deg)', opacity: 0.3 }], { duration: 620, easing: 'ease-in' });
-    an.onfinish = function () {
-      el.remove();
-      var FX = SS.FX, c = document.getElementById('fx');
-      if (FX && FX.burst && c) { var r = c.getBoundingClientRect(); safe('bell sparkle', function () { FX.burst('twinkle', b.left + b.width / 2 - r.left, b.top + b.height / 2 - r.top, { count: 10, power: 1.4 }); }); }
-    };
+    an.onfinish = function () { el.remove(); burstAt(to, 'twinkle', 10, 1.4); };
   }
 
   /* ------------------------------------------------------------------ *
@@ -974,7 +972,7 @@
     var heldN = h('b', { class: 'num' }), ringsN = h('b', { class: 'num' }), bellI = I('bell', 'item-bell');
     var buyT = h('span', { class: 'num' }), tradeT = h('span');
     var buyB = d.cash > 0 ? h('button', { class: 'btn btn--primary shop-buy', type: 'button', onclick: buy }, I('coin'), buyT) : null;
-    var tradeB = h('button', { class: 'btn btn--gold shop-buy item-trade', type: 'button', onclick: trade }, I('bell'), tradeT);
+    var tradeB = h('button', { class: 'btn btn--sky shop-buy item-trade', type: 'button', onclick: trade }, I('bell'), tradeT);
     var armBuy = buyB ? twoTap(buyB, buyT) : null, armTrade = twoTap(tradeB, tradeT), art = itemArt(id, 'shop-art');
     var only = d.cash > 0 ? null : h('p', { class: 'item-only' }, I('dealer'), h('span', null, 'Only from Dex\'s Deals or a swap'));
     var card = h('article', { class: 'panel shop-card item-card item-card--' + d.rarity, style: '--rc:' + rarityOf(id).color }, art,
@@ -2441,10 +2439,7 @@
     function bought(card, art) {
       refresh();
       restart(hero, 'fr-hero-ping');
-      var FX = SS.FX, cv = document.getElementById('fx');
-      if (!FX || !FX.burst || !cv || SS.reduced()) return;
-      var r = art.getBoundingClientRect(), c = cv.getBoundingClientRect();
-      safe('perk sparkle', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 12, power: 1.6 }); FX.burst('spark', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 8 }); });
+      burstAt(art, 'spark', 8);                              // on top of the stamp's twinkles: a perk is a bigger buy
     }
     var perks = (D.perks || []).map(function (p, i) { var c = perkCard(p, bought); c.el.style.setProperty('--i', i); return c; });
     var perkHead = h('div', { class: 'fr-sec-head' }, h('h3', { class: 'display fr-sec-title' }, I('zest'), 'Perks'), h('span', { class: 'fr-sec-note' }, 'Bought with Golden Zest. Yours for good, in every franchise.'));
@@ -2587,9 +2582,10 @@
     }
     function confetti(x, y, count) { var FX = SS.FX, q = fxAt(x, y); if (FX && FX.confetti && !SS.reduced()) safe('confetti', function () { FX.confetti({ x: q.x, y: q.y, count: count }); }); }
     function seal() {                                       // the seal's centre, for its confetti
-      var r = cert.querySelector('.fc-seal-in').getBoundingClientRect(), fx = document.getElementById('fx'), c = fx ? fx.getBoundingClientRect() : { left: 0, top: 0 };
+      var el = cert.querySelector('.fc-seal-in'), r = el.getBoundingClientRect(), fx = document.getElementById('fx'), c = fx ? fx.getBoundingClientRect() : { left: 0, top: 0 };
       var FX = SS.FX;
-      if (FX && FX.burst && !SS.reduced()) safe('seal burst', function () { FX.burst('twinkle', r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top, { count: 14, power: 2 }); FX.confetti({ x: r.left + r.width / 2 - c.left, y: r.top - c.top, count: 50 }); });
+      burstAt(el, 'twinkle', 14, 2);
+      if (FX && FX.confetti && !SS.reduced()) safe('seal confetti', function () { FX.confetti({ x: r.left + r.width / 2 - c.left, y: r.top - c.top, count: 50 }); });
     }
     function count() { if (!fired.count) { fired.count = 1; SS.countTo(zestN, zest, { from: 0, ms: play && !done ? 1100 : 0, fmt: function (v) { return '+' + int(v); } }); } }
     if (play) {
