@@ -619,8 +619,8 @@
       if (!instant) SS.sfx('whoosh');
     }, hero);
     rows.forEach(function (el) { step(el, 190, function (instant) { if (!instant) SS.sfx('tally'); if (el._in) el._in(instant); }); });
-    step(totalRow, 240, function (instant) { if (!instant) { SS.sfx('tally'); restart(heroN, 'res-pop'); } });
-    if (ribbon) step(ribbon, 200);
+    step(totalRow, 240, function (instant) { if (!instant) { SS.sfx('tally'); restart(heroN, 'res-pop'); if (profit > 0.004) burstAt(heroN, 'twinkle', 8, 1.3); } });
+    if (ribbon) step(ribbon, 200, function (instant) { if (!instant) burstAt(ribbon, 'star', 6, 1.2); });
     step(cashLine, 260);
 
     /* hourly chart */
@@ -1022,8 +1022,8 @@
   function swapRow(sw) {
     var S = sim(), why = h('p', { class: 'shop-why dex-why', role: 'alert', hidden: true }), t = h('span');
     var b = h('button', { class: 'btn btn--sky item-swap-btn', type: 'button', onclick: go }, I('restart'), t), arm;
-    function side(label, bag) {
-      return h('div', { class: 'item-swap-side' }, h('span', { class: 'label' }, label),
+    function side(label, bag, k) {
+      return h('div', { class: 'item-swap-side item-swap-side--' + k }, h('span', { class: 'label' }, label),
         h('div', { class: 'item-swap-list' }, Object.keys(bag).filter(function (k) { return ITEMS5[k]; }).map(function (k) {
           return h('span', { class: 'item-swap-one', title: ITEMS5[k].name }, itemArt(k, 'item-art--sm'), h('b', { class: 'num' }, 'x' + bag[k]));
         })));
@@ -1031,7 +1031,7 @@
     function words(bag) { return listJoin(Object.keys(bag).filter(function (k) { return ITEMS5[k]; }).map(function (k) { return itemsText(k, bag[k]); })); }
     var say = 'You give ' + words(sw.give) + ' and get ' + words(sw.get) + '.';
     var row = h('article', { class: 'panel item-swap' },
-      side('You give', sw.give), h('span', { class: 'item-swap-arrow', 'aria-hidden': 'true' }, I('arrowRight')), side('You get', sw.get),
+      side('You give', sw.give, 'give'), h('span', { class: 'item-swap-arrow', 'aria-hidden': 'true' }, I('arrowRight')), side('You get', sw.get, 'get'),
       h('div', { class: 'item-swap-act' }, b, h('p', { class: 'item-swap-say' }, say), why), stampEl());
     var last = null;
     arm = twoTap(b, t, row);
@@ -1040,7 +1040,7 @@
       if (b.getAttribute('aria-disabled') !== 'true') {
         if (!arm.tap()) return;
         r = S && S.swapItems ? safe('swapItems', function () { return S.swapItems(sw.id, { confirmed: true }); }) : null;
-        if (r && r.ok) { why.hidden = true; stamp(row, 'Swapped!'); return; }
+        if (r && r.ok) { why.hidden = true; stamp(row, 'Swapped!'); restart(row, 'is-swapped'); return; }
       }
       refuse(row, why, (r || last || {}).reason); restart(why, 'is-alert');
     }
@@ -1133,7 +1133,7 @@
           h('div', { class: 'meter', style: '--v:' + SS.clamp(v / max, 0.04, 1).toFixed(3) + ';--meter-fill:' + fill, role: 'img', 'aria-label': label + ' ' + Math.round(v / max * 100) + ' percent of the busiest spot' }, h('i')));
       }
       var card = h('article', { class: 'panel map-card' },
-        h('div', { class: 'map-art', html: SS.icon('loc' + loc.id.charAt(0).toUpperCase() + loc.id.slice(1)) }),
+        h('div', { class: 'map-art map-art--' + loc.id, html: SS.icon('loc' + loc.id.charAt(0).toUpperCase() + loc.id.slice(1)) }),
         h('div', { class: 'map-main' },
           h('div', { class: 'map-top' }, h('h4', { class: 'display map-name' }, loc.name), here),
           h('p', { class: 'map-blurb' }, loc.blurb),
@@ -1889,7 +1889,7 @@
       dStats.replaceChildren.apply(dStats, (home ? [] : [
         stat('people', 'Foot traffic', int(sel.traffic) + ' a day', [sel.traffic / maxT, 'var(--sky)']),
         stat('drop', 'Thirst', thirst, [sel.demand / maxD, 'var(--coral)']),
-        stat('tag', 'Price tolerance', tol > 0 ? 'Pays ' + tol + '% more' : 'Usual prices', [sel.tolerance / maxP, 'var(--lemon)']),
+        stat('tag', 'Spending', tol > 0 ? 'Pays ' + tol + '% more' : 'Usual prices', [sel.tolerance / maxP, 'var(--lemon)']),
         stat('pin', 'Rent', money(rent) + ' a day')
       ]).concat([
         stat('fuel', 'Fuel from here', isDest ? 'Paid' : here ? 'None' : money(fuel)),
@@ -1917,8 +1917,8 @@
         dEst.append(
           h('div', { class: 'camp-est-top' }, h('span', { class: 'label' }, 'A day of trading'),
             h('span', { class: 'chip camp-verdict' }, I(tone === 'good' ? 'faceHappy' : tone === 'meh' ? 'faceMeh' : 'faceSad'), tone === 'good' ? 'Worth it' : tone === 'meh' ? 'Risky' : 'Losing money')),
-          h('strong', { class: 'display num camp-est-range' }, signed(lo) + ' to ' + signed(hi)),
-          h('p', null, (typeof e.cupsLo === 'number' ? int(e.cupsLo) + ' to ' + int(e.cupsHi) + ' cups at ' + money(num(tr.price)) + ', after ' + money(rent) + ' rent and supplies. ' : 'After rent and supplies. ') +
+          h('strong', { class: 'display num camp-est-range' }, signed(lo) === signed(hi) ? signed(lo) : signed(lo) + ' to ' + signed(hi)),   // a sold-out day has one answer, not a range
+          h('p', null, (typeof e.cupsLo === 'number' ? (int(e.cupsLo) === int(e.cupsHi) ? int(e.cupsLo) : int(e.cupsLo) + ' to ' + int(e.cupsHi)) + ' cups at ' + money(num(tr.price)) + ', after ' + money(rent) + ' rent and supplies. ' : 'After rent and supplies. ') +
             (tone === 'bad' ? 'Even a good day here loses money: try a lower price or a cheaper town.' : tone === 'meh' ? 'A good day pays the rent, a slow one does not.' : 'It should beat the rent even on a slow day.') +
             (num(e.sure) > 0 && num(e.sure) < 0.7 ? ' The forecast is shaky, so the weather may not play along.' : '') +
             (!here && !isDest && fuel > 0 && mid > 0 ? ' The fuel pays for itself in about ' + int(Math.max(1, Math.ceil(fuel / mid))) + ' ' + plural(Math.max(1, Math.ceil(fuel / mid)), 'day') + '.' : '')));
@@ -2340,15 +2340,15 @@
   function squeezyReact(r, raw) {
     var said, pose, p = num(r.profit), wet = r.weather && (r.weather.type === 'rainy' || r.weather.type === 'storm');
     if (r.bestDay && num(r.profit) > 0) { pose = 'cheer'; said = ['Best day yet! I\'m bursting with zest!', 'Record day! Somebody pinch my peel.']; }
-    else if (raw && raw.groceries) { pose = 'cheer'; said = ['Thanks, Mom! Free lemons are the best lemons.', 'Mom saved the day. Again.']; }
+    else if (raw && raw.groceries && p > -0.004) { pose = 'cheer'; said = ['Thanks, Mom! Free lemons are the best lemons.', 'Mom saved the day. Again.']; }
     else if (r.people && r.people.soldout > 0) { pose = 'wow'; said = ['We squeezed the pantry dry! Stock up more tomorrow.', 'Sold out! That is a juicy problem to have.']; }
     else if (p < -0.004 && raw && raw.truck && num(raw.truck.profit) < 0 && num(raw.standProfit) > 0) {   // the stand did fine: the truck cost the day
       pose = 'talk'; said = raw.truck.status === 'trading' ? ['The stand did fine. The truck wants a cheaper town or a better price.'] : ['Fuel now, cups later. Road trips pay off once we get there!'];
     }
-    else if (wet && p <= 40) { pose = p < 0 ? 'sad' : 'talk'; said = ['Rain, rain, go away. Come back on a lemonade day!']; }
+    else if (wet && p <= 40) { pose = p < 0 ? 'worried' : 'talk'; said = ['Rain, rain, go away. Come back on a lemonade day!']; }
     else if (p > 40) { pose = 'cheer'; said = ['That is what I call a squeeze of success!', 'Cha-ching! We are on a zest streak.']; }
     else if (p > 0.004) { pose = 'talk'; said = ['A tidy little profit. Every cup counts!', 'Not bad at all. Let\'s squeeze out a bit more tomorrow.']; }
-    else if (p < -0.004) { pose = 'sad'; said = ['Ouch, a sour one. Tomorrow we turn it into lemonade.', 'When life hands you a loss, make a better recipe.']; }
+    else if (p < -0.004) { pose = 'worried'; said = ['Ouch, a sour one. Tomorrow we turn it into lemonade.', 'When life hands you a loss, make a better recipe.']; }
     else { pose = 'talk'; said = ['Even-steven. Tomorrow we squeeze harder!']; }
     return h('div', { class: 'res-sq res-sq--' + pose }, squeezy(pose), h('p', { class: 'res-sq-line' }, h('b', null, D.mascot.name + ': '), said[num(r.day) % said.length]));
   }
