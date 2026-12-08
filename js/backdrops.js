@@ -4,12 +4,17 @@
  *   SS.Backdrops.update(dt, view, env)     scene bookkeeping (optional; drawBack does it if this is not called)
  *   SS.Backdrops.drawBack(ctx, view, env)  far, mid and near layers plus the ground, to the bottom of the canvas
  *   SS.Backdrops.drawFront(ctx, view, env) low props and traffic in front of the actors
+ *   SS.Backdrops.drawLights(ctx, view, env) the night's glows (lanterns, bulbs, neon), added over the finished frame; sky.js
+ *                                          calls it from drawWeather once the frame has its grade, so they stay bright
  *
- * How it works: a location is a list of passes, back to front. A "strip" pass is static art painted
- * once (in world units) onto an offscreen canvas wide enough for the view plus a margin; an "fn" pass
- * draws the moving things every frame. Night is a cross-fade to a tinted copy of each strip, golden
- * hour adds a rim-light copy, and both copies are only made when first needed. When the view zooms the
- * old strips are stretched for a moment and repainted a few milliseconds per frame.
+ * How it works: a location is a list of passes, back to front. A "strip" pass is static art painted once (in world
+ * units) onto an offscreen canvas wide enough for the view plus a margin; an "fn" pass draws the moving things every
+ * frame. Once the camera is still, what is on screen of each strip is composed once more at device size on the pixel
+ * grid, with the light of the hour in it (night tint, golden-hour warmth and the sun in the windows, rim light, lit
+ * windows, the pools of lamplight in which a strip shows its daytime colours again; for the ground the shadows of what
+ * stands on it and, in rain, the wet sheen and its reflections), and a frame lays each one down as a
+ * straight copy. Sprites are drawn from copies at their exact size on screen, pixel-snapped; a sway is a stack of
+ * whole-pixel slices. While the view zooms the old art is stretched for a moment and repainted a few ms per frame.
  *
  * Coordinates inside painters: x = world x, y = 0 on the back edge of the walkway, negative is up.
  */
@@ -19,7 +24,7 @@
   var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, abs = Math.abs;
   var floor = Math.floor, ceil = Math.ceil, round = Math.round, min = Math.min, max = Math.max;
   var CX = W.STAND_X, WALK = W.SIDEWALK_H;
-  var NIGHT_COL = '#0d1a50', NIGHT_A = 0.48, RIM_COL = '#ffae5e';
+  var NIGHT_COL = '#0d1a50', NIGHT_A = 0.54, RIM_COL = '#ffae5e';
   var FONT = '"Figtree", system-ui, sans-serif';
   var NODASH = [];
 
@@ -41,7 +46,9 @@
   function rgba(h, a) { var A = rgb(h); return 'rgba(' + A[0] + ',' + A[1] + ',' + A[2] + ',' + a + ')'; }
 
   /* Light for this frame, shared by every pass. */
-  var LT = { night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, side: 1, budget: 0, q: -1, d: 0.5 };
+  var LT = { night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, cloud: 0, storm: 0, side: 1, budget: 0, q: -1, d: 0.5, shA: 0, shX: 0, shY: 0, gold: 0 };
+  var GOLD_PM = '#ffd29a', GOLD_AM = '#ffe3d2', GOLD_COL = GOLD_PM;   // evening amber, and a paler rose for sunrise
+  var INK = (SS.ART && SS.ART.ink) || '#1b1f3b';
   var litMemo = {};
   /** a flat colour under tonight's light (memoised until the light moves a step) */
   function lit(hex, k) {
@@ -53,10 +60,16 @@
     LT.night = l.night; LT.warm = l.warm; LT.sun = l.sun; LT.d = d;
     // art starts to dim a little before the lamps come on, so sunset reads as sunset
     LT.dark = max(1 - Math.pow(1 - l.night, 1.8), d > 0.78 && d < 1.14 ? 0.3 * SS.smooth((d - 0.78) / 0.22) : 0);
-    LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1);
+    LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1); LT.cloud = clamp(w.cloud || 0, 0, 1); LT.storm = clamp(w.storm || 0, 0, 1);
+    // cast shadows: long at sunrise and sunset, short at noon, lying away from the sun and toward us; soft under cloud, gone in rain and at night
+    var len = lerp(1.5, 0.3, SS.smooth(l.sun * 1.15)), lat = d <= 1 ? cos(PI * d) : 0;
+    LT.shA = 0.2 * clamp(l.sun * 8, 0, 1) * (1 - clamp(l.night * 2.2, 0, 1)) * (1 - LT.wet) * (1 - 0.75 * SS.smooth((LT.cloud - 0.3) / 0.6));
+    LT.shX = lat * 0.6 * len; LT.shY = 0.08 + 0.3 * len * (0.55 + 0.45 * abs(lat));
     LT.rim = l.warm * 0.7 * (1 - 0.85 * clamp(w.cloud || 0, 0, 1)) * (1 - l.night * 0.7);
     LT.side = d < 0.5 || d > 1.45 ? -1 : 1;              // which side the low sun is on
-    LT.budget = 2;                                        // tinted copies we may make this frame
+    GOLD_COL = LT.side < 0 ? GOLD_AM : GOLD_PM;
+    LT.gold = round(l.warm * (1 - 0.8 * LT.cloud) * (1 - l.night * 0.6) * 8) * (LT.side < 0 ? -1 : 1);   // golden hour, in eight steps: the art is steeped in warm light
+    LT.budget = 5;                                        // tinted or fitted copies we may make this frame
     var q = round(LT.dark * 48);
     if (q !== LT.q) { LT.q = q; litMemo = {}; }
   }
@@ -80,6 +93,19 @@
     ctx.globalAlpha = a > 1 ? 1 : a;
     ctx.drawImage(glowSpr(hex), x - rx, y - ry, rx * 2, ry * 2);
   }
+  /* A pool of light: even in the middle and soft at the rim, with no hot spot. */
+  var poolCache = {};
+  function pool(ctx, hex, x, y, rx, a, ry) {
+    if (a <= 0.004) return;
+    var c = poolCache[hex], g, gr;
+    if (!c) {
+      c = poolCache[hex] = mk(96, 96); g = c.getContext('2d'); gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+      gr.addColorStop(0, rgba(hex, 0.92)); gr.addColorStop(0.3, rgba(hex, 0.76)); gr.addColorStop(0.6, rgba(hex, 0.34)); gr.addColorStop(0.85, rgba(hex, 0.07)); gr.addColorStop(1, rgba(hex, 0));
+      g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
+    }
+    ctx.globalAlpha = a > 1 ? 1 : a;
+    ctx.drawImage(c, x - rx, y - (ry || rx), rx * 2, (ry || rx) * 2);
+  }
   var puffC = null;
   function puff(ctx, x, y, r, a) {
     if (a <= 0.004) return;
@@ -93,22 +119,12 @@
     ctx.drawImage(puffC, x - r, y - r, r * 2, r * 2);
   }
 
-  /* A picture with lazily made night and rim-light copies. */
+  /* A picture with a lazily made copy under tonight's light, a rim-light copy and copies at the exact size it lands on screen. */
   function Img(c, w, h, ax, ay, ppu, o) {
-    this.c = c; this.n = null; this.r = null; this.rs = 0;
+    this.c = c; this.n = null; this.nq = 0; this.r = null; this.rs = 0; this.fits = null; this.fitN = 0;
     this.w = w; this.h = h; this.ax = ax; this.ay = ay; this.ppu = ppu;
     this.nk = o && o.nk != null ? o.nk : 1;               // how much night darkens it
     this.rk = o && o.rk != null ? o.rk : 1;               // how much rim light it takes
-  }
-  function nightOf(im, na) {
-    if (im.n) return im.n;
-    if (LT.budget <= 0 && na < 0.15) return null;
-    LT.budget--;
-    var n = mk(im.c.width, im.c.height), g = n.getContext('2d');
-    g.drawImage(im.c, 0, 0);
-    g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A; g.fillStyle = NIGHT_COL;
-    g.fillRect(0, 0, n.width, n.height);
-    return (im.n = n);
   }
   function rimOf(im, ra) {
     if (im.r && im.rs === LT.side) return im.r;
@@ -125,37 +141,135 @@
     im.rs = LT.side;
     return (im.r = r);
   }
-  function blit(ctx, im, x, y, w, h) {
-    var na = LT.dark * im.nk, ra = LT.rim * im.rk, n = na > 0.01 ? nightOf(im, na) : null, r;
-    if (!(n && na > 0.995)) ctx.drawImage(im.c, x, y, w, h);
-    if (LT.heat > 0.02 && na < 0.9) {                     // sun-bleached
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = LT.heat * 0.09 * (1 - na);
-      ctx.drawImage(im.c, x, y, w, h);
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    if (n) { ctx.globalAlpha = na > 1 ? 1 : na; ctx.drawImage(n, x, y, w, h); }
-    if (ra > 0.01 && (r = rimOf(im, ra))) {
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ra > 1 ? 1 : ra;
-      ctx.drawImage(r, x, y, w, h);
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    ctx.globalAlpha = 1;
+  /** the picture as it looks in this light: one canvas with tonight's tint and the low sun's rim on it, re-made when the
+   *  light has moved a step (so dusk and golden hour are one draw, not a stack of cross-fades) */
+  function toned(im) {
+    var q = round(LT.dark * im.nk * 32), ra = LT.rim * im.rk, rq = ra > 0.03 ? round(ra * 12) * LT.side : 0, wq = im.rk > 0 ? LT.gold : 0, key = (q * 64 + rq) * 32 + wq + 8, n, g, r;
+    if (!q && !rq && !wq) return im.c;
+    if (im.nq === key && im.n) return im.n;
+    if (LT.budget <= 0 && (im.n || q < 6)) return im.n || im.c;   // a step behind for a frame or two (but never a daylight sprite in the dark)
+    LT.budget--;
+    n = im.n || (im.n = mk(im.c.width, im.c.height)); g = n.getContext('2d');
+    g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.drawImage(im.c, 0, 0);
+    if (wq) warmth(g, im.c, 0, 0, n.width, n.height, wq);
+    if (q) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, n.width, n.height); }
+    if (rq && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, abs(rq) / 12); g.drawImage(r, 0, 0); }
+    im.nq = key;
+    return n;
+  }
+  /** golden hour: multiply what is drawn so far by a warm light (keeps the contrast a wash would flatten), then trim back to the art's own edge */
+  function warmth(g, src, x, y, w, h, wq) {
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = 1; g.fillStyle = mixHex('#ffffff', GOLD_COL, abs(wq) / 8); g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(src, x, y, w, h);
+    g.globalCompositeOperation = 'source-over';
+  }
+  function blit(ctx, im, x, y, w, h) { ctx.drawImage(toned(im), x, y, w, h); }
+  /** rows r0..r1 of a picture, laid 1:1 at device pixel (X, Y + r0); the context is on the raw pixel grid */
+  function blitRows(ctx, im, X, Y, r0, r1) { var W = im.c.width; ctx.drawImage(toned(im), 0, r0, W, r1 - r0, X, Y + r0, W, r1 - r0); }
+
+  /* Sprites land on the pixel grid. While the camera is still (PM.snap), a sprite is drawn from a copy at exactly its size
+   * on screen and at a whole device pixel: a straight copy, several times cheaper than a filtered, scaled or sheared one. */
+  var PM = { snap: false, k: 1 };                         // this pass: may sprites snap, and device pixels per world unit
+  function fitOf(im, sc) {
+    var Wp = round(im.w * sc * PM.k), Hp = round(im.h * sc * PM.k), f, v, c;
+    if (Wp < 1 || Hp < 1) return null;
+    if (Wp === im.c.width && Hp === im.c.height) return im;
+    f = im.fits || (im.fits = {}); v = f[Wp];
+    if (v) return v;
+    if (LT.budget <= 0) return null;
+    LT.budget--;
+    if (im.fitN >= 5) { f = im.fits = {}; im.fitN = 0; }  // the zoom changed: the old sizes are no use
+    c = mk(Wp, Hp); c.getContext('2d').drawImage(im.c, 0, 0, Wp, Hp);
+    im.fitN++;
+    return (f[Wp] = new Img(c, Wp / PM.k, Hp / PM.k, im.ax * sc, im.ay * sc, PM.k, im));
+  }
+  /** the device-pixel matrix if this draw can snap, else null */
+  function snapM(ctx) {
+    if (!PM.snap || !ctx.getTransform) return null;
+    var m = ctx.getTransform();
+    return m.b === 0 && m.c === 0 && m.a > 0 && abs(m.a / PM.k - 1) < 0.004 && abs(m.d - m.a) < 1e-6 ? m : null;
   }
   /** draw a sprite with its anchor at (x, y), in world units */
-  function put(ctx, im, x, y, sc) { sc = sc || 1; blit(ctx, im, x - im.ax * sc, y - im.ay * sc, im.w * sc, im.h * sc); }
-  /** same, leaning: `lean` = how far the top moves sideways, in world units */
+  function put(ctx, im, x, y, sc) {
+    sc = sc || 1;
+    var m = snapM(ctx), v = m ? fitOf(im, sc) : null;
+    if (!v) { blit(ctx, im, x - im.ax * sc, y - im.ay * sc, im.w * sc, im.h * sc); return; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    blit(ctx, v, round(m.e + x * m.a - v.ax * PM.k), round(m.f + y * m.a - v.ay * PM.k), v.c.width, v.c.height);
+    ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
+  }
+  /** same, leaning: `lean` = how far the top moves sideways, in world units. Snapped, the lean is a stack of whole-pixel slices. */
   function putLean(ctx, im, x, y, sc, lean) {
-    ctx.save();
-    ctx.transform(1, 0, -lean / (im.ay * sc), 1, x, y);
-    blit(ctx, im, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
-    ctx.restore();
+    var m = snapM(ctx), v = m ? fitOf(im, sc) : null, j, n, r0, r1, X, Y, Hp, base, lp;
+    if (!v) {
+      ctx.save();
+      ctx.transform(1, 0, -lean / (im.ay * sc), 1, x, y);
+      blit(ctx, im, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
+      ctx.restore();
+      return;
+    }
+    X = round(m.e + x * m.a - v.ax * PM.k); Y = round(m.f + y * m.a - v.ay * PM.k); Hp = v.c.height; base = v.ay * PM.k; lp = lean * PM.k;
+    n = clamp(ceil(abs(lp)) + 1, 1, 28);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (j = 0, r0 = 0; j < n; j++, r0 = r1) {
+      r1 = j === n - 1 ? Hp : round((j + 1) * Hp / n);
+      if (r1 > r0) blitRows(ctx, v, X + round(lp * clamp(1 - (r0 + r1) / 2 / base, 0, 1)), Y, r0, r1);
+    }
+    ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
   }
   function putFlip(ctx, im, x, y, sc) { ctx.save(); ctx.translate(x, y); ctx.scale(-1, 1); put(ctx, im, 0, 0, sc); ctx.restore(); }
+  /* Something that only creeps (the big wheel) is drawn into a picture of its own, and that picture is laid down each
+   * frame; it is redrawn when `key` changes, which the caller steps once per pixel of movement. (x, y) = where the
+   * picture's anchor (ax, ay) goes; all in world units. False if the camera is moving: the caller draws it live. */
+  function slowDraw(ctx, slot, x, y, w, h, ax, ay, key, paint) {
+    var m = snapM(ctx), k = PM.k, Wp = ceil(w * k), Hp = ceil(h * k), g;
+    if (!m) return false;
+    if (!slot.c) { slot.c = mk(Wp, Hp); slot.g = slot.c.getContext('2d'); }
+    if (slot.c.width !== Wp || slot.c.height !== Hp) { slot.c.width = Wp; slot.c.height = Hp; slot.key = null; }
+    if (slot.key !== key) {
+      g = slot.g;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, Wp, Hp);
+      g.setTransform(k, 0, 0, k, ax * k, ay * k);
+      PM.snap = false;
+      try { paint(g); } finally { PM.snap = true; }
+      slot.key = key;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(slot.c, round(m.e + x * m.a - ax * k), round(m.f + y * m.a - ay * k));
+    ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
+    return true;
+  }
+  /** a sprite's shadow: its own outline laid along the ground from (x, y), away from the sun */
+  function cast(ctx, im, x, y, sc) {
+    var sh = im.s, g;
+    if (LT.shA < 0.02) return;
+    if (!sh) {
+      if (LT.budget <= 0) return;
+      LT.budget--;
+      sh = im.s = mk(im.c.width, im.c.height); g = sh.getContext('2d');
+      g.drawImage(im.c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = INK; g.fillRect(0, 0, sh.width, sh.height);
+    }
+    sc = sc || 1;
+    ctx.save(); ctx.transform(1, 0, -LT.shX, -LT.shY, x, y); ctx.globalAlpha = LT.shA;
+    ctx.drawImage(sh, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  /** the contract's contact shadow under a prop standing at (x, y), `w` wide (world units) */
+  function contact(ctx, x, y, w, env) { if (SS.ART && SS.ART.shadow) SS.ART.shadow(ctx, x, y, w, env); }
+  /** note a tree (base x, y; crown `hgt` up, `rx` wide) so that its shade falls across the ground once the ground is drawn */
+  function caster(S, x, y, hgt, rx) { var c = S.cast, n = S.castN; c[n] = x; c[n + 1] = y; c[n + 2] = hgt; c[n + 3] = rx; S.castN = n + 4; }
+  /** the shade under something round and tall (a tree): a flat ellipse that stretches and slides away from the sun */
+  function shade(ctx, x, y, rx, ry, hgt, col) {
+    ctx.fillStyle = col; ctx.globalAlpha = 0.6 + 2 * LT.shA;
+    ctx.beginPath(); ctx.ellipse(x + LT.shX * hgt * 0.3, y + LT.shY * hgt * 0.04, rx * (1 + abs(LT.shX) * 0.6), ry * (1 + LT.shY), 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   /** wind sway at world x (world units of lean per unit of "bendiness") */
   function swayAt(x, env) {
     var w = env.wind || 0;
     if (env.reduced) return w * 0.5;
-    return w * 0.8 + sin(env.t * 1.15 + x * 0.013) * (0.3 + 0.5 * abs(w)) + sin(env.t * 2.4 + x * 0.031) * 0.12;
+    var gust = LT.storm * max(0, sin(env.t * 0.9 - x * 0.002) * sin(env.t * 0.37 + 1.3));   // a storm's gusts roll along the street
+    return w * (0.8 + 0.7 * gust) + sin(env.t * 1.15 + x * 0.013) * (0.3 + 0.5 * abs(w)) + sin(env.t * 2.4 + x * 0.031) * 0.12;
   }
 
   /* ------------------------------------------------------------------ scene */
@@ -166,37 +280,68 @@
     this.loc = loc; this.scale = scale; this.dpr = view.dpr || 1; this.pr = scale * this.dpr;
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
-    this.back = []; this.front = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
-    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.groundBot = 300;
+    this.back = []; this.front = []; this.glows = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
+    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1; this.cast = []; this.castN = 0;
     try { LOCS[loc](this); } catch (e) { warn(loc + ' setup', e); }
+    onGround(this, function (S) { S.wash(CX, WALK * 0.56, 240, 50, '#ffc56e', 0.75, 0.25); });   // the stand stands in its own light at night
+  }
+  /** add something to the painting of the ground strip (night washes, mostly) */
+  function onGround(S, more) {
+    var st = S.groundSt, paint = st && st.paint;
+    if (paint) st.paint = function (g, a, b, S) { paint(g, a, b, S); more(S, a, b); };
   }
   Scene.prototype.strip = function (o) {
     var S = this, st = { p: o.p == null ? 1 : o.p, top: o.top, bot: o.bot || 0, res: o.res || 1, paint: o.paint, im: null, a: 0, b: 0,
-      lights: [], ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
+      lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, glint: !!o.glint, ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
     if (!o.hidden) (o.front ? S.front : S.back).push(st);   // hidden strips are built but drawn by an fn pass
-    if (st.ground) S.groundBot = st.bot;
+    if (st.ground) { S.groundBot = st.bot; S.groundSt = st; }
     S.steps.push(function () { buildStrip(S, st); });
     return st;
   };
   Scene.prototype.fn = function (p, fn, front) { (front ? this.front : this.back).push({ p: p, fn: fn, name: 'fn' }); };
-  /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0 */
+  /** a pass of pure light (lamps, bulbs, neon), drawn additively over the finished, graded scene: see SS.Backdrops.drawLights */
+  Scene.prototype.lightFn = function (p, fn) { this.glows.push({ p: p, fn: fn, name: 'light' }); };
+  /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0.
+   *  o.ink = width of an ink outline round the whole silhouette (the props that share the pavement with the people wear one, as they do) */
   Scene.prototype.sprite = function (w, h, ax, ay, paint, o) {
+    var ink = (o && o.ink) || 0;
+    if (ink) { w += 2 * ink + 2; h += 2 * ink + 2; ax += ink + 1; ay += ink + 1; }
     var ppu = this.pr * ((o && o.res) || 1), c = mk(w * ppu, h * ppu), im = new Img(c, w, h, ax, ay, ppu, o), S = this;
     S.steps.push(function () {
       var g = c.getContext('2d');
       g.setTransform(ppu, 0, 0, ppu, ax * ppu, ay * ppu);
       try { paint(g); } catch (e) { warn(S.loc + ' sprite', e); }
+      if (ink) outline(c, ink * ppu);
     });
     return im;
   };
+  /** put the art on a slightly larger copy of its own silhouette, in ink */
+  function outline(c, px) {
+    var t = mk(c.width, c.height), g = t.getContext('2d'), cg = c.getContext('2d'), i, n = 24;
+    for (i = 0; i < n; i++) g.drawImage(c, cos(i / n * TAU) * px, sin(i / n * TAU) * px);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = INK; g.fillRect(0, 0, t.width, t.height);
+    g.globalCompositeOperation = 'source-over'; g.drawImage(c, 0, 0);
+    cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'copy'; cg.drawImage(t, 0, 0); cg.globalCompositeOperation = 'source-over';
+  }
   /** a window or lamp that switches on at night; call while a strip is being painted */
   Scene.prototype.light = function (x, y, w, h, o) {
     if (!this.cur) return;
     o = o || {};
-    var tf = this.tf, gl = o.g || 0;
-    if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; w *= tf.k; h *= tf.k; gl *= tf.k; }
-    this.cur.lights.push({ x: x, y: y, w: w, h: h, thr: o.thr == null ? 0.3 + H(x * 3.1 + y, 5) * 0.42 : o.thr, c: o.c || '#ffd98f',
-      k: o.k == null ? 0.92 : o.k, g: gl, gc: o.gc || o.c || '#ffd98f', a: 0 });
+    var tf = this.tf, gl = o.g || 0, gy = o.gy || 0;
+    if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; w *= tf.k; h *= tf.k; gl *= tf.k; gy *= tf.k; }
+    var thr = o.thr == null ? 0.3 + H(x * 3.1 + y, 5) * 0.42 : o.thr;
+    if (thr < this.cur.lo) this.cur.lo = thr;             // the strip's first light comes on here
+    this.cur.lights.push({ x: x, y: y, w: w, h: h, thr: thr, c: o.c || '#ffd98f',
+      k: o.k == null ? 0.92 : o.k, g: gl, gy: gy, ga: o.ga == null ? 0.42 : o.ga, gc: o.gc || o.c || '#ffd98f', arch: !!o.arch, a: 0 });
+  };
+  /** light falling on the ground or up a wall at night: inside it the strip shows its daytime colours again, warmed by the
+   *  lamp's own (centre, radii, colour, strength 0..1, the dusk level it comes on at). Call while a strip is being painted. */
+  Scene.prototype.wash = function (x, y, rx, ry, c, a, thr) {
+    var st = this.cur, tf = this.tf;
+    if (!st) return;
+    if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; rx *= tf.k; ry *= tf.k; }
+    st.washes.push({ x: x, y: y, rx: rx, ry: ry, c: c, a: a });
+    if (thr != null && thr < st.revThr) st.revThr = thr;
   };
   function buildStrip(S, st) {
     var v = S.v, camP = CX + (v.camX - CX) * st.p;
@@ -210,7 +355,22 @@
     S.cur = st;
     try { st.paint(g, a, b, S); } catch (e) { warn(S.loc + ' ' + st.name, e); }
     S.cur = null; S.tf = null;
+    if (st.washes.length) reveal(st);
   }
+  /* What a strip's night lights show: its own daytime art inside each pool of light, tinted by the lamp. Made once; at
+   * night it is laid over the darkened strip, so lit ground and lit canvas keep their colour and texture. */
+  function reveal(st) {
+    var im = st.im, k = im.ppu, c = mk(im.c.width, im.c.height), g = c.getContext('2d'), m = mk(im.c.width, im.c.height), mg = m.getContext('2d'), ws = st.washes, i, w;
+    mg.setTransform(k, 0, 0, k, -st.a * k, st.top * k); mg.globalCompositeOperation = 'lighter';
+    for (i = 0; i < ws.length; i++) { w = ws[i]; pool(mg, '#ffffff', w.x, w.y, w.rx, w.a, w.ry); }
+    g.drawImage(im.c, 0, 0);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0);
+    g.globalCompositeOperation = 'source-atop'; g.setTransform(k, 0, 0, k, -st.a * k, st.top * k);
+    for (i = 0; i < ws.length; i++) { w = ws[i]; pool(g, w.c, w.x, w.y, w.rx, w.a * 0.3, w.ry); }
+    st.rev = c;
+  }
+  /** how strongly a strip's pools of light show tonight */
+  function revA(ps) { return ps.rev ? clamp((LT.night - ps.revThr) * 5, 0, 1) : 0; }
   function runSteps(S, budgetMs) {
     var t0 = now();
     while (S.steps.length && (budgetMs <= 0 || now() - t0 < budgetMs)) S.steps.shift()();
@@ -221,87 +381,288 @@
     var i, l, a, n = LT.night, any = false;
     for (i = 0; i < ls.length; i++) {
       l = ls[i]; l.a = 0;
-      if (l.x > vb || l.x + l.w < va) continue;
+      if (l.x - l.g > vb || l.x + l.w + l.g < va) continue;
       a = (n - l.thr) * 7;
       if (a <= 0) continue;
       l.a = a > 1 ? 1 : a;
-      ctx.globalAlpha = l.a * l.k; ctx.fillStyle = l.c; ctx.fillRect(l.x, l.y, l.w, l.h);
       if (l.g) any = true;
+      ctx.globalAlpha = l.a * l.k; ctx.fillStyle = l.c;
+      if (l.arch) { ctx.beginPath(); ctx.moveTo(l.x, l.y + l.h); ctx.lineTo(l.x, l.y + l.w * 0.42); ctx.quadraticCurveTo(l.x + l.w / 2, l.y - l.w * 0.42, l.x + l.w, l.y + l.w * 0.42); ctx.lineTo(l.x + l.w, l.y + l.h); ctx.fill(); }
+      else ctx.fillRect(l.x, l.y, l.w, l.h);
     }
     if (any) {
       ctx.globalCompositeOperation = 'lighter';
-      for (i = 0; i < ls.length; i++) { l = ls[i]; if (l.g && l.a > 0) glow(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, l.g, l.a * 0.42); }
+      for (i = 0; i < ls.length; i++) {
+        l = ls[i]; if (l.g && l.a > 0) glow(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, l.g, l.a * l.ga, l.gy);
+      }
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.globalAlpha = 1;
   }
 
-  function drawWet(ctx, S, view, env, va, vb) {
-    var wet = LT.wet, rows = S.puddles, r, i, k, x, y, rx, ry, u, D;
-    ctx.globalAlpha = 0.3 * wet; ctx.fillStyle = S.wetCol;
-    ctx.fillRect(va - 4, 0, vb - va + 8, (view.h - view.groundY) / view.scale + 4);
-    if (!rows) { ctx.globalAlpha = 1; return; }
-    var sheen = lit('#c9deef', 0.8), hi = lit('#f4faff', 0.6);
-    for (r = 0; r < rows.length; r++) {
-      D = rows[r][2];
-      for (i = floor(va / D) - 1; i * D < vb + D; i++) {
-        if (H(i, r * 9 + 1) < 0.3) continue;
-        x = i * D + H(i, r * 9 + 2) * D * 0.7; y = lerp(rows[r][0], rows[r][1], H(i, r * 9 + 3));
-        rx = 20 + H(i, r * 9 + 4) * 24; ry = rx * 0.17;
-        ctx.globalAlpha = 0.5 * wet; ctx.fillStyle = sheen;
-        ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.ellipse(x + rx * 0.55, y + ry * 0.5, rx * 0.6, ry * 0.75, 0, 0, TAU); ctx.fill();
-        ctx.globalAlpha = 0.45 * wet; ctx.fillStyle = hi;
-        ctx.beginPath(); ctx.ellipse(x - rx * 0.2, y - ry * 0.25, rx * 0.5, ry * 0.3, 0, 0, TAU); ctx.fill();
-        ctx.strokeStyle = hi; ctx.lineWidth = 0.7;
-        for (k = 0; k < 2; k++) {                         // rain rings
-          u = env.reduced ? 0.35 + k * 0.3 : (env.t * 0.85 + H(i, k + 40 + r)) % 1;
-          ctx.globalAlpha = (1 - u) * 0.7 * wet;
-          ctx.beginPath(); ctx.ellipse(x + (H(i, k + 50 + floor(env.reduced ? 0 : env.t * 0.85 + H(i, k + 40 + r))) - 0.5) * rx, y, rx * 0.3 * u + 1, ry * 0.5 * u + 0.3, 0, 0, TAU); ctx.stroke();
-        }
-      }
+  /** golden hour: the low sun flashes in the windows that face it (about half of them, the same ones every evening) */
+  function drawGlints(ctx, ls, va, vb) {
+    var a = abs(LT.gold) / 8 * 0.62, i, l;
+    ctx.fillStyle = LT.side < 0 ? '#ffd9c2' : '#ffbe5c';
+    for (i = 0; i < ls.length; i++) {
+      l = ls[i];
+      if (l.w < 4 || l.h < 4 || l.arch || l.x > vb || l.x + l.w < va || H(l.x * 7.1 + l.y, 9) > 0.5) continue;
+      ctx.globalAlpha = a * (0.5 + 0.5 * H(l.y + l.x * 3.3, 8)); ctx.fillRect(l.x, l.y, l.w, l.h);
+      ctx.globalAlpha = a * 0.7; ctx.fillStyle = '#fff6dc'; ctx.fillRect(l.x + l.w * 0.56, l.y, l.w * 0.2, l.h); ctx.fillStyle = LT.side < 0 ? '#ffd9c2' : '#ffbe5c';   // the streak across the glass
     }
     ctx.globalAlpha = 1;
   }
 
-  function drawScene(ctx, S, view, env, front) {
-    var list = front ? S.front : S.back, s = view.scale, i, ps, camP, ox, va, vb, im, exact, es, dx, dy, dw, dh;
-    for (i = 0; i < list.length; i++) {
-      ps = list[i];
-      if (ps.dead) continue;
-      camP = CX + (view.camX - CX) * ps.p; ox = view.cx - camP * s;
-      va = camP - view.cx / s; vb = camP + (view.w - view.cx) / s;
-      if (ps.fn) {
-        ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
-        try { ps.fn(ctx, va - 2, vb + 2, env, S, view); } catch (e) { ps.dead = true; warn(S.loc + ' pass ' + i + (front ? ' (front)' : ''), e); }
-        ctx.restore();
-        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-        continue;
-      }
-      im = ps.im;
-      if (!im) continue;
-      if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
-      exact = abs(s / S.scale - 1) < 0.002; es = exact ? S.scale : s;
-      dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
-      if (exact) { dx = round(dx * view.dpr) / view.dpr; dy = round(dy * view.dpr) / view.dpr; }
-      blit(ctx, im, dx, dy, dw, dh);
-      if (ps.ground) {                                    // flat colour on to the bottom of the canvas, then rain
-        var gy = dy + dh - 1;
-        if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
-      }
-      if ((ps.lights.length && LT.night > 0.2) || (ps.ground && LT.wet > 0.02)) {
-        ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
-        if (ps.ground && LT.wet > 0.02) drawWet(ctx, S, view, env, va, vb);
-        if (ps.lights.length && LT.night > 0.2) drawLights(ctx, ps.lights, va, vb);
-        ctx.restore();
+  /* Wet ground. The still part (the dark sheen and the puddles) is painted into the ground's screen picture; only the
+   * rain rings and the water running along the gutter are drawn each frame. */
+  function eachPuddle(S, va, vb, fn) {
+    var rows = S.puddles, r, i, D;
+    if (!rows) return;
+    for (r = 0; r < rows.length; r++) {
+      D = rows[r][2];
+      for (i = floor(va / D) - 1; i * D < vb + D; i++) {
+        if (H(i, r * 9 + 1) < 0.3) continue;
+        fn(i * D + H(i, r * 9 + 2) * D * 0.7, lerp(rows[r][0], rows[r][1], H(i, r * 9 + 3)), 20 + H(i, r * 9 + 4) * 24, i, r);
       }
     }
   }
-  /** the colour a strip pixel of `hex` ends up on screen, for the flat fill under the ground strip */
-  function groundFill(hex) {
-    var c = hex, h = LT.heat * 0.09 * (1 - LT.dark);
-    if (h > 0.004) { var A = rgb(hex); c = mixHex(hex, '#' + (0x1000000 + (min(255, round(A[0] * 2)) << 16 | min(255, round(A[1] * 2)) << 8 | min(255, round(A[2] * 2)))).toString(16).slice(1), h); }
-    return LT.dark > 0.004 ? mix(c, NIGHT_COL, NIGHT_A * LT.dark) : c;
+  function wetBase(g, S, va, vb, deep) {
+    var wet = LT.wet, sheen = lit('#c9deef', 0.8), hi = lit('#f4faff', 0.6);
+    g.globalAlpha = 0.3 * wet; g.fillStyle = S.wetCol;
+    g.fillRect(va - 4, 0, vb - va + 8, deep);
+    eachPuddle(S, va, vb, function (x, y, rx) {
+      var ry = rx * 0.17;
+      g.globalAlpha = 0.5 * wet; g.fillStyle = sheen;
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.ellipse(x + rx * 0.55, y + ry * 0.5, rx * 0.6, ry * 0.75, 0, 0, TAU); g.fill();
+      g.globalAlpha = 0.45 * wet; g.fillStyle = hi;
+      g.beginPath(); g.ellipse(x - rx * 0.2, y - ry * 0.25, rx * 0.5, ry * 0.3, 0, 0, TAU); g.fill();
+    });
+    g.globalAlpha = 1;
   }
+  function wetLive(ctx, S, env, va, vb) {
+    var wet = LT.wet, t = env.reduced ? 0.4 : env.t, k, u, x, y, i;
+    ctx.strokeStyle = lit('#f4faff', 0.6); ctx.lineWidth = 0.7;
+    eachPuddle(S, va, vb, function (px, py, rx, i, r) {   // rain rings
+      var ry = rx * 0.17;
+      for (k = 0; k < 2; k++) {
+        u = env.reduced ? 0.35 + k * 0.3 : (t * 0.85 + H(i, k + 40 + r)) % 1;
+        ctx.globalAlpha = (1 - u) * 0.7 * wet;
+        ctx.beginPath(); ctx.ellipse(px + (H(i, k + 50 + floor(env.reduced ? 0 : t * 0.85 + H(i, k + 40 + r))) - 0.5) * rx, py, rx * 0.3 * u + 1, ry * 0.5 * u + 0.3, 0, 0, TAU); ctx.stroke();
+      }
+    });
+    if (S.gutter != null) {                               // rainwater running along the kerb to the drain
+      y = S.gutter; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.5 * wet;
+      ctx.beginPath();
+      for (i = floor(va / 46) - 1; i * 46 < vb + 46; i++) {
+        u = (t * (0.5 + 0.3 * H(i, 61)) + H(i, 62)) % 1; x = (i + u) * 46;
+        ctx.moveTo(x, y + H(i, 63) * 2.4); ctx.lineTo(x + 7 + 9 * H(i, 64), y + H(i, 63) * 2.4);
+      }
+      ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* A strip's screen picture: once the camera is still, what is on screen of a strip is composed once, at device size and
+   * on the pixel grid, with tonight's tint, the rim light, the lit windows and (for the ground) the wet sheen and its
+   * reflections already in it. A frame then lays each strip down as one straight copy. The ground's part below the back
+   * edge of the walkway is opaque and kept on its own opaque canvas, which copies faster still. */
+  var SHAKE_PAD = 12, refT = null;
+  function mainOf(S, ps) {                                // the strip standing on the ground: what a wet pavement mirrors
+    for (var i = S.back.indexOf(ps) - 1, q; i >= 0; i--) { q = S.back[i]; if (!q.fn && q.p === 1) return q; }
+    return null;
+  }
+  function cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb) {
+    var dpr = view.dpr || 1, CWd = round(view.w * dpr), CHd = round(view.h * dpr), P = round(SHAKE_PAD * dpr), im = ps.im;
+    var X = round(dx * dpr), Y = round(dy * dpr), Wd = round(dw * dpr), Hd = round(dh * dpr);
+    var y0 = max(-P, Y), y1 = ps.ground ? CHd + P : min(CHd + P, Y + Hd);
+    if (y1 - y0 < 1) return true;                         // nothing of it on screen
+    var na = LT.dark * im.nk, ra = LT.rim * im.rk, c = ps.cache || (ps.cache = { key: null, want: null, geo: null, a: null, b: null, y0: 0, yg: 0, y1: 0 });
+    var main = ps.ground && LT.wet > 0.02 ? mainOf(S, ps) : null;
+    var geo = X + '|' + Y + '|' + Wd + '|' + CWd + '|' + (y1 - y0);
+    var key = geo + '|' + round(na * 32) + '|' + LT.gold + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > ps.lo ? round(LT.night * 60) : 0) + '|' + round(revA(ps) * 24) +
+      (ps.ground ? '|' + round(LT.wet * 16) + '|' + (LT.shA > 0.02 ? round(LT.shA * 24) + ',' + round(LT.shX * 14) + ',' + round(LT.shY * 14) : 0) + (main && main.cache ? '|' + main.cache.key : '') : '');
+    if (c.key !== key) {
+      if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
+        S.cacheBudget--;
+        var yg = ps.ground ? clamp(Y + round(ps.top * S.pr), y0, y1) : y1, k = S.pr, pad = P / k;
+        c.y0 = y0; c.yg = yg; c.y1 = y1; c.key = key; c.geo = geo;
+        if (yg > y0) c.a = composeStrip(c.a, false, S, ps, CWd + 2 * P, y0, yg, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, null);
+        if (y1 > yg) c.b = composeStrip(c.b, true, S, ps, CWd + 2 * P, yg, y1, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, main);
+      }
+      c.want = key;
+      if (c.geo !== geo) return false;                    // the camera moved: drawn live until it settles
+    }
+    var m = ctx.getTransform ? ctx.getTransform() : null, ex = m ? round(m.e) : 0, ey = m ? round(m.f) : 0;
+    ctx.setTransform(1, 0, 0, 1, ex, ey);
+    var hot = ps.p === 1 && !env.reduced ? SS.smooth((LT.heat - 0.15) / 0.6) * (1 - LT.night) : 0;
+    if (c.yg > c.y0) {
+      if (hot > 0.05) shimmerRows(ctx, c.a, -P, c.y0, round(view.groundY * dpr - 66 * S.pr), round(view.groundY * dpr + 3 * S.pr), hot * 1.5 * S.pr, env.t, 1 / S.pr);
+      else ctx.drawImage(c.a, -P, c.y0);
+    }
+    if (c.y1 > c.yg) ctx.drawImage(c.b, -P, c.yg);
+    if (m) ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    return true;
+  }
+  function composeStrip(cv, opaque, S, ps, W, r0, r1, X, Y, Wd, Hd, na, ra, va, vb, main) {
+    var im = ps.im, g, r, k = S.pr, h = r1 - r0, q = round(na * 32);
+    if (!cv) { cv = mk(W, h); cv.g = cv.getContext('2d', opaque ? { alpha: false } : undefined); }
+    if (cv.width !== W || cv.height !== h) { cv.width = W; cv.height = h; }
+    g = cv.g;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    if (opaque) { g.fillStyle = S.frontCol; g.fillRect(0, 0, W, h); } else g.clearRect(0, 0, W, h);
+    g.drawImage(im.c, X, Y - r0, Wd, Hd);
+    if (LT.gold) {
+      if (opaque) { g.globalCompositeOperation = 'multiply'; g.fillStyle = mixHex('#ffffff', GOLD_COL, abs(LT.gold) / 8); g.fillRect(0, 0, W, h); g.globalCompositeOperation = 'source-over'; }
+      else warmth(g, im.c, X, Y - r0, Wd, Hd, LT.gold);
+    }
+    if (q > 0) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, W, h); }
+    if (ra > 0.03 && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, ra); g.drawImage(r, X, Y - r0, Wd, Hd); }
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = revA(ps);
+    if (g.globalAlpha > 0.01) g.drawImage(ps.rev, X, Y - r0, Wd, Hd);
+    g.globalAlpha = 1;
+    var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > ps.lo;
+    var glints = LT.gold && ps.glint && ps.lights.length;
+    if (wetNow || lights || glints) {
+      g.setTransform(k, 0, 0, k, X - ps.a * k, Y + ps.top * k - r0);
+      if (wetNow) wetBase(g, S, va, vb, h / k + 4);
+      if (glints) drawGlints(g, ps.lights, va, vb);
+      if (lights) drawLights(g, ps.lights, va, vb);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    if (wetNow && main && main.cache && main.cache.a) mirror(g, W, h, main.cache, ps.cache, r0, k);
+    if (ps.ground && opaque && LT.shA > 0.02 && ps.cache.a && ps.cache.yg > ps.cache.y0) castTop(g, ps.cache);
+    return cv;
+  }
+  /* Wet pavement mirrors what stands behind it: the bottom of the strip above (lit windows and all) and the fence,
+   * flipped, squashed and smeared downwards, fading as it comes toward us. */
+  function mirror(g, W, h, mc, gc, yg, k) {
+    var Rh = round(150 * k), q = 6, tw = W, th = max(2, ceil(Rh / q)), x;
+    if (!refT) refT = mk(tw, th);
+    if (refT.width !== tw || refT.height !== th) { refT.width = tw; refT.height = th; }
+    x = refT.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.clearRect(0, 0, tw, th);
+    // source rows yg - Rh .. yg, upside down, squeezed into a sliver so that stretching it back out smears it
+    x.setTransform(1, 0, 0, -1 / q, 0, th);
+    x.drawImage(mc.a, 0, mc.y0 - (yg - Rh));
+    if (gc && gc.a && gc.yg > gc.y0) x.drawImage(gc.a, 0, gc.y0 - (yg - Rh));
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-in';
+    var gr = x.createLinearGradient(0, 0, 0, th);
+    gr.addColorStop(0, 'rgba(0,0,0,.9)'); gr.addColorStop(0.5, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, tw, th);
+    g.globalAlpha = min(1, 0.5 * LT.wet + 0.25 * LT.wet * LT.night);
+    g.drawImage(refT, 0, 0, tw, th, 0, 0, W, min(h, round(Rh * 0.8)));
+    g.globalAlpha = 1;
+  }
+  /* By day whatever stands along the back edge of the walkway (fence, hedge, gate, mailboxes) throws its shadow across it. */
+  function castTop(g, gc) {
+    var W = gc.a.width, Ha = gc.yg - gc.y0, x;
+    if (!refT) refT = mk(W, Ha);
+    if (refT.width !== W || refT.height !== Ha) { refT.width = W; refT.height = Ha; }
+    x = refT.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'copy'; x.drawImage(gc.a, 0, 0);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = INK; x.fillRect(0, 0, W, Ha);
+    g.save(); g.setTransform(1, 0, -LT.shX, -LT.shY, LT.shX * Ha, LT.shY * Ha); g.globalAlpha = LT.shA;
+    g.drawImage(refT, 0, 0);
+    g.restore(); g.globalAlpha = 1;
+  }
+  /** a cloud's soft shadow at the size it lies on screen, so that sliding it along is a straight copy */
+  function cloudShade(S) {
+    var w = 760, h = 116, k = S.pr, c = mk(w * k, h * k), g = c.getContext('2d');
+    g.setTransform(k, 0, 0, k, w / 2 * k, h / 2 * k); glow(g, INK, 0, 0, w / 2, 1, h / 2);
+    return new Img(c, w, h, w / 2, h / 2, k, { nk: 0, rk: 0 });
+  }
+  /* On the ground, under the people: the shade of passing clouds on a bright day, and of the trees. */
+  function groundFx(ctx, S, env, va, vb) {
+    var cs = LT.shA * 5 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
+    if (cs > 0.03) {
+      span = vb - va + 1100;
+      if (!S.cloudIm) S.cloudIm = cloudShade(S);
+      ctx.globalAlpha = min(1, cs * 0.17);
+      for (i = 0; i < 2; i++) {
+        x = va - 550 + (((H(i, 77) * span + (env.reduced ? 0 : env.t) * (9 + 50 * (env.wind || 0)) * (1 + 0.3 * i)) % span) + span) % span;
+        put(ctx, S.cloudIm, x, 56 + i * 84, 1);
+      }
+    }
+    if (LT.shA > 0.02 && S.castN) {                       // the trees' shade, flat and long when the sun is low
+      var c = S.cast, cx, cy, k, rx, ry, a, r;
+      ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.globalAlpha = LT.shA * 0.8;
+      for (i = 0; i < S.castN; i += 4) {
+        cx = c[i] + LT.shX * c[i + 2]; cy = c[i + 1] + LT.shY * c[i + 2];
+        if (cy < 6) continue;
+        k = (3 - c[i + 1]) / (cy - c[i + 1]);             // the trunk's shadow starts where the walkway does
+        ctx.beginPath(); ctx.moveTo(lerp(c[i], cx, k), 3); ctx.lineTo(cx, cy); ctx.stroke();
+        rx = c[i + 3] * (1 + 0.45 * abs(LT.shX)); ry = c[i + 3] * 0.2 * (1 + LT.shY);
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#fff3c8'; ctx.globalAlpha = LT.shA * 0.5;                // sunlight finding its way through the leaves
+        for (k = 0; k < 7; k++) {
+          a = H(c[i], k + 90) * TAU; r = 0.2 + 0.62 * H(c[i], k + 97); x = 5 + 8 * H(c[i], k + 104);
+          ctx.beginPath(); ctx.ellipse(cx + cos(a) * rx * r + (env.reduced ? 0 : sin(env.t * 1.2 + k * 1.7 + c[i]) * 3.5), cy + sin(a) * ry * r, x * (1 + 0.3 * abs(LT.shX)), x * 0.24 * (1 + LT.shY), 0, 0, TAU); ctx.fill();
+        }
+        ctx.fillStyle = INK; ctx.globalAlpha = LT.shA * 0.8;
+      }
+      ctx.lineCap = 'butt';
+    }
+    ctx.globalAlpha = 1;
+  }
+  /** a picture laid down 1:1, except rows b0..b1, which waver sideways in the heat coming off the ground */
+  function shimmerRows(ctx, cv, X, Y, b0, b1, amp, t, q) {
+    var W = cv.width, Hc = cv.height, r0 = clamp(b0 - Y, 0, Hc), r1 = clamp(b1 - Y, 0, Hc), y, step = 2, f, wob;
+    if (r0 > 0) ctx.drawImage(cv, 0, 0, W, r0, X, Y, W, r0);
+    for (y = r0; y < r1; y += step) {
+      f = (y - r0) / max(1, r1 - r0); wob = 0.62 * sin(y * q * 0.3 - t * 5.2) + 0.38 * sin(y * q * 0.83 + t * 7.9 + 1.3);
+      ctx.drawImage(cv, 0, y, W, min(step, r1 - y), X + wob * amp * sin(PI * f) * (0.4 + 0.6 * f), Y + y, W, min(step, r1 - y));
+    }
+    if (r1 < Hc) ctx.drawImage(cv, 0, r1, W, Hc - r1, X, Y + r1, W, Hc - r1);
+  }
+
+  function drawScene(ctx, S, view, env, front) {
+    var list = front === 2 ? S.glows : front ? S.front : S.back, i, ps;
+    if (!front) S.castN = 0;
+    for (i = 0; i < list.length; i++) {
+      ps = list[i];
+      if (ps.dead) continue;
+      drawPass(ctx, S, view, env, front, ps, i);
+    }
+  }
+  function drawPass(ctx, S, view, env, front, ps, i) {
+    var s = view.scale, dpr = view.dpr || 1, camP = CX + (view.camX - CX) * ps.p, ox = view.cx - camP * s;
+    var va = camP - view.cx / s, vb = camP + (view.w - view.cx) / s, exact = abs(s / S.scale - 1) < 0.002, im, es, dx, dy, dw, dh, wet, lights;
+    if (ps.fn) {
+      PM.snap = exact; PM.k = S.pr;
+      ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
+      try { ps.fn(ctx, va - 2, vb + 2, env, S, view); } catch (e) { ps.dead = true; warn(S.loc + ' pass ' + i + (front ? ' (front)' : ''), e); }
+      ctx.restore();
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      return;
+    }
+    im = ps.im;
+    if (!im) return;
+    if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
+    es = exact ? S.scale : s;
+    dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
+    wet = ps.ground && LT.wet > 0.02; lights = ps.lights.length && LT.night > ps.lo;
+    if (exact && cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb)) {
+      if (ps.ground) { ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s); if (wet) wetLive(ctx, S, env, va, vb); groundFx(ctx, S, env, va, vb); ctx.restore(); }
+      return;
+    }
+    if (exact) { dx = round(dx * dpr) / dpr; dy = round(dy * dpr) / dpr; }
+    blit(ctx, im, dx, dy, dw, dh);
+    if (revA(ps) > 0.01) { ctx.globalAlpha = revA(ps); ctx.drawImage(ps.rev, dx, dy, dw, dh); ctx.globalAlpha = 1; }
+    if (ps.ground) {                                      // flat colour on to the bottom of the canvas, then rain
+      var gy = dy + dh - 1;
+      if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
+    }
+    if (lights || ps.ground || (LT.gold && ps.glint)) {
+      ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
+      if (wet) { wetBase(ctx, S, va, vb, (view.h - view.groundY) / s + 4); wetLive(ctx, S, env, va, vb); }
+      if (LT.gold && ps.glint) drawGlints(ctx, ps.lights, va, vb);
+      if (lights) drawLights(ctx, ps.lights, va, vb);
+      if (ps.ground) groundFx(ctx, S, env, va, vb);
+      ctx.restore();
+    }
+  }
+  /** the colour a strip pixel of `hex` ends up on screen, for the flat fill under the ground strip */
+  function groundFill(hex) { return LT.dark > 0.004 ? mix(hex, NIGHT_COL, NIGHT_A * LT.dark) : hex; }
 
   /* ------------------------------------------------------------------ bookkeeping */
   var cur = null, prev = null, pending = null, wipe0 = 0, ticked = false;
@@ -334,6 +695,7 @@
 
   function draw(ctx, view, env, front) {
     if (!cur) return;
+    if (!front) { cur.cacheBudget = 1; if (prev) prev.cacheBudget = 1; }
     if (!prev) { drawScene(ctx, cur, view, env, front); return; }
     var e = SS.ease.inOutCubic(clamp((now() - wipe0) / WIPE_MS, 0, 1)), sl = view.h * 0.16, x = lerp(-sl - 30, view.w + sl + 30, e);
     ctx.save();                                           // old place, right of the wipe line
@@ -443,7 +805,11 @@
     g.fillStyle = hgrad(g, -tw * 1.3, tw * 1.4, '#7b563c', '#94694a', '#5e402d');
     g.beginPath(); g.moveTo(-tw * 1.5, 0); g.quadraticCurveTo(-tw * 0.7, -th * 0.35, -tw * 0.62, -th); g.lineTo(tw * 0.62, -th);
     g.quadraticCurveTo(tw * 0.7, -th * 0.35, tw * 1.6, 0); g.closePath(); g.fill();
-    g.strokeStyle = '#6a4832'; g.lineCap = 'round'; g.lineWidth = tw * 0.75;
+    g.strokeStyle = 'rgba(60,36,22,.4)'; g.lineCap = 'round'; g.lineWidth = max(0.8, tw * 0.14);          // bark: a few long grooves, as on every piece of wood
+    g.beginPath(); g.moveTo(-tw * 0.5, -th * 0.08); g.quadraticCurveTo(-tw * 0.28, -th * 0.4, -tw * 0.3, -th * 0.74);
+    g.moveTo(tw * 0.2, -th * 0.16); g.quadraticCurveTo(tw * 0.12, -th * 0.5, tw * 0.22, -th * 0.9); g.moveTo(tw * 0.74, -th * 0.05); g.lineTo(tw * 0.52, -th * 0.36); g.stroke();
+    g.strokeStyle = 'rgba(255,236,200,.22)'; g.beginPath(); g.moveTo(-tw * 0.86, -th * 0.12); g.quadraticCurveTo(-tw * 0.54, -th * 0.5, -tw * 0.5, -th * 0.92); g.stroke();
+    g.strokeStyle = '#6a4832'; g.lineWidth = tw * 0.75;
     g.beginPath(); g.moveTo(-tw * 0.1, -th * 0.8); g.lineTo(-cw * 0.5, -th * 1.22); g.moveTo(tw * 0.1, -th * 0.88); g.lineTo(cw * 0.55, -th * 1.3); g.stroke();
     g.lineCap = 'butt';
     crown(g, -cw * 0.55, -ht * 0.57, cw * 0.56, ht * 0.17, seed + 1, pal);
@@ -525,7 +891,6 @@
   /* ---- vehicles (origin: middle of the wheelbase on the road, facing right) ---- */
   function paintCar(g, col, kind) {
     var dk = mixHex(col, '#141826', 0.4), lt = mixHex(col, '#ffffff', 0.4), van = kind === 'van';
-    ell(g, 0, 1, 82, 5.5, 'rgba(10,14,26,.3)');
     g.fillStyle = vgrad(g, -64, -30, lt, col);            // cabin
     g.beginPath();
     if (van) { g.moveTo(-74, -34); g.lineTo(-74, -66); g.quadraticCurveTo(-74, -72, -66, -72); g.lineTo(34, -72); g.quadraticCurveTo(48, -70, 62, -40); g.lineTo(62, -34); }
@@ -550,7 +915,9 @@
      about 1.7 m): a car is about 0.85 of that tall and 2.25 long, a cyclist about as tall as a person, so cars, bikes,
      Mom's car (vehicles.js), the food truck and the people all agree. */
   var CAR_K = 1.62, BIKE_K = 1.1;
-  function carSprite(S, col, kind) { return S.sprite(176 * CAR_K, 82 * CAR_K, 88 * CAR_K, 74 * CAR_K, function (g) { g.scale(CAR_K, CAR_K); paintCar(g, col, kind); }); }
+  function carSprite(S, col, kind) { return S.sprite(176 * CAR_K, 82 * CAR_K, 88 * CAR_K, 74 * CAR_K, function (g) { g.scale(CAR_K, CAR_K); paintCar(g, col, kind); }, { ink: 3 }); }
+  /** a car on the road at (x, y), heading right (dir 1) or left, on its contact shadow */
+  function putCar(ctx, im, x, y, dir, env) { contact(ctx, x, y + 2, 262, env); if (dir < 0) putFlip(ctx, im, x, y, 1); else put(ctx, im, x, y, 1); }
   /** head-lamp beams and a tail-light glow for a car at x (wheels on y), heading dir */
   function carLights(ctx, x, y, dir, a) {
     if (a <= 0.01) return;
@@ -576,8 +943,23 @@
     }
     ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
   }
+  /** butterflies drifting about on a fine day, away from the line; n of them between y and y - span */
+  function butterflies(ctx, va, vb, env, n, y0, span, seed) {
+    var day = clamp(1 - LT.night / 0.5, 0, 1) * (1 - LT.wet), t = env.reduced ? 4 : env.t, k, x, y, u;
+    if (day <= 0.02) return;
+    for (k = 0; k < (env.reduced ? min(n, 3) : n); k++) {
+      x = va + H(k, seed) * (vb - va) + sin(t * 0.6 + k * 1.3) * 36 + sin(t * 1.7 + k * 3) * 9;
+      if (calmAt(x)) continue;
+      y = y0 - H(k, seed + 1) * span + sin(t * 1.1 + k * 2) * 12; u = env.reduced ? 0.8 : abs(sin(t * 13 + k * 2));
+      ctx.globalAlpha = day; ctx.fillStyle = lit(['#ff9f43', '#ffffff', '#7fc8ff', '#ffe066'][k % 4]);
+      ctx.beginPath(); ctx.ellipse(x - 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, -0.3, 0, TAU); ctx.ellipse(x + 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, 0.3, 0, TAU); ctx.fill();
+      ctx.fillStyle = lit('#3a3340'); ctx.fillRect(x - 0.4, y - 3, 0.8, 5);
+    }
+    ctx.globalAlpha = 1;
+  }
   function smoke(ctx, x, y, env, seed, scale) {
-    var k, u, a = 0.5 * (1 - LT.night * 0.55), n = env.reduced ? 3 : 6, t = env.reduced ? 2 : env.t;
+    var k, u, a = 0.5 * (1 - LT.night * 0.55) * (1 - SS.smooth((LT.wet - 0.2) / 0.3)), n = env.reduced ? 3 : 6, t = env.reduced ? 2 : env.t;
+    if (a <= 0.01) return;
     for (k = 0; k < n; k++) {
       u = (t * 0.11 + k / n + H(seed, 1)) % 1;
       puff(ctx, x + (env.wind || 0) * u * u * 60 + sin(u * 7 + k) * 3, y - u * 54 * scale, (4 + u * 13) * scale, a * (1 - u) * min(1, u * 6));
@@ -796,30 +1178,53 @@
   }
 
   function paintLamp(g, kind) {                           // base at 0,0; lantern at (18, -139)
-    var c = kind === 'city' ? '#2e3440' : '#2f4a3c';
+    var c = kind === 'city' ? '#2e3440' : kind === 'beach' ? '#2f6f7a' : '#2f4a3c';
     rr(g, -4.5, -8, 9, 8, 1.5, c); rect(g, -2.2, -132, 4.4, 126, c); rect(g, -0.4, -132, 1.2, 126, 'rgba(255,255,255,.18)');
     rr(g, -3.4, -74, 6.8, 3, 1, c);
     g.strokeStyle = c; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -130); g.quadraticCurveTo(0, -152, 18, -152); g.stroke(); g.lineCap = 'butt';
     poly(g, [10, -150, 26, -150, 23, -146, 13, -146], c);
     poly(g, [12.5, -146, 23.5, -146, 21.5, -133, 14.5, -133], '#f4edd2'); rect(g, 13.5, -133, 9, 2, c); rect(g, 17.4, -146, 1.2, 13, 'rgba(0,0,0,.25)');
   }
-  function lampGlow(ctx, x, y, a, pool) {
+  /** a lamp's light at night: the lantern's glow, a soft cone down to a pool on the ground, and on a wet night its streak in the pavement */
+  function lampGlow(ctx, x, y, a, py) {
     if (a <= 0.01) return;
     ctx.globalCompositeOperation = 'lighter';
-    glow(ctx, '#ffb347', x, y, 70, a * 0.6); glow(ctx, '#ffe2a0', x, y, 15, a);
-    if (pool) glow(ctx, '#ffb347', x, pool, 105, a * 0.34, 25);
+    glow(ctx, '#ffb347', x, y, 70, a * 0.5); glow(ctx, '#ffe2a0', x, y, 15, a);
+    if (py) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, -1);                    // the cone hangs down from the lantern: the sprite's source end is its bottom
+      ctx.globalAlpha = a * 0.2; ctx.drawImage(beamSpr('#ffcf85'), -70, (y - py) * 1.04, 140, (py - y) * 1.04);
+      ctx.restore();
+      pool(ctx, '#ffb04a', x, py, 120, a * 0.16, 26);
+      if (LT.wet > 0.05) glow(ctx, '#ffd08a', x, py + 34, 10, a * LT.wet * 0.8, 62);
+    }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
+  /** something tall standing on wet pavement: its own picture upside down under its foot, squashed and faint */
+  function wetTwin(ctx, im, x, y) {
+    if (LT.wet <= 0.05) return;
+    ctx.save(); ctx.translate(x, y + 2); ctx.scale(1, -0.5); ctx.globalAlpha = 0.3 * LT.wet;
+    blit(ctx, im, -im.ax, -im.ay, im.w, im.h);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  /** a row of lamps along the back of the walkway, one every `gap` from x0 */
+  function lampRow(S, lamp, x0, gap) {
+    onGround(S, function (S, a, b) { for (var i = floor((a - x0) / gap) - 1; x0 + i * gap < b + 200; i++) S.wash(x0 + i * gap + 18, 30, 165, 38, '#ffb04a', 0.85, 0.3); });
+    S.fn(1, function (ctx, va, vb) { for (var i = floor((va - x0) / gap) - 1, x; x0 + i * gap < vb + 100; i++) { x = x0 + i * gap; cast(ctx, lamp, x, 3, 1); wetTwin(ctx, lamp, x, 3); put(ctx, lamp, x, 3, 1); } });
+    S.lightFn(1, function (ctx, va, vb) {
+      var a = clamp((LT.night - 0.3) * 6, 0, 1), i;
+      if (a > 0.01) for (i = floor((va - x0 - 170) / gap); x0 + i * gap < vb + 170; i++) lampGlow(ctx, x0 + i * gap + 18, -136, a, 30);
+    });
   }
 
   function street(S) {
-    S.frontCol = '#4b525e'; S.puddles = [[16, 80, 170], [122, 190, 230]];
+    S.frontCol = '#4b525e'; S.puddles = [[16, 80, 170], [122, 190, 230]]; S.gutter = WALK + 14;
     S.smokes = [];
     var trees = [treeSprite(S, 11, 290, LEAF.fresh, false), treeSprite(S, 23, 300, LEAF.deep, true), treeSprite(S, 37, 270, LEAF.lime, false)];
     var backTrees = [treeSprite(S, 51, 330, hazePal(LEAF.deep, '#9fc7c9', 0.2), true, { res: 0.7 }), treeSprite(S, 67, 300, hazePal(LEAF.fresh, '#9fc7c9', 0.24), false, { res: 0.7 })];
-    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); });
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); }, { ink: 2 });
     var cars = [carSprite(S, '#e2574c', 'car'), carSprite(S, '#4d9bb5', 'car'), carSprite(S, '#f1e6c8', 'van')];
     var bike = S.sprite(112 * BIKE_K, 128 * BIKE_K, 56 * BIKE_K, 124 * BIKE_K, function (g) { g.scale(BIKE_K, BIKE_K); paintCyclist(g); });
-    var wagon = S.sprite(64, 44, 32, 42, paintWagon);
+    var wagon = S.sprite(64, 44, 32, 42, paintWagon, { ink: 2.5 });
 
     S.strip({ name: 'hills', p: 0.22, top: 260, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b) {
       ridge(g, a, b, -160, 84, 980, 11, vgrad(g, -246, -60, '#a8c8de', '#c9deea'), 12);
@@ -839,7 +1244,7 @@
     } });
     S.fn(0.22, function (ctx, va, vb, env) { flock(ctx, va, vb, env, 7, -360, -250, 5, lit('#55647a')); });
 
-    S.strip({ name: 'far houses', p: 0.6, top: 170, bot: 8, res: 0.75, rk: 0.6, paint: function (g, a, b, S) {
+    S.strip({ name: 'far houses', p: 0.6, top: 170, bot: 8, res: 0.75, rk: 0.6, glint: true, paint: function (g, a, b, S) {
       var i, x, w, h, c, k;
       rect(g, a, -30, b - a, 38, '#93c97c');
       for (i = floor(a / 64) - 1; i * 64 < b + 64; i++) {  // back gardens' trees
@@ -862,7 +1267,7 @@
       }
     });
 
-    S.strip({ name: 'houses', p: 1, top: 322, bot: 2, paint: function (g, a, b, S) {
+    S.strip({ name: 'houses', p: 1, top: 322, bot: 2, glint: true, paint: function (g, a, b, S) {
       var i;
       S.smokes.length = 0;
       for (i = floor((a - LOT0) / LOT) - 1; LOT0 + i * LOT < b + LOT; i++) sideYard(g, S, i);
@@ -871,44 +1276,60 @@
     } });
 
     S.fn(1, function (ctx, va, vb, env) {                 // chimney smoke, a sprinkler, trees in the front gardens
-      var i, x, s, sm, k, u, ang, t = env.reduced ? 1 : env.t;
-      for (i = 0; i < S.smokes.length; i++) { sm = S.smokes[i]; if (sm.on && sm.x > va - 60 && sm.x < vb + 60 && LT.wet < 0.5) smoke(ctx, sm.x, sm.y, env, i, 1.2); }
+      var i, x, s, sm, k, u, ang, on, t = env.reduced ? 1 : env.t;
+      for (i = 0; i < S.smokes.length; i++) { sm = S.smokes[i]; if (sm.on && sm.x > va - 60 && sm.x < vb + 60) smoke(ctx, sm.x, sm.y, env, i, 1.2); }
       for (i = floor((va - LOT0) / LOT) - 1; LOT0 + i * LOT < vb + LOT; i++) {
         x = LOT0 + i * LOT + LOT / 2 + (H(i, 51) - 0.5) * 50;
         if (calmAt(x)) continue;
-        if (i % 2 === 0 && LT.wet < 0.1 && LT.night < 0.3) {   // a sprinkler on the lawn
-          s = x - 96; ang = sin(t * 1.3 + i) * 0.8;
+        if (i % 2 === 0) {                                 // a sprinkler on the lawn; it rests in the rain and at night
+          s = x - 96; ang = sin(t * 1.3 + i) * 0.8; on = clamp((0.14 - LT.wet) * 12, 0, 1) * clamp((0.3 - LT.night) * 6, 0, 1);
           rect(ctx, s - 1.2, -22, 2.4, 6, lit('#7d8791'));
           ctx.fillStyle = '#ffffff';
-          for (k = 1; k <= 14; k++) { u = k / 14; ctx.globalAlpha = 0.8 * (1 - u * 0.6); ctx.fillRect(s + sin(ang) * u * 40 + sin(k * 9 + t * 7) * 0.8, -22 - cos(ang) * u * 36 + u * u * 34, 1.5, 1.5); }
+          if (on > 0.01) for (k = 1; k <= 14; k++) { u = k / 14; ctx.globalAlpha = 0.8 * (1 - u * 0.6) * on; ctx.fillRect(s + sin(ang) * u * 40 + sin(k * 9 + t * 7) * 0.8, -22 - cos(ang) * u * 36 + u * u * 34, 1.5, 1.5); }
           ctx.globalAlpha = 1;
         }
-        ctx.fillStyle = 'rgba(30,70,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 14, -9, 70, 7, 0, 0, TAU); ctx.fill();
+        shade(ctx, x + 14, -9, 70, 7, 250, 'rgba(30,70,40,.2)'); caster(S, x, -11, 205, 96);
         putLean(ctx, trees[((i % 3) + 3) % 3], x, -11, 0.95 + H(i, 52) * 0.15, swayAt(x, env) * 7);
       }
+      butterflies(ctx, va, vb, env, 5, -34, 40, 931);
     });
 
     S.strip({ name: 'pavement', p: 1, top: 52, bot: 300, ground: true, rk: 0.25, paint: paveStreet });
 
-    S.fn(1, function (ctx, va, vb) {                      // street lamps
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
-      for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) {
-        x = 150 + i * 600;
-        put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30);
+    lampRow(S, lamp, 150, 600);
+
+    S.fn(1, function (ctx, va, vb, env) {                 // the neighbours' cat on a fence post, well away from the queue
+      var t = env.reduced ? 0.6 : env.t, j, x, y = -36, sw, bl, fur = lit('#e8943a'), dk = lit('#b8641e');
+      var here = clamp((0.3 - LT.wet) * 7, 0, 1);         // it does not sit out in the rain
+      if (here <= 0.01) return;
+      ctx.globalAlpha = here;
+      for (j = floor(va / 1764) - 1; j * 1764 < vb + 60; j++) {
+        x = j * 1764 + 945; if (x < va - 30 || x > vb + 30) continue;
+        sw = sin(t * 1.4 + j) * 0.5 + sin(t * 0.6) * 0.3; bl = (t + j * 1.3) % 4.2 < 0.14;
+        ctx.strokeStyle = fur; ctx.lineWidth = 3; ctx.lineCap = 'round';                                        // the tail hangs down and flicks
+        ctx.beginPath(); ctx.moveTo(x - 6, y - 3); ctx.quadraticCurveTo(x - 12, y + 4, x - 10 + sw * 3, y + 12); ctx.quadraticCurveTo(x - 9 + sw * 6, y + 17, x - 5 + sw * 8, y + 18); ctx.stroke(); ctx.lineCap = 'butt';
+        ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(x, y - 8, 8, 9.4, 0, 0, TAU); ctx.fill();               // sitting body
+        ctx.fillStyle = lit('#fff3e0'); ctx.beginPath(); ctx.ellipse(x + 2.4, y - 5, 3.6, 5.4, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = dk; ctx.fillRect(x - 6.4, y - 12, 3.4, 1.3); ctx.fillRect(x - 7, y - 8.6, 3.6, 1.3); ctx.fillRect(x - 6.4, y - 5.2, 3.2, 1.3);
+        ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(x + 2.6, y - 19.4, 6.2, 0, TAU);                            // head and ears
+        ctx.moveTo(x - 2.8, y - 21.6); ctx.lineTo(x - 2, y - 29); ctx.lineTo(x + 2, y - 24.4); ctx.moveTo(x + 3.6, y - 24.6); ctx.lineTo(x + 7.6, y - 29); ctx.lineTo(x + 8.4, y - 21.4); ctx.fill();
+        ctx.fillStyle = bl ? dk : LT.night > 0.5 ? '#c8ff7a' : INK; ctx.fillRect(x + 0.2, y - 20.4 + (bl ? 0.5 : 0), 1.6, bl ? 0.7 : 1.9); ctx.fillRect(x + 4.6, y - 20.4 + (bl ? 0.5 : 0), 1.6, bl ? 0.7 : 1.9);
+        ctx.fillStyle = lit('#ff9aa8'); ctx.fillRect(x + 2.6, y - 17.6, 1.3, 1);
       }
+      ctx.globalAlpha = 1;
     });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: parked car, a toy wagon, traffic now and then
       var i, x, t = env.t, na = clamp((LT.night - 0.3) * 5, 0, 1), k, T, u, truck = SS.state && SS.state.truck;
       for (i = floor(va / 1150) - 1; i * 1150 < vb + 200; i++) {
-        x = i * 1150 + 900; if (x > va - 150 && x < vb + 150 && !(truck && i === 0)) put(ctx, cars[((i % 3) + 3) % 3], x, 168, 1);   // the food truck parks in that spot
-        x = i * 1150 + 96; if (x > va - 40 && x < vb + 40) put(ctx, wagon, x, 138, 1);
+        x = i * 1150 + 900; if (x > va - 150 && x < vb + 150 && !(truck && i === 0)) putCar(ctx, cars[((i % 3) + 3) % 3], x, 168, 1, env);   // the food truck parks in that spot
+        x = i * 1150 + 96; if (x > va - 40 && x < vb + 40) { contact(ctx, x, 139, 54, env); put(ctx, wagon, x, 138, 1); }
       }
       if (env.reduced) return;
       T = 17; k = floor(t / T); u = (t - k * T) / 5.2;    // a cyclist every so often
       if (u < 1) { x = lerp(va - 80, vb + 80, k % 2 ? 1 - u : u); if (k % 2) putFlip(ctx, bike, x, 134 + sin(t * 9) * 0.6, 1); else put(ctx, bike, x, 134 + sin(t * 9) * 0.6, 1); }   // wheels just above the day bar (140)
       T = 23; k = floor((t + 9) / T); u = ((t + 9) - k * T) / 3.4;   // and a car
-      if (u < 1) { x = lerp(va - 160, vb + 160, u); put(ctx, cars[(k + 1) % 3], x, 236, 1); carLights(ctx, x, 236, 1, na); }
+      if (u < 1) { x = lerp(va - 190, vb + 190, u); putCar(ctx, cars[(k + 1) % 3], x, 236, 1, env); carLights(ctx, x, 236, 1, na * clamp(min(u, 1 - u) * 14, 0, 1)); }
     }, true);
   }
 
@@ -947,7 +1368,6 @@
     g.lineCap = 'butt';
   }
   function paintWagon(g) {
-    ell(g, 0, 1, 26, 3, 'rgba(10,14,26,.25)');
     rr(g, -24, -24, 48, 14, 3, '#d8453c'); rect(g, -24, -24, 48, 3, '#ef6a5e'); rect(g, -22, -14, 44, 2, 'rgba(0,0,0,.15)');
     g.strokeStyle = '#2b2f38'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(24, -14); g.lineTo(31, -30); g.lineTo(27, -32); g.stroke(); g.lineCap = 'butt';
     circ(g, -15, -6, 6.5, '#262a31'); circ(g, -15, -6, 3, '#f1ede4'); circ(g, 15, -6, 6.5, '#262a31'); circ(g, 15, -6, 3, '#f1ede4');
@@ -1063,7 +1483,7 @@
     var trees = [treeSprite(S, 111, 300, LEAF.fresh, true), treeSprite(S, 123, 280, LEAF.pink, false), treeSprite(S, 137, 310, LEAF.deep, false)];
     var backTrees = [treeSprite(S, 151, 330, hazePal(LEAF.deep, '#a8d0c0', 0.22), true, { res: 0.7 }), treeSprite(S, 167, 300, hazePal(LEAF.lime, '#a8d0c0', 0.25), false, { res: 0.7 }),
       treeSprite(S, 171, 290, hazePal(LEAF.gold, '#b8d8c0', 0.18), false, { res: 0.7 })];
-    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); });
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'street'); }, { ink: 2 });
     var clump = S.sprite(64, 44, 32, 42, paintClump);
 
     S.strip({ name: 'woods', p: 0.2, top: 250, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b) {
@@ -1170,14 +1590,7 @@
           ctx.fillStyle = lit('#f2a73b'); ctx.fillRect(x + dir * 6.4 - (dir < 0 ? 3 : 0), y - 4.4, 3, 1.3);
         }
       }
-      if (day > 0.02) for (k = 0; k < (env.reduced ? 3 : 7); k++) {          // butterflies, away from the line
-        x = va + H(k, 911) * (vb - va) * 1.0 + sin(t * 0.6 + k * 1.3) * 36 + sin(t * 1.7 + k * 3) * 9;
-        if (calmAt(x)) continue;
-        y = -24 - H(k, 912) * 54 + sin(t * 1.1 + k * 2) * 12; u = env.reduced ? 0.8 : abs(sin(t * 13 + k * 2));
-        ctx.globalAlpha = day; ctx.fillStyle = lit(['#ff9f43', '#ffffff', '#7fc8ff', '#ffe066'][k % 4]);
-        ctx.beginPath(); ctx.ellipse(x - 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, -0.3, 0, TAU); ctx.ellipse(x + 2.4 * u, y - 1, 2.8 * u + 0.3, 3.2, 0.3, 0, TAU); ctx.fill();
-        ctx.fillStyle = lit('#3a3340'); ctx.fillRect(x - 0.4, y - 3, 0.8, 5);
-      }
+      butterflies(ctx, va, vb, env, 7, -24, 54, 911);
       if (ff > 0.02) {                                    // fireflies at dusk
         ctx.globalCompositeOperation = 'lighter';
         for (k = 0; k < (env.reduced ? 7 : 20); k++) {
@@ -1191,17 +1604,14 @@
       for (i = floor(va / 620) - 1; i * 620 < vb + 620; i++) {               // big trees framing the view
         x = i * 620 + 20 + (H(i, 141) - 0.5) * 60;
         if (calmAt(x)) continue;
-        ctx.fillStyle = 'rgba(40,90,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 16, -10, 76, 7, 0, 0, TAU); ctx.fill();
+        shade(ctx, x + 16, -10, 76, 7, 250, 'rgba(40,90,40,.2)'); caster(S, x, -12, 205, 96);
         putLean(ctx, trees[((i % 3) + 3) % 3], x, -12, 0.95 + H(i, 142) * 0.15, swayAt(x, env) * 7);
       }
     });
 
     S.strip({ name: 'path', p: 1, top: 48, bot: 300, ground: true, rk: 0.25, paint: pavePark });
 
-    S.fn(1, function (ctx, va, vb) {                      // lamps
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1);
-      for (i = floor((va - 176) / 640) - 1; 176 + i * 640 < vb + 100; i++) { x = 176 + i * 640; put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
-    });
+    lampRow(S, lamp, 176, 640);
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: tall grass and flowers leaning over the path edge
       for (var i = floor(va / 120) - 1, x; i * 120 < vb + 120; i++) {
@@ -1217,6 +1627,8 @@
   var WOOD = ['#c9a878', '#c19f6f', '#d2b384', '#bb9868', '#cdae7e'];
   var TOWELS = [['#ff6f7d', '#ffffff'], ['#4fb7d8', '#fff3b0'], ['#ffd24a', '#ff8f4a'], ['#8cd16a', '#ffffff']];
   function shoreY(x) { return SHORE + 5 * ridgeY(x, 71, 420); }
+  /** where the lifeguard tower, the sandcastle and the surfboard rail stand: no palm grows through them */
+  function beachBusy(x) { var m = ((x % 1150) + 1150) % 1150; return (m > 26 && m < 150) || (m > 756 && m < 980); }
 
   /** a flag flying from (x, y); it droops when it rains. pennant = pointed end */
   function flag(ctx, x, y, w, h, col, env, seed, pennant) {
@@ -1268,6 +1680,30 @@
     g.save(); poly(g, [x, y, x + 62, y, x + 74, y + 26, x - 10, y + 26]); g.fillStyle = c[0]; g.fill(); g.clip();
     g.fillStyle = c[1]; for (k = 0; k < 6; k++) { g.beginPath(); g.moveTo(x + 6 + k * 12, y); g.lineTo(x + 11 + k * 12, y); g.lineTo(x + 3 + k * 14.4, y + 26); g.lineTo(x - 3 + k * 14.4, y + 26); g.fill(); }
     g.restore();
+  }
+
+  function paintTower(g) {                                // the lifeguard tower, feet at y = -4 either side of x = 0
+    var x = 0, k;
+    g.strokeStyle = '#b08a5c'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 24, -4); g.lineTo(x - 18, -64); g.moveTo(x + 24, -4); g.lineTo(x + 18, -64); g.moveTo(x - 22, -22); g.lineTo(x + 20, -46); g.moveTo(x + 22, -22); g.lineTo(x - 20, -46); g.stroke();
+    g.lineWidth = 2.2; g.beginPath(); g.moveTo(x + 26, -64); g.lineTo(x + 58, -6); g.moveTo(x + 34, -64); g.lineTo(x + 66, -6); g.stroke(); g.lineCap = 'butt';
+    for (k = 1; k < 6; k++) seg(g, x + 26 + k * 5.4, -64 + k * 9.6, x + 34 + k * 5.4, -64 + k * 9.6, '#b08a5c', 1.6);
+    rect(g, x - 30, -68, 64, 5, '#c9a878'); rect(g, x - 30, -68, 64, 1.4, '#e1c79a');
+    rect(g, x - 24, -106, 48, 38, '#fbf7ee'); rect(g, x - 24, -92, 48, 9, '#e2574c'); rect(g, x + 14, -106, 10, 38, 'rgba(0,0,0,.07)');
+    g.fillStyle = 'rgba(120,100,80,.12)'; for (k = -103; k < -70; k += 5.5) g.fillRect(x - 24, k, 48, 0.8);                  // boards
+    rect(g, x - 14, -103, 16, 12, '#9cc7dc'); rect(g, x - 6.6, -103, 1.2, 12, '#fbf7ee'); poly(g, [x - 14, -95, x - 6, -103, x - 2, -103, x - 14, -91], 'rgba(255,255,255,.35)');
+    poly(g, [x - 32, -104, x + 32, -104, x + 26, -117, x - 22, -119], '#d2493f'); poly(g, [x - 32, -104, x - 22, -119, x - 8, -118.4, x - 14, -104], 'rgba(255,255,255,.16)'); rect(g, x - 32, -105.4, 64, 2.6, '#f4efe2');
+    for (k = -28; k < 32; k += 7) rect(g, x + k, -80, 1.4, 12, '#e1c79a'); rect(g, x - 30, -81, 64, 1.8, '#e1c79a');
+    rect(g, x + 26, -160, 1.6, 56, '#f4f1ea');
+  }
+  function paintBoards(g) {                               // surfboards leaning on a rail, the rail's left post at x = 0
+    var x = 0, k;
+    rect(g, x - 4, -34, 3, 32, '#a98458'); rect(g, x + 66, -34, 3, 32, '#a98458'); rect(g, x - 6, -36, 78, 3.4, '#b99466'); rect(g, x - 6, -36, 78, 1, 'rgba(255,255,255,.22)');
+    for (k = 0; k < 4; k++) {
+      g.save(); g.translate(x + 8 + k * 17, -4); g.rotate(-0.12 + k * 0.07);
+      g.fillStyle = ['#ff8f4a', '#4fb7d8', '#fff6e6', '#8cd16a'][k]; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(-8, -14, -8, -62, 0, -80); g.bezierCurveTo(8, -62, 8, -14, 0, 0); g.fill();
+      g.fillStyle = ['#fff6e6', '#ffd24a', '#ff6f7d', '#ffffff'][k]; g.fillRect(-1.1, -74, 2.2, 70); g.fillStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.ellipse(-2.6, -44, 1.3, 24, 0, 0, TAU); g.fill();
+      g.restore();
+    }
   }
 
   function paveBeach(g, a, b) {
@@ -1326,8 +1762,10 @@
   }
 
   function beach(S) {
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'beach'); }, { ink: 2 });
     S.frontCol = '#dfc48c'; S.wetCol = '#4a3414'; S.puddles = [[18, 78, 230]];
     var palms = [palmSprite(S, 3, 262), palmSprite(S, 8, 236), palmSprite(S, 15, 286)];
+    var tower = S.sprite(104, 164, 34, 162, paintTower), boards = S.sprite(88, 94, 10, 92, paintBoards);
     var warmGrad = null, coolGrad = null;
 
     S.strip({ name: 'sea', p: 0.15, top: 262, bot: -22, res: 0.75, rk: 0, paint: function (g, a, b, S) {
@@ -1389,11 +1827,14 @@
         ctx.globalCompositeOperation = 'lighter'; glow(ctx, k ? '#9fb6ff' : LT.warm > 0.3 ? '#ffb060' : '#fff6d8', sx, HORIZON + 4, 120, u * (k ? 0.3 : 0.4), 12); ctx.globalCompositeOperation = 'source-over';
       }
       ctx.globalAlpha = 1;
-      for (i = floor(va / 520) - 1; i * 520 < vb + 520; i++) {                                                 // sailboats
+      u = env.reduced ? 0 : t * 2.2;                      // the whole fleet drifts along together, so the sea never empties
+      for (i = floor((va - u) / 520) - 1; i * 520 + u < vb + 520; i++) {                                       // sailboats
         if (H(i, 371) < 0.25) continue;
-        f = 0.6 + H(i, 372) * 0.7; x = i * 520 + H(i, 373) * 400 + (env.reduced ? 0 : t * (1.5 + H(i, 374) * 2)); y = HORIZON + 5 + f * 12 + sin(t * 1.1 + i) * 0.5;
+        f = 0.6 + H(i, 372) * 0.7; x = i * 520 + u + H(i, 373) * 400 + sin(t * 0.05 + i * 1.7) * 30; y = HORIZON + 5 + f * 12 + sin(t * 1.1 + i) * 0.5;
         ctx.save(); ctx.translate(x, y); ctx.rotate(sin(t * 0.9 + i * 2) * 0.035); ctx.scale(f, f);
-        ctx.fillStyle = lit('#ffffff', 0.4); ctx.globalAlpha = 0.22; ctx.fillRect(-7, 2, 14, 12); ctx.globalAlpha = 1;
+        ctx.fillStyle = lit('#ffffff', 0.4);              // its sails in the water: a few broken bars, not a block
+        for (k = 0; k < 4; k++) { ctx.globalAlpha = 0.34 - k * 0.07; ctx.fillRect(-8 + k * 1.7 + sin(t * 1.6 + k * 1.9 + i) * 1.2, 3.6 + k * 2.6, 16 - k * 3.4, 1.1); }
+        ctx.globalAlpha = 1;
         ctx.fillStyle = lit(i % 2 ? '#d2493f' : '#3f5a9a'); ctx.beginPath(); ctx.moveTo(-11, -2); ctx.lineTo(11, -2); ctx.lineTo(8, 2.4); ctx.lineTo(-8, 2.4); ctx.closePath(); ctx.fill();
         ctx.fillStyle = lit('#fdfbf4'); ctx.beginPath(); ctx.moveTo(0.8, -24); ctx.lineTo(0.8, -3.4); ctx.lineTo(11, -3.4); ctx.closePath(); ctx.fill();
         ctx.fillStyle = lit(i % 3 ? '#f4efe2' : '#ffd24a'); ctx.beginPath(); ctx.moveTo(-0.8, -20); ctx.lineTo(-0.8, -3.4); ctx.lineTo(-8, -3.4); ctx.closePath(); ctx.fill();
@@ -1441,25 +1882,7 @@
       }
       g.restore();
       for (i = floor(a / 1150) - 1; i * 1150 < b + 300; i++) {
-        x = i * 1150 + 884;                               // lifeguard tower
-        ell(g, x + 14, -4, 46, 6, 'rgba(120,90,40,.22)');
-        g.strokeStyle = '#b08a5c'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 24, -4); g.lineTo(x - 18, -64); g.moveTo(x + 24, -4); g.lineTo(x + 18, -64); g.moveTo(x - 22, -22); g.lineTo(x + 20, -46); g.moveTo(x + 22, -22); g.lineTo(x - 20, -46); g.stroke();
-        g.lineWidth = 2.2; g.beginPath(); g.moveTo(x + 26, -64); g.lineTo(x + 58, -6); g.moveTo(x + 34, -64); g.lineTo(x + 66, -6); g.stroke(); g.lineCap = 'butt';
-        for (k = 1; k < 6; k++) seg(g, x + 26 + k * 5.4, -64 + k * 9.6, x + 34 + k * 5.4, -64 + k * 9.6, '#b08a5c', 1.6);
-        rect(g, x - 30, -68, 64, 5, '#c9a878'); rect(g, x - 30, -68, 64, 1.4, '#e1c79a');
-        rect(g, x - 24, -106, 48, 38, '#fbf7ee'); rect(g, x - 24, -92, 48, 9, '#e2574c'); rect(g, x + 14, -106, 10, 38, 'rgba(0,0,0,.07)');
-        rect(g, x - 14, -103, 16, 12, '#9cc7dc'); rect(g, x - 6.6, -103, 1.2, 12, '#fbf7ee');
-        poly(g, [x - 32, -104, x + 32, -104, x + 26, -117, x - 22, -119], '#d2493f'); rect(g, x - 32, -105.4, 64, 2.6, '#f4efe2');
-        for (k = -28; k < 32; k += 7) rect(g, x + k, -80, 1.4, 12, '#e1c79a'); rect(g, x - 30, -81, 64, 1.8, '#e1c79a');
-        rect(g, x + 26, -160, 1.6, 56, '#f4f1ea');
-        x = i * 1150 + 60;                                // surfboards against a rail
-        ell(g, x + 32, -3, 44, 5, 'rgba(120,90,40,.2)'); rect(g, x - 4, -34, 3, 32, '#a98458'); rect(g, x + 66, -34, 3, 32, '#a98458'); rect(g, x - 6, -36, 78, 3.4, '#b99466');
-        for (k = 0; k < 4; k++) {
-          g.save(); g.translate(x + 8 + k * 17, -4); g.rotate(-0.12 + k * 0.07);
-          g.fillStyle = ['#ff8f4a', '#4fb7d8', '#fff6e6', '#8cd16a'][k]; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(-8, -14, -8, -62, 0, -80); g.bezierCurveTo(8, -62, 8, -14, 0, 0); g.fill();
-          g.fillStyle = ['#fff6e6', '#ffd24a', '#ff6f7d', '#ffffff'][k]; g.fillRect(-1.1, -74, 2.2, 70); g.fillStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.ellipse(-2.6, -44, 1.3, 24, 0, 0, TAU); g.fill();
-          g.restore();
-        }
+        ell(g, i * 1150 + 898, -4, 46, 6, 'rgba(120,90,40,.22)'); ell(g, i * 1150 + 92, -3, 44, 5, 'rgba(120,90,40,.2)');   // the tower's and the surfboards' shade (they stand in front of the surf: sprites)
         x = i * 1150 + 800;                               // sandcastle
         ell(g, x + 4, -3, 30, 4, 'rgba(120,90,40,.2)'); rect(g, x - 18, -16, 40, 14, '#e2c98e'); rect(g, x - 22, -22, 9, 20, '#e8d19a'); rect(g, x + 17, -22, 9, 20, '#d9bf84'); rect(g, x - 5, -30, 14, 16, '#e8d19a');
         for (k = 0; k < 3; k++) rect(g, x - 5 + k * 5.5, -33, 3, 3, '#e8d19a');
@@ -1488,27 +1911,36 @@
       ctx.globalAlpha = 0.4; ctx.lineWidth = 1.3; ctx.beginPath();                                              // the last wave's edge, fading
       for (x = va - 6; x <= vb + 12; x += 12) { y = shoreY(x) + 2.5 + sin(x * 0.06 + 2) * 1.4 + cos(t * 0.75) * 1.5; if (x === va - 6) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
       ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
-      for (i = floor(va / 1150) - 1; i * 1150 < vb + 300; i++) flag(ctx, i * 1150 + 911.6, -159, 26, 15, lit(i % 2 ? '#ffd24a' : '#e2574c'), env, i, false);
+      for (i = floor(va / 1150) - 1; i * 1150 < vb + 300; i++) {                                                // the tower and the boards stand in front of the surf
+        x = i * 1150;
+        if (x + 960 > va && x + 840 < vb) { put(ctx, tower, x + 884, 0, 1); flag(ctx, x + 911.6, -159, 26, 15, lit(i % 2 ? '#ffd24a' : '#e2574c'), env, i, false); }
+        if (x + 140 > va && x + 50 < vb) put(ctx, boards, x + 60, 0, 1);
+      }
       for (i = floor(va / 250) - 1; i * 250 < vb + 250; i++) {
-        x = i * 250 + 30 + H(i, 431) * 120; if (calmAt(x) || H(i, 432) < 0.2) continue;
+        x = i * 250 + 30 + H(i, 431) * 120; if (calmAt(x) || beachBusy(x) || H(i, 432) < 0.2) continue;
         k = ((i % 3) + 3) % 3;
-        ctx.fillStyle = 'rgba(120,90,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 16, -4, 44, 5, 0, 0, TAU); ctx.fill();
+        shade(ctx, x + 16, -4, 44, 5, 200, 'rgba(120,90,40,.2)'); caster(S, x, -5, 170, 58);
         putLean(ctx, palms[k], x, -5, 0.92 + H(i, 433) * 0.16, swayAt(x, env) * 9);
       }
     });
 
     S.strip({ name: 'boardwalk', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveBeach });
 
+    lampRow(S, lamp, 160, 575);                           // either side of the stand, clear of the surfboards, the sandcastle and the tower
+
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: a crab crossing the sand now and then
       if (env.reduced || LT.night > 0.6) return;
       var T = 19, k = floor(env.t / T), u = (env.t - k * T) / 9, x, y, i;
       if (u >= 1) return;
-      x = lerp(va + 60, va + 300, H(k, 441)) + (k % 2 ? -1 : 1) * u * 150; y = 122 + H(k, 442) * 20;
-      if (x > 170 && x < 800) return;
+      x = lerp(va + 60, va + 300, H(k, 441)); y = 122 + H(k, 442) * 20; i = x + (k % 2 ? -1 : 1) * 150;
+      if ((x > 150 && x < 820) || (i > 150 && i < 820)) return;
+      x = lerp(x, i, u); i = clamp(min(u, 1 - u) * 9, 0, 1);   // it digs itself out of the sand, and back in
+      ctx.save(); ctx.translate(x, y + 4); ctx.scale(i, i); ctx.translate(-x, -y - 4);
       ctx.strokeStyle = lit('#c9432f'); ctx.lineWidth = 1.2; ctx.lineCap = 'round';
       for (i = -1; i <= 1; i += 2) { ctx.beginPath(); ctx.moveTo(x + i * 4, y); ctx.lineTo(x + i * 9, y + 2 + sin(env.t * 16 + i) * 1.4); ctx.moveTo(x + i * 3, y + 1); ctx.lineTo(x + i * 7.6, y + 4 - sin(env.t * 16 + i) * 1.4); ctx.moveTo(x + i * 4, y - 1.6); ctx.lineTo(x + i * 8, y - 5.4); ctx.stroke(); }
       ctx.fillStyle = lit('#e2574c'); ctx.beginPath(); ctx.ellipse(x, y, 5.4, 3.5, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(x - 8.4, y - 6.4, 2.2, 0, TAU); ctx.arc(x + 8.4, y - 6.4, 2.2, 0, TAU); ctx.fill();
       ctx.fillStyle = '#1e2430'; ctx.fillRect(x - 2.4, y - 4.6, 1.3, 1.6); ctx.fillRect(x + 1.2, y - 4.6, 1.3, 1.6); ctx.lineCap = 'butt';
+      ctx.restore();
     }, true);
   }
 
@@ -1519,12 +1951,14 @@
   var AWN = [['#e2574c', '#fff6e6'], ['#2f7f8a', '#fff6e6'], ['#f0b445', '#fff6e6'], ['#3f5a9a', '#fff6e6'], ['#5f9e55', '#fff6e6'], ['#d76a9a', '#fff6e6']];
   var SHOPS = ['BAKERY', 'BOOKS', 'CAFE', 'FLORIST', 'RECORDS', 'GELATO', 'TOYS', 'DELI'];
   var GOODS = ['#e2574c', '#f0b445', '#4fb7d8', '#8cd16a', '#d76a9a', '#fff6e6', '#7a5cc0'];
-  var SIGN_FONT = '800 11px ' + FONT, DASH = [3, 4];
+  var SIGN_FONT = '800 11px ' + FONT, DASH = [3, 4], SIGNAL = ['#ff5346', '#ffc13d', '#52e07c'];
   var GLASS = [{ g: ['#5f9fd6', '#86bfe6', '#b9def0'], side: 'rgba(16,44,90,.22)', v: 'rgba(255,255,255,.3)', hz: 'rgba(24,56,104,.2)', sh: 'rgba(255,255,255,.17)' },
     { g: ['#4fa5a8', '#79c6c0', '#b6e4d6'], side: 'rgba(10,60,70,.22)', v: 'rgba(255,255,255,.26)', hz: 'rgba(255,255,255,.3)', sh: 'rgba(255,255,255,.15)' },
     { g: ['#7886cc', '#9fb0e2', '#cfdcf3'], side: 'rgba(30,30,100,.2)', v: 'rgba(255,255,255,.3)', hz: 'rgba(40,44,120,.18)', sh: 'rgba(255,255,255,.18)' }];
   var GLASS_WARM = { g: ['#ff8f6b', '#ffb37a', '#ffdca4'], side: 'rgba(120,40,70,.2)', v: 'rgba(255,246,220,.32)', hz: 'rgba(150,60,50,.18)', sh: 'rgba(255,250,228,.34)' };
 
+  /** most signs burn steadily; a few have a tube that stutters */
+  function neonFlicker(B, t, i, env) { return env.reduced || H(B.sd, 31) > 0.3 ? 1 : (sin(t * 23 + i) > 0.86 || sin(t * 3.1 + i) > 0.97 ? 0.45 : 1); }
   /** the plaza opens up behind the stand: three lots in every twelve are left empty */
   function dGap(i) { var m = ((i % 12) + 12) % 12; return m >= 2 && m <= 4; }
   function dShop(i) {
@@ -1712,8 +2146,9 @@
     crown(g, x, -33, 11, 12, seed, LEAF.hedge);
   }
 
-  function pavePlaza(g, a, b) {
+  function pavePlaza(g, a, b, S) {
     var i, j, x, k, y, r, B, rows = [7, 22, 40, 62, 83], tw, off, px;
+    for (i = floor((a - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < b + DPITCH; i++) if (!dGap(i)) S.wash(DOFF + i * DPITCH + DPITCH / 2, 14, 96, 22, '#ffc070', 0.6, 0.22);   // light from the shop windows
     // back edge: planters behind the stand and the line, bollards by the fountain, cafe tables and pots by the shops
     for (j = floor(a / DGAP) - 1; j * DGAP < b + 200; j++) {
       x = j * DGAP + 270;
@@ -1732,7 +2167,8 @@
     for (i = floor((a - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < b + DPITCH; i++) {
       if (dGap(i)) continue;
       B = dShop(i); if (B.calm) continue;
-      topiary(g, B.door - 9, i + 5); topiary(g, B.door + 41, i + 6);
+      if (B.door - 9 > B.x0 + 14) topiary(g, B.door - 9, i + 5);       // a pot either side of the door, but none crowding the next shop's
+      if (B.door + 41 < B.x1 - 14) topiary(g, B.door + 41, i + 6);
       if (B.kind === 0 || B.kind === 2 || B.kind === 5) bistro(g, B.door > B.x0 + 60 ? B.x0 + 38 : B.x1 - 46);
       else if (B.kind === 1 || B.kind === 4) { x = B.door > B.x0 + 60 ? B.x0 + 30 : B.x1 - 34; rr(g, x - 8, -27, 16, 24, 2, '#2b6fb0'); rect(g, x - 6, -24, 12, 8, '#dfeaf2'); rect(g, x - 6, -3, 2, 3, '#22252c'); rect(g, x + 4, -3, 2, 3, '#22252c'); rect(g, x - 8, -27, 16, 1.4, 'rgba(255,255,255,.3)'); }
     }
@@ -1789,12 +2225,11 @@
   }
 
   function downtown(S) {
-    S.frontCol = '#3f444f'; S.puddles = [[16, 80, 170], [122, 190, 230]];
+    S.frontCol = '#3f444f'; S.puddles = [[16, 80, 170], [122, 190, 230]]; S.gutter = WALK + 15;
     var hi = S.dpr > 1.5 ? 0.62 : 0.9;
-    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'city'); });
-    var signal = S.sprite(34, 204, 20, 200, paintSignal);
+    var lamp = S.sprite(40, 162, 8, 160, function (g) { paintLamp(g, 'city'); }, { ink: 2 });
+    var signal = S.sprite(34, 204, 20, 200, paintSignal, { ink: 2 });
     var cars = [carSprite(S, '#f2c230', 'taxi'), carSprite(S, '#f2c230', 'taxi'), carSprite(S, '#d9dde3', 'car'), carSprite(S, '#3f5a9a', 'car'), carSprite(S, '#c64a43', 'car'), carSprite(S, '#2f3440', 'van'), carSprite(S, '#f4f1ea', 'van')];
-    var planeT = [0, 0];
 
     S.strip({ name: 'far skyline', p: 0.16, top: 400, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b, S) {
       var i, x, w, h, k, y, row, c0, c1, m;
@@ -1817,6 +2252,24 @@
       g.fillStyle = vgrad(g, -110, 12, 'rgba(222,232,242,0)', 'rgba(222,232,242,.7)'); g.fillRect(a, -110, b - a, 122);
     } });
 
+    S.fn(0.16, function (ctx, va, vb, env, S, view) {     // a plane crossing high over the city now and then, drawing a line of vapour
+      var T = 44, n = floor(env.t / T), u = (env.t - n * T) / 24, dir = n % 2 ? -1 : 1, span = vb - va + 420, a = (1 - LT.wet * 2) * (1 - 0.8 * SS.smooth((LT.cloud - 0.4) / 0.4)), x, y, k, len;
+      if (env.reduced || u >= 1 || a <= 0.02) return;
+      x = dir > 0 ? va - 210 + u * span : vb + 210 - u * span; y = -view.groundY / view.scale * (0.7 + 0.16 * H(n, 991)) - u * 26; len = min(300, u * span);
+      ctx.strokeStyle = lit('#ffffff', 0.6); ctx.lineCap = 'round';
+      for (k = 0; k < 8; k++) {                           // the trail widens and thins behind it
+        ctx.globalAlpha = a * 0.55 * (1 - k / 8) * (1 - LT.night * 0.7); ctx.lineWidth = 1.2 + k * 0.55;
+        ctx.beginPath(); ctx.moveTo(x - dir * (7 + k * len / 8), y + k * 3.25 * 26 / span * len / 8); ctx.lineTo(x - dir * (7 + (k + 1) * len / 8), y + (k + 1) * 3.25 * 26 / span * len / 8); ctx.stroke();
+      }
+      ctx.lineCap = 'butt'; ctx.globalAlpha = a; ctx.fillStyle = lit('#f4f7fb');
+      ctx.beginPath(); ctx.ellipse(x, y, 9, 1.9, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + dir * 1, y); ctx.lineTo(x - dir * 5, y + 6.4); ctx.lineTo(x - dir * 2.4, y + 6.4); ctx.lineTo(x + dir * 4.4, y); ctx.fill();   // near wing
+      ctx.beginPath(); ctx.moveTo(x - dir * 6.4, y); ctx.lineTo(x - dir * 10.4, y - 4.6); ctx.lineTo(x - dir * 8.4, y - 4.6); ctx.lineTo(x - dir * 4, y); ctx.fill();   // tail fin
+      ctx.fillStyle = lit('#c9d2de'); ctx.beginPath(); ctx.moveTo(x + dir * 2, y - 0.6); ctx.lineTo(x - dir * 1.6, y - 4); ctx.lineTo(x, y - 4); ctx.lineTo(x + dir * 4.4, y - 0.6); ctx.fill();   // far wing
+      if (LT.night > 0.3 && sin(env.t * 6) > 0.2) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, '#ff5a4a', x - dir * 9, y - 4.6, 7, a); ctx.globalCompositeOperation = 'source-over'; }
+      ctx.globalAlpha = 1;
+    });
+
     var towers = { name: 'towers', p: 0.42, top: 474, bot: 12, res: hi, rk: 0.6, paint: function (g, a, b, S) {
       for (var i = floor(a / 150) - 2, T; i * 150 < b + 160; i++) { T = dTower(i); if (!T.skip) tower(g, S, T, false); }
       g.fillStyle = vgrad(g, -100, 12, 'rgba(216,228,240,0)', 'rgba(216,228,240,.62)'); g.fillRect(a, -100, b - a, 112);
@@ -1833,7 +2286,7 @@
       bl = clamp((LT.night - 0.25) * 4, 0, 1);
       for (i = floor(va / 150) - 2; i * 150 < vb + 160; i++) {
         T = dTower(i); if (T.skip) continue;
-        if (T.st === 0 && H(T.sd, 70) < 0.5 && LT.wet < 0.5) smoke(ctx, T.x + T.w * 0.3, -T.h - 15, env, i, 1.5);
+        if (T.st === 0 && H(T.sd, 70) < 0.5) smoke(ctx, T.x + T.w * 0.3, -T.h - 15, env, i, 1.5);
         if (bl > 0.02 && T.h > 300) {
           ctx.globalCompositeOperation = 'lighter';
           glow(ctx, '#ff4a3a', T.st === 1 ? T.x + T.w / 2 : T.x + T.w * (T.st === 2 ? 1 : 0.7), -T.h - (T.st === 1 ? 46 : T.st === 2 ? 30 : 34), 9, bl * (env.reduced ? 0.7 : 0.25 + 0.75 * max(0, sin(t * 2.2 + i * 1.7))));
@@ -1843,7 +2296,7 @@
       flock(ctx, va, vb, env, 27, -350, -250, 7, lit('#56607a'));
     });
 
-    S.strip({ name: 'avenue', p: 0.7, top: 350, bot: 8, res: 0.8, rk: 0.5, paint: function (g, a, b, S) {
+    S.strip({ name: 'avenue', p: 0.7, top: 350, bot: 8, res: 0.8, rk: 0.5, glint: true, paint: function (g, a, b, S) {
       var i, x, w = 125, h, c, k, y, r, wx;
       for (i = floor(a / 124) - 1; i * 124 < b + 124; i++) {
         x = i * 124; h = 150 + floor(H(i, 701) * 5) * 22; c = mixHex(CITY_WALLS[(((i * 3 + 2) % 7) + 7) % 7], HZ, 0.52);
@@ -1885,7 +2338,7 @@
       }
     });
 
-    S.strip({ name: 'shops', p: 1, top: 322, bot: 2, paint: function (g, a, b, S) {
+    S.strip({ name: 'shops', p: 1, top: 322, bot: 2, glint: true, paint: function (g, a, b, S) {
       var i, j, x, k;
       for (j = floor(a / DGAP) - 1; j * DGAP < b + 200; j++) {     // the open plaza and its fountain
         x = j * DGAP + 270;
@@ -1905,9 +2358,8 @@
         try { ctx.letterSpacing = '2.5px'; } catch (e) { /* no tracking */ }
         for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) {
           if (dGap(i)) continue;
-          B = dShop(i); fl = env.reduced || H(B.sd, 31) > 0.3 ? 1 : (sin(t * 23 + i) > 0.86 || sin(t * 3.1 + i) > 0.97 ? 0.45 : 1);
+          B = dShop(i); fl = neonFlicker(B, t, i, env);
           ctx.globalAlpha = na * fl * (B.calm ? 0.7 : 1); ctx.fillStyle = B.neon; ctx.fillText(SHOPS[B.kind], B.x0 + DPITCH / 2 + 1.2, -82);
-          ctx.globalCompositeOperation = 'lighter'; glow(ctx, B.neon, B.x0 + DPITCH / 2, -82, 52, na * fl * (B.calm ? 0.2 : 0.34), 17); ctx.globalCompositeOperation = 'source-over';
         }
         try { ctx.letterSpacing = '0px'; } catch (e2) { /* same */ }
         ctx.globalAlpha = 1;
@@ -1934,8 +2386,9 @@
         for (k = 0; k < 8; k++) { u = env.reduced ? 0.6 : sin(t * (2 + H(k, 771)) + k * 2.1); if (u > 0) { ctx.globalAlpha = u * 0.8; ctx.fillRect(x - 48 + H(k, 772) * 96, y - 4 + H(k, 773) * 9, 4 + H(k, 774) * 5, 0.9); } }
         ctx.globalAlpha = 1;
         puff(ctx, x, y - 2, 16, 0.3); puff(ctx, x - 22, y - 1, 9, 0.22); puff(ctx, x + 24, y - 1, 9, 0.22); ctx.globalAlpha = 1;
-        if (LT.wet < 0.3) for (k = 0; k < 3; k++) {                                                                  // pigeons
+        if (LT.wet < 0.34) for (k = 0; k < 3; k++) {                                                                 // pigeons
           var px = x + [-52, 44, 57][k], py = y + [3.5, 5, 2.5][k], dir = k ? -1 : 1, bob = env.reduced ? 0 : max(0, sin(t * (2.6 + k * 0.7) + k * 2)) * 2.2;
+          ctx.globalAlpha = clamp((0.34 - LT.wet) * 7, 0, 1);
           ctx.fillStyle = lit(k === 1 ? '#8b93a6' : '#6f7a90'); ctx.beginPath(); ctx.ellipse(px, py - 4, 5, 3.1, dir * -0.2, 0, TAU); ctx.fill();
           ctx.beginPath(); ctx.moveTo(px - dir * 4, py - 5); ctx.lineTo(px - dir * 9, py - 2.6); ctx.lineTo(px - dir * 3.4, py - 2.4); ctx.fill();
           ctx.fillStyle = lit('#56607a'); ctx.beginPath(); ctx.arc(px + dir * 4, py - 7.6 + bob, 2.2, 0, TAU); ctx.fill();
@@ -1946,40 +2399,55 @@
       }
     });
 
+    S.lightFn(1, function (ctx, va, vb, env) {            // the neon names' glow, and the fountain's
+      var t = env.reduced ? 2 : env.t, na = clamp((LT.night - 0.26) * 5, 0, 1), i, B, fl, x;
+      if (na <= 0.02) return;
+      ctx.globalCompositeOperation = 'lighter';
+      for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) {
+        if (dGap(i)) continue;
+        B = dShop(i); fl = neonFlicker(B, t, i, env);
+        glow(ctx, B.neon, B.x0 + DPITCH / 2, -82, 56, na * fl * (B.calm ? 0.16 : 0.3), 18);
+      }
+      for (i = floor(va / DGAP) - 1; i * DGAP < vb + 200; i++) { x = i * DGAP + 270 + FOUNT; if (x > va - 90 && x < vb + 90) glow(ctx, '#7fe0ff', x, -30, 74, na * 0.28, 40); }
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    });
+
     S.strip({ name: 'plaza', p: 1, top: 52, bot: 300, ground: true, rk: 0.25, paint: pavePlaza });
 
-    S.fn(1, function (ctx, va, vb, env) {                 // light spilling from the shops, lamps, the traffic signal
-      var i, x, a = clamp((LT.night - 0.3) * 6, 0, 1), sa = clamp((LT.night - 0.22) * 5, 0, 1), t = env.reduced ? 0 : env.t, ph, k;
-      if (sa > 0.02) {
-        ctx.globalCompositeOperation = 'lighter';
-        for (i = floor((va - DOFF) / DPITCH) - 1; DOFF + i * DPITCH < vb + DPITCH; i++) if (!dGap(i)) glow(ctx, '#ffc978', DOFF + i * DPITCH + DPITCH / 2, 16, 96, sa * 0.26, 20);
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      }
-      for (i = floor((va - 150) / 600) - 1; 150 + i * 600 < vb + 100; i++) { x = 150 + i * 600; put(ctx, lamp, x, 3, 1); lampGlow(ctx, x + 18, -136, a, 30); }
-      for (i = floor(va / DGAP) - 1; i * DGAP < vb + 200; i++) {
+    lampRow(S, lamp, DOFF + DPITCH, DPITCH * 4);          // on the seams between shops, so no lamp stands in front of a shop's name
+    function signalNow(env, i) { var ph = ((env.reduced ? 0 : env.t) + i * 3) % 15; return ph < 6.5 ? 2 : ph < 8 ? 1 : 0; }   // green, amber, red
+    S.fn(1, function (ctx, va, vb, env) {                 // the traffic signal
+      for (var i = floor(va / DGAP) - 1, x, k; i * DGAP < vb + 200; i++) {
         x = i * DGAP + 962; if (x < va - 40 || x > vb + 40) continue;
-        put(ctx, signal, x, 3, 1);
-        ph = (t + i * 3) % 15; k = ph < 6.5 ? 2 : ph < 8 ? 1 : 0;      // green, amber, red
-        ctx.fillStyle = ['#ff5346', '#ffc13d', '#52e07c'][k]; ctx.beginPath(); ctx.arc(x, -183 + k * 14, 4.6, 0, TAU); ctx.fill();
-        ctx.fillStyle = k === 0 ? '#52e07c' : '#ff5346'; ctx.fillRect(x - 11, -93 + (k === 0 ? 5.5 : 0), 5, 5);
-        ctx.globalCompositeOperation = 'lighter'; glow(ctx, ['#ff5346', '#ffc13d', '#52e07c'][k], x, -183 + k * 14, 15 + LT.night * 12, 0.5 + LT.night * 0.4);
+        cast(ctx, signal, x, 3, 1); wetTwin(ctx, signal, x, 3); put(ctx, signal, x, 3, 1); k = signalNow(env, i);
+        ctx.fillStyle = SIGNAL[k]; ctx.beginPath(); ctx.arc(x, -183 + k * 14, 4.6, 0, TAU); ctx.fill();
+        ctx.fillStyle = k === 0 ? SIGNAL[2] : SIGNAL[0]; ctx.fillRect(x - 11, -93 + (k === 0 ? 5.5 : 0), 5, 5);
+        ctx.globalCompositeOperation = 'lighter'; glow(ctx, SIGNAL[k], x, -183 + k * 14, 15, 0.5 * (1 - LT.night));       // by day; the night's glow is in the light pass
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
+    });
+    S.lightFn(1, function (ctx, va, vb, env) {            // the signal's colour glowing in the dark
+      ctx.globalCompositeOperation = 'lighter';
+      for (var i = floor(va / DGAP) - 1, x, k; i * DGAP < vb + 200; i++) {
+        x = i * DGAP + 962; if (x < va - 40 || x > vb + 40) continue;
+        k = signalNow(env, i); glow(ctx, SIGNAL[k], x, -183 + k * 14, 27, 0.9 * LT.night);
+      }
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     });
 
     S.fn(1, function (ctx, va, vb, env) {                 // FRONT: steam off a manhole, traffic both ways
       var t = env.t, na = clamp((LT.night - 0.25) * 5, 0, 1), j, k, u, x, n, im, tt;
-      for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 62; if (x > va - 60 && x < vb + 60 && LT.wet < 0.6) smoke(ctx, x, 144, env, j + 5, 1.05); }
+      for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 62; if (x > va - 60 && x < vb + 60) smoke(ctx, x, 144, env, j + 5, 1.05); }
       if (env.reduced) {                                  // nothing sweeping past: a cab waits at the kerb instead
-        for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 150; if (x > va - 150 && x < vb + 150) { put(ctx, cars[0], x, 172, 1); carLights(ctx, x, 172, 1, na * 0.6); } }
+        for (j = floor(va / DGAP) - 1; j * DGAP < vb + 200; j++) { x = j * DGAP + 150; if (x > va - 150 && x < vb + 150) { putCar(ctx, cars[0], x, 172, 1, env); carLights(ctx, x, 172, 1, na * 0.6); } }
         return;
       }
       for (k = 0; k < 4; k++) {                           // two streams a lane; a lane shares one speed so nobody overtakes
         var near = k > 1, T = near ? 8.4 : 7, dur = near ? 3.0 : 3.5;
         tt = t + [0, 3.1, 1.3, 5.2][k]; n = floor(tt / T); u = (tt - n * T) / dur;
         if (u >= 1 || H(n, 950 + k) < 0.12) continue;
-        im = cars[floor(H(n, 960 + k) * cars.length)]; x = lerp(va - 160, vb + 160, near ? 1 - u : u);
-        if (near) { putFlip(ctx, im, x, 252, 1); carLights(ctx, x, 252, -1, na); } else { put(ctx, im, x, 174, 1); carLights(ctx, x, 174, 1, na); }
+        im = cars[floor(H(n, 960 + k) * cars.length)]; x = lerp(va - 190, vb + 190, near ? 1 - u : u);
+        putCar(ctx, im, x, near ? 252 : 174, near ? -1 : 1, env); carLights(ctx, x, near ? 252 : 174, near ? -1 : 1, na * clamp(min(u, 1 - u) * 14, 0, 1));
       }
     }, true);
   }
@@ -2092,6 +2560,8 @@
     valance(g, cx - 100, cx + 100, -147, 8.4, CCREAM, CRED);
     bulbRow(g, S, cx - 94, cx + 94, -149.4, 11.75, 0.03);
     rect(g, cx - 1, -216, 2, 19, '#d99a2e'); circ(g, cx, -198.6, 4.4, CGOLD); circ(g, cx - 1.2, -199.8, 1.4, '#ffe9b0');
+    S.light(cx - 90, -136, 180, 122, { thr: 0.08, c: '#ffd493', k: 0.2 });                                           // lit from inside after dark
+    S.wash(cx, -84, 150, 110, '#ffb95e', 0.6, 0.05);
   }
 
   function paintBigTop(g, S, cx, j) {
@@ -2105,7 +2575,8 @@
     g.fillStyle = vgrad(g, -12, 0, 'rgba(40,20,70,0)', 'rgba(40,20,70,.18)'); g.fillRect(cx - hw, -12, 2 * hw, 12);
     g.fillStyle = CPLUM; g.beginPath(); g.moveTo(cx - 25, 0); g.lineTo(cx - 25, -40); g.quadraticCurveTo(cx, -62, cx + 25, -40); g.lineTo(cx + 25, 0); g.fill();   // the way in
     g.fillStyle = vgrad(g, -50, 0, 'rgba(255,190,110,.12)', 'rgba(255,190,110,.4)'); g.fillRect(cx - 14, -44, 28, 44);
-    S.light(cx - 15, -45, 30, 45, { thr: 0.08, c: '#ffcf80', k: 0.7, g: 76, gc: '#ffb04e' });
+    S.light(cx - 15, -47, 30, 47, { thr: 0.08, c: '#ffcf80', k: 0.7, g: 76, gc: '#ffb04e', arch: true });
+    S.wash(cx, -50, 140, 100, '#ffa95a', 0.55);
     for (k = -1; k <= 1; k += 2) { g.fillStyle = mixHex(c1, '#2a1030', 0.18); g.beginPath(); g.moveTo(cx + k * 25, -41); g.quadraticCurveTo(cx + k * 8, -50, cx + k * 5, -50); g.quadraticCurveTo(cx + k * 9, -22, cx + k * 21, 0); g.lineTo(cx + k * 25, 0); g.fill(); rect(g, cx + k * 17 - 3, -24, 6, 2, CGOLD); }
     fairSign(g, cx, -78, 62, 14, 'BIG TOP', CPLUM, '#ffe9a8');
     bulbRow(g, S, cx - 28, cx + 28, -80.6, 8, 0.04);
@@ -2126,6 +2597,7 @@
       circ(g, x, -63.4, 6.4, pc); circ(g, x, -72, 4.6, pc); circ(g, x - 3.6, -75.6, 1.8, pc); circ(g, x + 3.6, -75.6, 1.8, pc); circ(g, x - 1.5, -72.6, 0.7, '#2a2030'); circ(g, x + 1.5, -72.6, 0.7, '#2a2030'); ell(g, x, -70.4, 1.6, 1.1, 'rgba(255,255,255,.6)');
     }
     S.light(cx - 62, -112, 124, 76, { thr: 0.08, c: '#ffd98a', k: 0.3, g: 84, gc: '#ffb95e' });
+    S.wash(cx, -66, 112, 96, '#ffc978', 0.6);
     for (k = -1; k <= 1; k += 2) { x = cx + k * 63; rect(g, x - 3, -116, 6, 116, '#fbf6ea'); g.fillStyle = CRED; for (var y = -114; y < -6; y += 10) { g.beginPath(); g.moveTo(x - 3, y); g.lineTo(x + 3, y + 5); g.lineTo(x + 3, y + 9); g.lineTo(x - 3, y + 4); g.fill(); } rect(g, x + 1.6, -116, 1.4, 116, 'rgba(0,0,0,.1)'); }
     stripes(g, cx - 68, cx + 68, -34, 0, 12.4, CCREAM, c1);
     g.fillStyle = vgrad(g, -34, 0, 'rgba(40,20,70,.2)', 'rgba(40,20,70,0)', 'rgba(40,20,70,.14)'); g.fillRect(cx - 68, -34, 136, 34);
@@ -2150,6 +2622,7 @@
     g.fillStyle = CPLUM; g.beginPath(); g.moveTo(cx - 3, -52); g.lineTo(cx + 16, 0); g.lineTo(cx - 22, 0); g.fill();
     g.fillStyle = mixHex(c1, '#ffffff', 0.25); g.beginPath(); g.moveTo(cx - 3, -52); g.quadraticCurveTo(cx - 14, -30, cx - 30, -10); g.lineTo(cx - 22, 0); g.fill();
     S.light(cx - 14, -30, 22, 30, { thr: 0.1, c: '#ffcf80', k: 0.5, g: 50, gc: '#ffb04e' });
+    S.wash(cx, -34, 96, 76, '#ffb95e', 0.5);
     tentRoof(g, cx, top, hw + 6, eave, c1, CCREAM, 10);
     valance(g, cx - hw - 6, cx + hw + 6, eave, 6.8, c1, CCREAM);
     rect(g, cx - 0.8, top - 26, 1.6, 27, '#ece6da'); circ(g, cx, top - 0.4, 3, CGOLD);
@@ -2161,6 +2634,7 @@
     g.fillStyle = hgrad(g, cx - 27, cx + 27, 'rgba(255,255,255,.1)', 'rgba(255,255,255,0)', 'rgba(40,20,70,.2)'); g.fillRect(cx - 27, -92, 54, 92);
     g.fillStyle = CPLUM; g.beginPath(); g.moveTo(cx - 15, -40); g.lineTo(cx - 15, -62); g.quadraticCurveTo(cx, -80, cx + 15, -62); g.lineTo(cx + 15, -40); g.fill();
     S.light(cx - 13, -62, 26, 22, { thr: 0.1, c: '#ffd98a', k: 0.7, g: 30 });
+    S.wash(cx, -50, 56, 70, '#ffc978', 0.5);
     rect(g, cx - 19, -41, 38, 4, '#c79a66'); rect(g, cx - 19, -41, 38, 1.2, '#e1bd8c');
     fairSign(g, cx, -30, 48, 13, 'TICKETS', CBLUE, '#fff6d8');
     rect(g, cx - 31, -96, 62, 5, CGOLD);
@@ -2169,8 +2643,12 @@
     rect(g, cx - 0.8, -150, 1.6, 17, '#ece6da'); circ(g, cx, -134.6, 2.8, CGOLD);
   }
 
-  function paveCarnival(g, a, b) {
+  function paveCarnival(g, a, b, S) {
     var i, x, k, y, an, CONF = ['#ff6f7d', '#ffd24a', '#4fb7d8', '#8cd16a', '#c58cff', '#ffffff'];
+    for (i = floor((a - POLE0) / POLE_GAP) - 1; POLE0 + i * POLE_GAP < b + POLE_GAP; i++) S.wash(POLE0 + (i + 0.5) * POLE_GAP, 30, 175, 38, '#ffc070', 0.6, 0.05);   // light pooling under the strings of bulbs
+    for (i = floor(a / CPER) - 1; i * CPER < b + 400; i++) {                                                        // and spilling out of the tents
+      x = i * CPER; S.wash(x + 888, 14, 80, 20, '#ffb04e', 0.8); S.wash(x + 95, 12, 136, 22, '#ffc978', 0.6); S.wash(x + 1112, 12, 100, 20, '#ffc978', 0.6); S.wash(x + 1284, 12, 58, 15, '#ffb95e', 0.6);
+    }
     for (x = floor(a / 9) * 9; x < b + 9; x += 9) {       // grass creeping out from under the fence
       i = x / 9; ell(g, x, -0.5, 5 + H(i, 1001) * 4, 1.5 + H(i, 1002) * 1.8, '#86b862');
       if (!calmAt(x) && H(i, 1003) < 0.22) tuft(g, x, 1, 3.4 + H(i, 1004) * 2, '#6ea552');
@@ -2207,7 +2685,6 @@
 
   function paintBale(g) {                                 // sits on 0,0
     var k;
-    ell(g, 2, 1, 27, 3.4, 'rgba(30,60,30,.3)');
     g.fillStyle = vgrad(g, -27, 0, '#f0d47c', '#d9b558'); rr(g, -24, -27, 48, 27, 4); g.fill();
     g.strokeStyle = 'rgba(150,110,40,.45)'; g.lineWidth = 0.7; for (k = 0; k < 16; k++) { g.beginPath(); g.moveTo(-22 + H(k, 1201) * 40, -25 + H(k, 1202) * 22); g.lineTo(-22 + H(k, 1201) * 40 + 5, -24 + H(k, 1202) * 22); g.stroke(); }
     g.strokeStyle = 'rgba(255,244,200,.7)'; for (k = 0; k < 10; k++) { g.beginPath(); g.moveTo(-22 + H(k, 1203) * 40, -25 + H(k, 1204) * 22); g.lineTo(-22 + H(k, 1203) * 40 + 4, -25.4 + H(k, 1204) * 22); g.stroke(); }
@@ -2215,7 +2692,6 @@
   }
   function paintBarrel(g) {
     var k;
-    ell(g, 2, 1, 17, 3, 'rgba(30,60,30,.3)');
     g.save(); g.beginPath(); g.moveTo(-12, 0); g.quadraticCurveTo(-16.5, -19, -12, -38); g.lineTo(12, -38); g.quadraticCurveTo(16.5, -19, 12, 0); g.closePath(); g.clip();
     for (k = 0; k < 7; k++) rect(g, -16 + k * 4.7, -40, 4.8, 42, k % 2 ? CCREAM : CRED);
     g.fillStyle = hgrad(g, -16, 16, 'rgba(255,255,255,.2)', 'rgba(255,255,255,0)', 'rgba(40,20,70,.3)'); g.fillRect(-17, -40, 34, 42);
@@ -2224,7 +2700,6 @@
   }
   function paintCrate(g) {
     var k;
-    ell(g, 2, 1, 22, 3, 'rgba(30,60,30,.3)');
     circ(g, -5, -30, 7.6, '#c9925e'); circ(g, -10.6, -36, 2.8, '#c9925e'); circ(g, 0.6, -36, 2.8, '#c9925e'); circ(g, -7.4, -31, 0.9, '#2a2030'); circ(g, -2.6, -31, 0.9, '#2a2030'); ell(g, -5, -27.6, 2.6, 1.8, '#f0d9b8');
     circ(g, 9, -27, 5.6, '#ffd24a'); poly(g, [13.6, -27.6, 18, -26, 13.6, -24.6], '#ff9f43'); circ(g, 10.6, -28.6, 0.8, '#2a2030');
     rect(g, -18, -24, 36, 24, '#c79a66'); rect(g, -18, -24, 36, 3, '#e1bd8c');
@@ -2252,8 +2727,18 @@
   function carnival(S) {
     S.frontCol = '#5f9d58'; S.wetCol = '#1a2a1c'; S.puddles = [[18, 78, 200]];
     var R = WHEEL_R, wheel = S.sprite(2 * R + 20, 2 * R + 20, R + 10, R + 10, function (g) { paintWheel(g, R); }, { rk: 0, nk: 0.7, res: S.dpr > 1.5 ? 0.8 : 1 });
-    var horses = [S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#fbf6ee', CRED); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#f1d9b0', CBLUE); }), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#e9e3f2', '#8a5cc0'); })];
-    var bale = S.sprite(60, 36, 30, 32, paintBale), barrel = S.sprite(40, 46, 20, 42, paintBarrel), crate = S.sprite(48, 46, 24, 42, paintCrate);
+    var lamplit = { nk: 0.4 };                            // the carousel's own lights keep its horses bright after dark
+    var horses = [S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#fbf6ee', CRED); }, lamplit), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#f1d9b0', CBLUE); }, lamplit), S.sprite(50, 46, 25, 24, function (g) { paintHorse(g, '#e9e3f2', '#8a5cc0'); }, lamplit)];
+    var bale = S.sprite(60, 36, 30, 32, paintBale, { ink: 2.5 }), barrel = S.sprite(40, 46, 20, 42, paintBarrel, { ink: 2.5 }), crate = S.sprite(48, 46, 24, 42, paintCrate, { ink: 2.5 });
+    var bulbGlow = [], bi, bj;                           // the glow of every third bulb on a string, for each of the 8 colour orders
+    function bulbPaint(ph, grp) {
+      return function (g) {
+        g.globalCompositeOperation = 'lighter';
+        for (var i = grp, u, x, y; i < 17; i += 3) { u = (i + 0.5) / 17; x = POLE_GAP * u; y = 120 * u * (1 - u) + 2.4; glow(g, BULB[(i + ph) % 8], x, y, 10, 0.9); glow(g, '#fffbe6', x, y, 3, 1); }
+        g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      };
+    }
+    for (bi = 0; bi < 8; bi++) { bulbGlow[bi] = []; for (bj = 0; bj < 3; bj++) bulbGlow[bi][bj] = S.sprite(POLE_GAP + 24, 60, 12, 12, bulbPaint(bi, bj), { nk: 0, rk: 0 }); }
 
     S.strip({ name: 'fairground hills', p: 0.18, top: 290, bot: 12, res: 0.5, rk: 0.3, paint: function (g, a, b, S) {
       var j, k, x, y, u, x0, W = 470, L, y1;
@@ -2289,23 +2774,29 @@
       flock(ctx, va, vb, env, 37, -360, -270, 5, lit('#5a5f7a'));
     });
 
-    S.fn(0.5, function (ctx, va, vb, env) {               // the big wheel
-      var t = env.reduced ? 3 : env.t, rot = t * 0.105, na = clamp((LT.night - 0.05) * 5, 0, 1), j, x, k, a, i, u, y = WHEEL_Y;
+    var wheelSlot = {}, HR = R * 1.3 + 4;
+    function wheelArt(ctx, env, rot, na, t) {             // hub at 0,0; the legs run down to the ground
+      var k, a, i, u, gy = 6 - WHEEL_Y;
+      ctx.lineCap = 'round'; ctx.strokeStyle = lit('#a9b2c8'); ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-54, gy); ctx.moveTo(0, 0); ctx.lineTo(54, gy); ctx.stroke();
+      ctx.save(); ctx.rotate(rot); put(ctx, wheel, 0, 0, 1); ctx.restore();
+      for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; gondola(ctx, cos(a) * R, sin(a) * R, BAL[k % 6], na); }
+      ctx.strokeStyle = lit('#e3e8f1'); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-78, gy); ctx.moveTo(0, 0); ctx.lineTo(78, gy); ctx.stroke();
+      ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(-78 * 0.5, gy * 0.5); ctx.lineTo(78 * 0.5, gy * 0.5); ctx.moveTo(-78 * 0.78, gy * 0.78); ctx.lineTo(78 * 0.78, gy * 0.78); ctx.stroke(); ctx.lineCap = 'butt';
+      ctx.fillStyle = lit('#d99a2e'); ctx.beginPath(); ctx.arc(0, 0, 8, 0, TAU); ctx.fill(); ctx.fillStyle = lit('#ffd978'); ctx.beginPath(); ctx.arc(0, 0, 4.6, 0, TAU); ctx.fill();
+      if (na > 0.02) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (i = 0; i < 36; i++) { a = rot + i * TAU / 36; u = env.reduced ? 0.8 : 0.35 + 0.65 * max(0, sin(t * 2.6 - i * TAU / 12)); glow(ctx, i % 3 === 0 ? '#ff8ac2' : i % 3 === 1 ? '#ffe9a8' : '#8ed6ff', cos(a) * R, sin(a) * R, 8.5, na * u); }
+        for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; for (i = 1; i <= 3; i++) { u = env.reduced ? 0.7 : 0.3 + 0.7 * max(0, sin(t * 3.2 - i * 1.3)); glow(ctx, i === 2 ? '#ff8ac2' : '#ffe9a8', cos(a) * R * i * 0.26, sin(a) * R * i * 0.26, 6.5, na * u); } }
+        glow(ctx, '#ffd98f', 0, 0, 36, na * 0.9); glow(ctx, '#ff9ac1', 0, 0, R * 1.3, na * 0.15);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
+    }
+    S.fn(0.5, function (ctx, va, vb, env) {               // the big wheel: it turns so slowly that it is redrawn once per pixel of travel
+      var t = env.reduced ? 3 : env.t, rot = t * 0.105, na = clamp((LT.night - 0.05) * 5, 0, 1), j, x;
       for (j = floor(va / WPER) - 1; j * WPER < vb + 300; j++) {
         x = j * WPER + WHEEL_X; if (x + R + 40 < va || x - R - 40 > vb) continue;
-        ctx.lineCap = 'round'; ctx.strokeStyle = lit('#a9b2c8'); ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 54, 6); ctx.moveTo(x, y); ctx.lineTo(x + 54, 6); ctx.stroke();
-        ctx.save(); ctx.translate(x, y); ctx.rotate(rot); put(ctx, wheel, 0, 0, 1); ctx.restore();
-        for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; gondola(ctx, x + cos(a) * R, y + sin(a) * R, BAL[k % 6], na); }
-        ctx.strokeStyle = lit('#e3e8f1'); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 78, 6); ctx.moveTo(x, y); ctx.lineTo(x + 78, 6); ctx.stroke();
-        ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x - 78 * 0.5, lerp(y, 6, 0.5)); ctx.lineTo(x + 78 * 0.5, lerp(y, 6, 0.5)); ctx.moveTo(x - 78 * 0.78, lerp(y, 6, 0.78)); ctx.lineTo(x + 78 * 0.78, lerp(y, 6, 0.78)); ctx.stroke(); ctx.lineCap = 'butt';
-        ctx.fillStyle = lit('#d99a2e'); ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fill(); ctx.fillStyle = lit('#ffd978'); ctx.beginPath(); ctx.arc(x, y, 4.6, 0, TAU); ctx.fill();
-        if (na > 0.02) {
-          ctx.globalCompositeOperation = 'lighter';
-          for (i = 0; i < 36; i++) { a = rot + i * TAU / 36; u = env.reduced ? 0.8 : 0.35 + 0.65 * max(0, sin(t * 2.6 - i * TAU / 12)); glow(ctx, i % 3 === 0 ? '#ff8ac2' : i % 3 === 1 ? '#ffe9a8' : '#8ed6ff', x + cos(a) * R, y + sin(a) * R, 8.5, na * u); }
-          for (k = 0; k < 12; k++) { a = rot + k * TAU / 12; for (i = 1; i <= 3; i++) { u = env.reduced ? 0.7 : 0.3 + 0.7 * max(0, sin(t * 3.2 - i * 1.3)); glow(ctx, i === 2 ? '#ff8ac2' : '#ffe9a8', x + cos(a) * R * i * 0.26, y + sin(a) * R * i * 0.26, 6.5, na * u); } }
-          glow(ctx, '#ffd98f', x, y, 36, na * 0.9); glow(ctx, '#ff9ac1', x, y, R * 1.3, na * 0.15);
-          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-        }
+        if (slowDraw(ctx, wheelSlot, x, WHEEL_Y, 2 * HR, HR + 8 - WHEEL_Y, HR, HR, j + ':' + round(rot * R * PM.k / 0.9) + ':' + round(na * 20) + ':' + LT.q, function (g) { wheelArt(g, env, rot, na, t); })) continue;
+        ctx.save(); ctx.translate(x, WHEEL_Y); wheelArt(ctx, env, rot, na, t); ctx.restore();
       }
     });
 
@@ -2369,11 +2860,12 @@
         rr(g, x - 4.4, -9, 8.8, 9, 1.6, '#b9a184'); g.fillStyle = hgrad(g, x - 2.4, x + 2.4, '#fbf4e4', '#f1e6d0', '#d9cab0'); g.fillRect(x - 2.3, -POLE_H, 4.6, POLE_H - 8);
         if (!calm) { g.fillStyle = CRED; for (var y = -POLE_H + 6; y < -16; y += 13) { g.beginPath(); g.moveTo(x - 2.3, y); g.lineTo(x + 2.3, y + 4.6); g.lineTo(x + 2.3, y + 9); g.lineTo(x - 2.3, y + 4.4); g.fill(); } }
         circ(g, x, -POLE_H - 2, 3.6, CGOLD); circ(g, x - 1, -POLE_H - 3, 1.2, '#ffe9b0');
+        S.wash(x + POLE_GAP / 2, -40, 160, 60, '#ffc47a', 0.5);                                                // the bulbs overhead warm the fence
       }
     } });
 
     S.fn(1, function (ctx, va, vb, env) {                 // horses going round, bulbs twinkling, flags, balloons on a string
-      var t = env.reduced ? 2.3 : env.t, on = clamp((LT.night - 0.03) * 7, 0, 1), j, k, i, x, y, u, X, ang, d, sc, x0, sw, tw;
+      var t = env.reduced ? 2.3 : env.t, j, k, i, x, y, u, X, ang, d, sc, x0, sw;
       for (j = floor(va / CPER) - 1; j * CPER < vb + 400; j++) {
         X = j * CPER; x = X + 95;
         if (x > va - 110 && x < vb + 110) for (k = 0; k < 8; k++) {
@@ -2387,13 +2879,15 @@
         flag(ctx, X + 1290 + 1, -176, 20, 11, lit(CRED), env, 3, true);
         flag(ctx, X + 1447 + 1, -150, 16, 9, lit('#ffd24a'), env, 4, true);
         for (k = 0; k < 2; k++) {                         // a bunch of balloons tied by the big top and the booth
-          x0 = X + (k ? 1040 : 778); if (x0 < va - 60 || x0 > vb + 60 || LT.wet > 0.4) continue;
+          x0 = X + (k ? 1040 : 778); if (x0 < va - 60 || x0 > vb + 60 || LT.wet > 0.5) continue;
+          ctx.globalAlpha = clamp((0.5 - LT.wet) * 6, 0, 1);  // taken in when it rains
           for (i = 0; i < 5; i++) {
             sw = env.reduced ? 0 : sin(t * 1.1 + i * 1.9 + k) * 2.4 + (env.wind || 0) * 9; x = x0 + (i - 2) * 8.4 + sw; y = -116 - (i % 2) * 13 - (i === 2 ? 9 : 0);
             ctx.strokeStyle = lit('#f4f0f6', 0.5); ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(x, y + 9); ctx.quadraticCurveTo(lerp(x, x0, 0.4), y + 40, x0, -66); ctx.stroke();
             ctx.fillStyle = lit(BAL[(i + k * 2) % 6]); ctx.beginPath(); ctx.ellipse(x, y, 7.6, 9.4, 0, 0, TAU); ctx.fill();
             ctx.fillStyle = 'rgba(255,255,255,.42)'; ctx.beginPath(); ctx.ellipse(x - 2.4, y - 3.8, 1.6, 2.8, -0.5, 0, TAU); ctx.fill();
           }
+          ctx.globalAlpha = 1;
         }
       }
       ctx.lineWidth = 0.7; ctx.strokeStyle = lit('#4a3f58');
@@ -2405,39 +2899,29 @@
           ctx.fillStyle = lit(BULB[(i + k * 3 + 800) % 8], 0.45); ctx.fillRect(x - 1.5, y + 0.6, 3, 3.8);
         }
       }
-      if (on > 0.02) {
-        ctx.globalCompositeOperation = 'lighter';
-        for (k = floor((va - POLE0) / POLE_GAP) - 1; POLE0 + k * POLE_GAP < vb; k++) {
-          x0 = POLE0 + k * POLE_GAP; sw = env.reduced ? 0 : swayAt(x0, env) * 2;
-          for (i = 0; i < 17; i++) {
-            u = (i + 0.5) / 17; x = x0 + POLE_GAP * u + 2 * u * (1 - u) * sw; y = -POLE_H + 120 * u * (1 - u) + 2.4;
-            tw = clamp((LT.night - 0.03 - H(i, k + 1500) * 0.14) * 9, 0, 1) * (env.reduced ? 0.85 : 0.62 + 0.38 * sin(t * (2 + H(i, k + 1510) * 2.4) + i * 2.1 + k));
-            if (tw <= 0.01) continue;
-            glow(ctx, BULB[(i + k * 3 + 800) % 8], x, y, 10, tw * 0.9); glow(ctx, '#fffbe6', x, y, 3, tw);
-          }
-        }
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      }
     });
-
-    S.strip({ name: 'midway ground', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveCarnival });
-
-    S.fn(1, function (ctx, va, vb) {                      // light spilling out of the tents on to the midway
-      var a = clamp((LT.night - 0.1) * 4, 0, 1), j, X;
-      if (a < 0.02) return;
+    S.lightFn(1, function (ctx, va, vb, env) {            // the bulbs' glow: three chasing groups per string, each one picture
+      var t = env.reduced ? 2.3 : env.t, k, i, j, x0, tw;
+      if (LT.night <= 0.03) return;
       ctx.globalCompositeOperation = 'lighter';
-      for (j = floor(va / CPER) - 1; j * CPER < vb + 400; j++) {
-        X = j * CPER; glow(ctx, '#ffb95e', X + 888, 12, 70, a * 0.4, 16); glow(ctx, '#ffc978', X + 95, 10, 120, a * 0.3, 18); glow(ctx, '#ffc978', X + 1112, 10, 90, a * 0.3, 16); glow(ctx, '#ffb95e', X + 1284, 10, 50, a * 0.3, 12);
+      for (k = floor((va - POLE0) / POLE_GAP) - 1; POLE0 + k * POLE_GAP < vb; k++) {
+        x0 = POLE0 + k * POLE_GAP; j = ((k * 3 + 800) % 8 + 8) % 8;
+        for (i = 0; i < 3; i++) {
+          tw = clamp((LT.night - 0.03 - i * 0.05) * 9, 0, 1) * (env.reduced ? 0.85 : 0.64 + 0.36 * sin(t * (2.1 + i * 0.7) + k * 1.9 + i * 2.1));
+          if (tw > 0.01) { ctx.globalAlpha = tw; put(ctx, bulbGlow[j][i], x0, -POLE_H, 1); }
+        }
       }
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     });
 
-    S.fn(1, function (ctx, va, vb) {                      // FRONT: hay bales, a barrel and a crate of prizes off to the sides
+    S.strip({ name: 'midway ground', p: 1, top: 40, bot: 300, ground: true, rk: 0.25, paint: paveCarnival });
+
+    S.fn(1, function (ctx, va, vb, env) {                 // FRONT: hay bales, a barrel and a crate of prizes off to the sides
       for (var j = floor(va / CPER) - 1, X; j * CPER < vb + 200; j++) {
         X = j * CPER;
-        if (X + 130 > va && X < vb) { put(ctx, bale, X + 50, 139, 1); put(ctx, bale, X + 97, 142, 0.92); }
-        if (X + 1010 > va && X + 900 < vb) { put(ctx, barrel, X + 934, 141, 1); put(ctx, crate, X + 972, 143, 1); }
-        if (X + 1420 > va && X + 1300 < vb) put(ctx, bale, X + 1360, 140, 1);
+        if (X + 130 > va && X < vb) { contact(ctx, X + 52, 140, 56, env); put(ctx, bale, X + 50, 139, 1); contact(ctx, X + 99, 143, 52, env); put(ctx, bale, X + 97, 142, 0.92); }
+        if (X + 1010 > va && X + 900 < vb) { contact(ctx, X + 936, 142, 36, env); put(ctx, barrel, X + 934, 141, 1); contact(ctx, X + 974, 144, 46, env); put(ctx, crate, X + 972, 143, 1); }
+        if (X + 1420 > va && X + 1300 < vb) { contact(ctx, X + 1362, 141, 56, env); put(ctx, bale, X + 1360, 140, 1); }
       }
     }, true);
   }
@@ -2459,6 +2943,11 @@
       ticked = false;
       if (!ctx || !view || !env) return;
       draw(ctx, view, env, true);
+    },
+    /** the night's glows; sky.js calls it from drawWeather once the frame has its grade */
+    drawLights: function (ctx, view, env) {
+      if (!ctx || !view || !env || LT.night <= 0.02) return;
+      draw(ctx, view, env, 2);
     }
   };
 })();

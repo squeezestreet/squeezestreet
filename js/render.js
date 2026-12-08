@@ -86,6 +86,10 @@
     target.groundY = Math.round(Math.min(view.h - inset.bottom - below, inset.pill - (W.SIDEWALK_H + 12) * s, view.h * (tall ? 0.64 : 0.74)));
   }
 
+  /* An eased value never quite arrives: land it once it is closer than anyone could see, so the art layers' caches
+     (keyed on the camera) hold still instead of being remade for a millionth of a pixel. */
+  function settle(v, to, eps) { return Math.abs(v - to) < eps ? to : v; }
+
   function updateView(dt) {
     var now = performance.now();                          // real time: insets still track while paused
     if (now - insetAt > 200 || insetAt < 0) { measureInsets(); insetAt = now; }
@@ -93,10 +97,10 @@
     if (!snapped || env.reduced) {
       view.scale = target.scale; view.camX = target.camX; view.groundY = target.groundY; view.cx = target.cx; snapped = true;
     } else {
-      view.scale = SS.damp(view.scale, target.scale, 6, dt);
-      view.camX = SS.damp(view.camX, target.camX, 6, dt);
-      view.groundY = SS.damp(view.groundY, target.groundY, 6, dt);
-      view.cx = SS.damp(view.cx, target.cx, 6, dt);
+      view.scale = settle(SS.damp(view.scale, target.scale, 6, dt), target.scale, 2e-5);
+      view.camX = settle(SS.damp(view.camX, target.camX, 6, dt), target.camX, 0.01);
+      view.groundY = settle(SS.damp(view.groundY, target.groundY, 6, dt), target.groundY, 0.01);
+      view.cx = settle(SS.damp(view.cx, target.cx, 6, dt), target.cx, 0.01);
     }
     view.sidewalkH = W.SIDEWALK_H * view.scale;
     view.x0 = view.toWorldX(0); view.x1 = view.toWorldX(view.w);

@@ -1,12 +1,15 @@
 /* Squeeze Street — sky.js
  * SS.Sky is the atmosphere of the whole game.
- *   draw(ctx, view, env)         bottom layer: dithered sky gradient, stars, moon, sun, clouds,
- *                                rainbow, lightning bolt, horizon haze
- *   drawWeather(ctx, view, env)  top layer: blown leaves, heat shimmer, light grade, bloom,
- *                                rain, gusts, lightning flash, vignette
+ *   draw(ctx, view, env)         bottom layer: the sky plate (dithered gradient, Milky Way, haze, the sun's and
+ *                                moon's glows, sunbeams, rainbow, storm veil), stars, sun and moon, cloud bands,
+ *                                the Rainbow ring's bow, the lightning bolt
+ *   drawWeather(ctx, view, env)  top layer: blown leaves, the light grade, the backdrops' night lights (it calls
+ *                                SS.Backdrops.drawLights), heat haze and motes, mist, rain, gusts, the lightning
+ *                                flash, the corner vignette
  *   update(dt, view, env)        wind travel and the after-rain rainbow timer
- * Everything is procedural canvas 2D. Sprites are built once into offscreen canvases; a frame is
- * blits, a few strokes and one small gradient strip that is rebuilt only when the palette moves.
+ * Everything is procedural canvas 2D and built for a software rasteriser: sprites are made once; the soft, slow
+ * part of the sky is painted small a few times a second and kept as one opaque screen-sized plate; each cloud
+ * layer is a band at device size that slides; the grade is plain fills. A frame is a handful of straight copies.
  * Particles are functions of env.t and SS.hash, so a paused or frozen frame is still complete.
  */
 (function () {
@@ -55,6 +58,7 @@
     ov: 0,                                   // overcast 0..1 (greys the sky and the grade)
     veil: 0,                                 // how much the cloud deck hides sun, moon and stars
     unit: 1, horizonY: 0,
+    hr: 255, hg: 255, hb: 255, hazeA: 0, veilA: 0,   // the horizon haze's colour and strength, the storm veil's strength
     sunX: 0, sunY: 0, sunR: 0, sunAlt: 0, sunVis: 0, sr: 255, sg: 255, sb: 255, gr: 255, gg: 255, gb: 255,
     moonX: 0, moonY: 0, moonR: 0, moonA: 0,
     flash: 0, bolt: 0
@@ -243,10 +247,10 @@
     return c;
   }
 
-  function buildVignette() {
-    var c = mk(128, 128), x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 34, 64, 64, 92);
-    g.addColorStop(0, 'rgba(46,40,84,0)'); g.addColorStop(0.5, 'rgba(46,40,84,0.25)'); g.addColorStop(1, 'rgba(46,40,84,1)');
-    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  function buildCorner() {                    // the bottom-right corner of the vignette: clear along its inner edges, dark in the corner
+    var S = 128, c = mk(S, S), x = c.getContext('2d'), g = x.createRadialGradient(-S, -S, S * 2.2, -S, -S, S * 2.83);
+    [[0, 0], [0.3, 0.08], [0.6, 0.34], [0.85, 0.74], [1, 1]].forEach(function (st) { g.addColorStop(st[0], 'rgba(40,36,84,' + st[1] + ')'); });
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
     return c;
   }
 
@@ -331,7 +335,7 @@
     for (i = 0; i < NV; i++) clouds.push(buildCloud(1301 + i * 97));
     spr = {
       glow: buildGlow(), soft: buildSoft(), up: buildRamp(false), down: buildRamp(true), rays: buildRays(), moon: buildMoon(),
-      star: buildStar(), milky: buildMilky(), rainbow: buildRainbow(), vignette: buildVignette(),
+      star: buildStar(), milky: buildMilky(), rainbow: buildRainbow(), corner: buildCorner(),
       beam: buildBeam(), leaves: buildLeaves(), clouds: clouds, scratch: mk(CW, CH)
     };
   }
@@ -349,35 +353,48 @@
     }
     return s.c;
   }
+  function tintKey(name) { return slots[name] ? slots[name].key : -1; }
 
-  var cloudSlots = [], retints = 0;           // retints: per-frame budget so a fast sunset never spikes
-  function cloudSprite(li, vi, tr, tg, tb, ur, ug, ub) {
-    var id = li * NV + vi, s = cloudSlots[id];
-    var k1 = ((tr >> 2) << 12) | ((tg >> 2) << 6) | (tb >> 2), k2 = ((ur >> 2) << 12) | ((ug >> 2) << 6) | (ub >> 2);
-    if (!s) s = cloudSlots[id] = { c: mk(CW, CH), k1: -1, k2: -1, fresh: true };
-    if ((s.k1 !== k1 || s.k2 !== k2) && (s.fresh || retints > 0)) {
-      if (!s.fresh) retints--;
-      var base = spr.clouds[vi], x = s.c.getContext('2d'), sx = spr.scratch.getContext('2d');
-      sx.globalCompositeOperation = 'copy'; sx.drawImage(base.shade, 0, 0);
-      sx.globalCompositeOperation = 'source-in'; sx.fillStyle = css(ur, ug, ub); sx.fillRect(0, 0, CW, CH);
-      x.globalCompositeOperation = 'copy'; x.drawImage(base.lit, 0, 0);
-      x.globalCompositeOperation = 'source-in'; x.fillStyle = css(tr, tg, tb); x.fillRect(0, 0, CW, CH);
-      x.globalCompositeOperation = 'source-over'; x.drawImage(spr.scratch, 0, 0);
-      s.k1 = k1; s.k2 = k2; s.fresh = false;
+  /* A copy of a sprite at the exact device size it is drawn at, so the per-frame blit is a straight 1:1 copy with no
+   * filtering. `ver` is anything that changes when the source's pixels do. Draw it with put1(). */
+  var fits = {};
+  function fitted(name, src, ver, wPx, hPx) {
+    wPx = Math.max(1, Math.round(wPx)); hPx = Math.max(1, Math.round(hPx));
+    var s = fits[name];
+    if (!s) s = fits[name] = { c: mk(wPx, hPx), ver: null };
+    if (s.c.width !== wPx || s.c.height !== hPx) { s.c.width = wPx; s.c.height = hPx; s.ver = null; }
+    if (s.ver !== ver) {
+      var x = s.c.getContext('2d');
+      x.globalCompositeOperation = 'copy'; x.drawImage(src, 0, 0, wPx, hPx);
+      s.ver = ver;
     }
     return s.c;
+  }
+  /** lay a device-sized canvas down with its top-left at css (x, y), snapped to the pixel grid */
+  function put1(ctx, c, x, y, dpr) { ctx.drawImage(c, Math.round(x * dpr) / dpr, Math.round(y * dpr) / dpr, c.width / dpr, c.height / dpr); }
+
+  var cloudTint = null;
+  /** one cloud variant in a layer's colours, on a shared scratch (good until the next call) */
+  function tintCloud(vi, tr, tg, tb, ur, ug, ub) {
+    if (!cloudTint) cloudTint = mk(CW, CH);
+    var base = spr.clouds[vi], x = cloudTint.getContext('2d'), sx = spr.scratch.getContext('2d');
+    sx.globalCompositeOperation = 'copy'; sx.drawImage(base.shade, 0, 0);
+    sx.globalCompositeOperation = 'source-in'; sx.fillStyle = css(ur, ug, ub); sx.fillRect(0, 0, CW, CH);
+    x.globalCompositeOperation = 'copy'; x.drawImage(base.lit, 0, 0);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = css(tr, tg, tb); x.fillRect(0, 0, CW, CH);
+    x.globalCompositeOperation = 'source-over'; x.drawImage(spr.scratch, 0, 0);
+    return cloudTint;
   }
 
   /* ------------------------------------------------------------------ *
    * Sky gradient: a 64px-wide tile, splined between the five stops and dithered per pixel so
-   * that night and dusk never band. Rebuilt only when the palette or the layout moves, then
-   * laid across the canvas as a repeating pattern.
+   * that night and dusk never band. Rebuilt only when the palette or the layout moves.
    * ------------------------------------------------------------------ */
-  var strip = null, stripCtx = null, stripImg = null, stripPat = null, stripKey = 0, SW = 64;
+  var strip = null, stripCtx = null, stripImg = null, stripKey = 0, SW = 64;
   function skyStrip(view) {
     var H = clamp(Math.ceil(view.h), 32, 2048), c = L.c, i, key = H * 4099 + Math.round(L.horizonY) | 0;
     for (i = 0; i < 15; i++) key = Math.imul(key ^ Math.round(c[i] * 2), 16777619);       // half-level steps
-    if (key === stripKey && stripPat) return stripPat;
+    if (key === stripKey && strip) return strip;
     stripKey = key;
     if (!strip || strip.height !== H) { strip = mk(SW, H); stripCtx = strip.getContext('2d'); stripImg = stripCtx.createImageData(SW, H); }
     var data = stripImg.data, hy = Math.max(1, L.horizonY), seed = 1234567, o = 0, x, y;
@@ -397,8 +414,139 @@
       }
     }
     stripCtx.putImageData(stripImg, 0, 0);
-    stripPat = stripCtx.createPattern(strip, 'repeat-x');
-    return stripPat;
+    return strip;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The sky plate: everything in the sky that is soft and slow (the gradient, the Milky Way, the haze, the sun's
+   * bloom, fire and rays, the moon's glow, sunbeams, the after-rain rainbow, the storm veil) is painted small, a few
+   * times a second at most, and enlarged once into a screen-sized opaque picture. A frame then starts with one
+   * straight copy instead of a dozen full-screen blends.
+   * ------------------------------------------------------------------ */
+  var plate = { lo: null, hi: null, key: 0, at: -1e9, stage: 0, hc: 0, lastD: null, lastHy: 0 };
+  var PLATE_PX = 230000;
+
+  function rainbowA() {
+    if (rainbowT <= 0) return 0;
+    var u = 1 - rainbowT / RAINBOW_SECS, a = smooth(u / 0.12) * (1 - smooth((u - 0.6) / 0.4));
+    return a * smooth(L.sunAlt / 0.25) * (1 - L.ov * 0.7) * (1 - L.night);
+  }
+  function hazeRGB() {
+    var c = L.c, wh = 0.22 * (1 - 0.7 * L.warm);
+    L.hr = lerp(c[12], 255, wh); L.hg = lerp(c[13], 255, wh); L.hb = lerp(c[14], 255, wh);
+    L.hazeA = 0.5 + 0.25 * L.heat + 0.2 * L.wet;
+    L.veilA = Math.max(L.storm * 0.7, smooth((L.cloud - 0.5) / 0.42) * 0.3);   // the deck thickens toward the zenith
+  }
+
+  function paintPlate(x, view, env, hc) {      // x works in CSS pixels
+    var w = view.w, c = L.c, hy = L.horizonY, i;
+    var st = skyStrip(view), sh = Math.min(st.height, Math.ceil(hc));
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+    x.fillStyle = css(L.hr, L.hg, L.hb); x.fillRect(0, 0, w, hc);
+    x.drawImage(st, 0, 0, SW, sh, 0, 0, w, sh);
+
+    var A = smooth((L.night - 0.2) / 0.65) * (1 - L.veil);
+    if (A > 0.01) {                                                         // the Milky Way
+      var mw = Math.sqrt(w * w + hy * hy) * 1.2;
+      x.globalCompositeOperation = 'screen'; x.globalAlpha = A * A * 0.8;
+      x.save(); x.translate(w * 0.52, hy * 0.4); x.rotate(-0.4);
+      x.drawImage(spr.milky, -mw / 2, -mw * 0.25, mw, mw * 0.5);
+      x.restore();
+    }
+    if (L.moonA > 0.004) {
+      var mx = L.moonX, my = L.moonY, MR = L.moonR;
+      x.globalCompositeOperation = 'screen';
+      x.globalAlpha = L.moonA * 0.55; x.drawImage(tinted('moonWide', spr.glow, 130, 160, 255), mx - MR * 9, my - MR * 9, MR * 18, MR * 18);
+      x.globalAlpha = L.moonA * 0.9; x.drawImage(tinted('moonNear', spr.glow, 196, 214, 255), mx - MR * 3.2, my - MR * 3.2, MR * 6.4, MR * 6.4);
+    }
+
+    // horizon haze: the skyline sinks into bright air (the sun burns through it)
+    var top = hy * 0.42;
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = L.hazeA;
+    x.drawImage(tinted('haze', spr.up, L.hr, L.hg, L.hb), 0, top, w, hy - top);
+    x.fillStyle = css(L.hr, L.hg, L.hb); x.fillRect(0, hy, w, hc - hy);
+
+    var v = L.sunVis, sx = L.sunX, sy = L.sunY, R = L.sunR, up = clamp(L.sunAlt, 0, 1);
+    x.globalCompositeOperation = 'screen';
+    var hg = L.warm * (1 - L.veil) * (1 - L.storm);
+    if (hg > 0.01) {                                                        // dawn and dusk: a band of fire along the horizon
+      var gw = w * 1.7, gh = hy * 1.05;
+      x.globalAlpha = hg * 0.8;
+      x.drawImage(tinted('horizon', spr.glow, L.gr, L.gg, L.gb), sx - gw / 2, hy - gh / 2, gw, gh);
+    }
+    if (v > 0.004) {
+      var big = hy * (1.7 + 0.5 * L.heat);
+      x.globalAlpha = v * 0.55;
+      x.drawImage(tinted('bloom', spr.glow, L.gr, L.gg, L.gb), sx - big / 2, sy - big / 2, big, big);
+      var rays = tinted('rays', spr.rays, 255, lerp(L.gg, 255, 0.4), lerp(L.gb, 255, 0.3)), rs = R * 15;
+      var rot = env.reduced ? 0.4 : env.t * 0.021;
+      x.save(); x.translate(sx, sy);
+      x.rotate(rot); x.globalAlpha = v * (0.5 + 0.3 * (1 - up)); x.drawImage(rays, -rs / 2, -rs / 2, rs, rs);
+      x.rotate(1.1 - rot * 1.7); x.globalAlpha = v * 0.34; x.drawImage(rays, -rs * 0.72, -rs * 0.72, rs * 1.44, rs * 1.44);
+      x.restore();
+      x.globalAlpha = v;
+      x.drawImage(tinted('sunGlow', spr.glow, L.gr, L.gg, L.gb), sx - R * 4.2, sy - R * 4.2, R * 8.4, R * 8.4);
+      var shafts = Math.max(L.hot, 0.75 * L.warm * (1 - L.night)) * v;      // long soft shafts on hot days and at golden hour
+      if (shafts > 0.03) {
+        var beam = tinted('beam', spr.beam, 255, lerp(L.gg, 238, 0.6), lerp(L.gb, 196, 0.6)), len = (hc - sy) * 1.3;
+        for (i = 0; i < 4; i++) {
+          var ang = (i - 1.5) * 0.3 + (sx > w / 2 ? 0.28 : -0.28) + (env.reduced ? 0 : Math.sin(env.t * 0.11 + i * 1.9) * 0.035);
+          x.save(); x.translate(sx, sy); x.rotate(ang);
+          x.globalAlpha = shafts * (0.16 + 0.08 * hash(i + 330));
+          x.drawImage(beam, -len * 0.11, 0, len * 0.22, len);
+          x.restore();
+        }
+      }
+    }
+    var ra = rainbowA();
+    if (ra > 0.01) {                                                        // opposite the sun, as it should be
+      var RR = Math.min(hy * 0.78, w * 0.62), cx = sx < w / 2 ? w * 0.66 : w * 0.34;
+      x.globalAlpha = ra * 0.5;
+      x.drawImage(spr.rainbow, cx - RR * 1.016, hy + RR * 0.1 - RR * 1.016, RR * 2.032, RR * 1.016);
+    }
+    if (L.veilA > 0.01) {
+      x.globalCompositeOperation = 'source-over'; x.globalAlpha = L.veilA;
+      x.drawImage(tinted('veil', spr.down, c[18] * 0.8, c[19] * 0.8, c[20] * 0.84), 0, 0, w, hy * 0.85);
+    }
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  }
+
+  function plateKey(view, env, hc) {
+    var c = L.c, k = (Math.round(view.w) * 8191 + Math.round(hc) * 131 + Math.round(L.horizonY)) | 0, i;
+    function add(v) { k = Math.imul(k ^ Math.round(v), 16777619); }
+    for (i = 0; i < 15; i++) add(c[i] / 2);
+    add(L.warm * 24); add(L.heat * 12); add(L.wet * 12); add(L.veilA * 32); add(L.night * 24); add(L.veil * 16);
+    if (L.sunVis > 0.004) { add(L.sunX / 3); add(L.sunY / 3); add(L.sunVis * 24); add(L.hot * 12); add(env.reduced ? 0 : env.t * 3.5); }   // the rays turn slowly
+    if (L.moonA > 0.004) { add(L.moonX / 3); add(L.moonY / 3); add(L.moonA * 24); }
+    add(rainbowA() * 24);
+    return k;
+  }
+
+  function ensurePlate(view, env, hc, tNow) {
+    var dpr = view.dpr || 1, w = view.w, W = Math.max(1, Math.round(w * dpr)), Hh = Math.max(1, Math.ceil(hc * dpr));
+    var ps = Math.min(dpr, Math.sqrt(PLATE_PX / (w * hc))), pw = Math.max(1, Math.ceil(w * ps)), ph = Math.max(1, Math.ceil(hc * ps));
+    if (!plate.hi) { plate.hi = mk(W, Hh); plate.hx = plate.hi.getContext('2d', { alpha: false }); plate.lo = mk(pw, ph); plate.lx = plate.lo.getContext('2d', { alpha: false }); }
+    var fresh = !plate.key || plate.hi.width !== W || plate.hi.height !== Hh || plate.lo.width !== pw || plate.lo.height !== ph;
+    if (plate.hi.width !== W || plate.hi.height !== Hh) { plate.hi.width = W; plate.hi.height = Hh; }
+    if (plate.lo.width !== pw || plate.lo.height !== ph) { plate.lo.width = pw; plate.lo.height = ph; }
+    // how fast the light is moving decides how often the plate is worth repainting
+    var d = +env.dayT || 0, rate = plate.lastD == null || !(env.dt > 0) ? 0 : Math.abs(d - plate.lastD) / env.dt;
+    var moving = Math.abs(L.horizonY - plate.lastHy) > 0.25;
+    plate.lastD = d; plate.lastHy = L.horizonY;
+    var gap = moving ? 45 : clamp(2.8 / Math.max(rate, 1e-4), 45, 220);
+    if (plate.stage === 1 && !fresh) { enlarge(W, Hh); return; }
+    var key = plateKey(view, env, hc);
+    if (!fresh && (key === plate.key || tNow - plate.at < gap)) return;
+    plate.key = key || 1; plate.at = tNow; plate.hc = hc;
+    var x = plate.lx;
+    x.setTransform(pw / w, 0, 0, ph / hc, 0, 0);
+    paintPlate(x, view, env, hc);
+    if (fresh || gap < 150) enlarge(W, Hh); else plate.stage = 1;           // unhurried: spread the two halves over two frames
+  }
+  function enlarge(W, Hh) {
+    plate.stage = 0;
+    plate.hx.setTransform(1, 0, 0, 1, 0, 0);
+    plate.hx.drawImage(plate.lo, 0, 0, plate.lo.width, plate.lo.height, 0, 0, W, Hh);
   }
 
   /* ------------------------------------------------------------------ *
@@ -407,13 +555,6 @@
   function drawStars(ctx, view, env) {
     var A = smooth((L.night - 0.2) / 0.65) * (1 - L.veil), w = view.w, hy = L.horizonY, t = env.t, i;
     if (A <= 0.01) return;
-    ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = A * A * 0.8;
-    var mw = Math.sqrt(w * w + hy * hy) * 1.2;
-    ctx.save(); ctx.translate(w * 0.52, hy * 0.4); ctx.rotate(-0.4);
-    ctx.drawImage(spr.milky, -mw / 2, -mw * 0.25, mw, mw * 0.5);
-    ctx.restore();
-
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#eef3ff';
     var n = clamp(Math.round(w * hy / 3600), 60, 320), px = 0.75 + 0.25 * view.scale;
@@ -446,51 +587,25 @@
     }
   }
 
-  function drawMoon(ctx) {
-    var a = L.moonA, x = L.moonX, y = L.moonY, R = L.moonR;
-    if (a <= 0.004) return;
-    ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = a * 0.55; ctx.drawImage(tinted('moonWide', spr.glow, 130, 160, 255), x - R * 9, y - R * 9, R * 18, R * 18);
-    ctx.globalAlpha = a * 0.9; ctx.drawImage(tinted('moonNear', spr.glow, 196, 214, 255), x - R * 3.2, y - R * 3.2, R * 6.4, R * 6.4);
+  /* The discs are drawn live so they glide; their glows ride on the plate a step behind, which nobody can see. */
+  function drawDiscs(ctx) {
+    var a = L.moonA, R = L.moonR, v = L.sunVis, up = clamp(L.sunAlt, 0, 1);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = a; ctx.drawImage(spr.moon, x - R * 1.2, y - R * 1.2, R * 2.4, R * 2.4);
-  }
-
-  function drawSun(ctx, view, env) {
-    var v = L.sunVis, x = L.sunX, y = L.sunY, R = L.sunR, hy = L.horizonY, up = clamp(L.sunAlt, 0, 1);
-    ctx.globalCompositeOperation = 'screen';
-    // dawn and dusk: a wide band of fire lying along the horizon under the sun
-    var hg = L.warm * (1 - L.veil) * (1 - L.storm);
-    if (hg > 0.01) {
-      var gw = view.w * 1.7, gh = hy * 1.05;
-      ctx.globalAlpha = hg * 0.8;
-      ctx.drawImage(tinted('horizon', spr.glow, L.gr, L.gg, L.gb), x - gw / 2, hy - gh / 2, gw, gh);
-    }
+    if (a > 0.004) { ctx.globalAlpha = a; ctx.drawImage(spr.moon, L.moonX - R * 1.2, L.moonY - R * 1.2, R * 2.4, R * 2.4); }
     if (v <= 0.004) return;
-    var big = hy * (1.7 + 0.5 * L.heat);
-    ctx.globalAlpha = v * 0.55;
-    ctx.drawImage(tinted('bloom', spr.glow, L.gr, L.gg, L.gb), x - big / 2, y - big / 2, big, big);
-
-    var rays = tinted('rays', spr.rays, 255, lerp(L.gg, 255, 0.4), lerp(L.gb, 255, 0.3)), rs = R * 15;
-    var rot = env.reduced ? 0.4 : env.t * 0.021;
-    ctx.save(); ctx.translate(x, y);
-    ctx.rotate(rot); ctx.globalAlpha = v * (0.5 + 0.3 * (1 - up)); ctx.drawImage(rays, -rs / 2, -rs / 2, rs, rs);
-    ctx.rotate(1.1 - rot * 1.7); ctx.globalAlpha = v * 0.34; ctx.drawImage(rays, -rs * 0.72, -rs * 0.72, rs * 1.44, rs * 1.44);
-    ctx.restore();
-
-    ctx.globalAlpha = v;
-    ctx.drawImage(tinted('sunGlow', spr.glow, L.gr, L.gg, L.gb), x - R * 4.2, y - R * 4.2, R * 8.4, R * 8.4);
-    ctx.globalCompositeOperation = 'source-over';
+    R = L.sunR;
     ctx.globalAlpha = Math.min(1, v * 1.4);
     ctx.fillStyle = css(L.sr, L.sg, L.sb);
-    ctx.beginPath(); ctx.ellipse(x, y, R, R * lerp(0.9, 1, clamp(up * 4, 0, 1)), 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(L.sunX, L.sunY, R, R * lerp(0.9, 1, clamp(up * 4, 0, 1)), 0, 0, TAU); ctx.fill();
     ctx.globalCompositeOperation = 'lighter';                                // white-hot heart
     ctx.globalAlpha = v * 0.8;
-    ctx.drawImage(spr.glow, x - R * 1.1, y - R * 1.1, R * 2.2, R * 2.2);
+    ctx.drawImage(spr.glow, L.sunX - R * 1.1, L.sunY - R * 1.1, R * 2.2, R * 2.2);
   }
 
-  /* Cloud layers sit on an endless lattice of cells that slides with the wind, so they wrap
-   * at any aspect ratio and never pop. The last three rows are the overcast / storm deck. */
+  /* Cloud layers sit on an endless lattice of cells that slides with the wind, so they wrap at any aspect ratio and
+   * never pop. The last three rows are the overcast / storm deck. Each layer is painted once into a band a little
+   * wider than the screen, at device size, and the band slides: a frame is one straight copy per layer. A band is
+   * repainted when it has slid a margin's worth, when its colours move a visible step or when the cover changes. */
   var CLOUDS = [
     { y0: 0.76, y1: 0.93, size: 0.32, speed: 0.3, haze: 0.5, seed: 11 },       // y0..y1: where the flat bases sit, 0 top .. 1 horizon
     { y0: 0.52, y1: 0.72, size: 0.56, speed: 0.55, haze: 0.22, seed: 23 },
@@ -500,36 +615,80 @@
     { y0: 0.6, y1: 0.7, size: 1.1, speed: 0.95, haze: 0.06, seed: 89, deck: 2 }
   ];
   var windDist = 0, seeded = false;
+  var bands = [], bandBudget = 0, BM = 160;   // BM: how far a band may slide before it is repainted (CSS px each way)
 
-  function drawClouds(ctx, view, li) {
-    var ly = CLOUDS[li], c = L.c, hy = L.horizonY, w = view.w;
+  function paintBand(b, li, view, P) {
+    var ly = CLOUDS[li], dpr = view.dpr || 1, w = view.w, hy = L.horizonY;
+    var dwMax = P.cw * 1.28 * P.wide, dhMax = P.cw * 1.28 * P.tall;
+    var yTop = Math.floor(ly.y0 * hy - dhMax * 0.8) - 1, yBot = Math.ceil(ly.y1 * hy + dhMax * 0.2) + 1;
+    var Wc = Math.ceil((w + 2 * BM) * dpr), Hc = Math.max(1, Math.ceil((yBot - yTop) * dpr));
+    if (!b.c) b.c = mk(Wc, Hc);
+    if (b.c.width !== Wc || b.c.height !== Hc) { b.c.width = Wc; b.c.height = Hc; }
+    var x = b.c.getContext('2d'), vi, i;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, Wc, Hc);
+    x.setTransform(dpr, 0, 0, dpr, BM * dpr, -yTop * dpr);
+    var first = Math.floor((-BM - dwMax / 2) / P.cell - P.drift), last = Math.ceil((w + BM + dwMax / 2) / P.cell - P.drift);
+    for (vi = 0; vi < NV; vi++) {                                           // by variant, so each tinted sprite is made once
+      var sprite = null;
+      for (i = first; i <= last; i++) {
+        var id = ((i % 64) + 64) % 64, hs = ly.seed * 1000 + id * 3, a = 1;
+        if (id % NV !== vi) continue;
+        if (!ly.deck) {                                                     // more cells fill in as cloud cover rises
+          a = clamp((P.fill - (id * 0.618034 + ly.seed * 0.37) % 1) / 0.12, 0, 1);
+          if (a <= 0.01) continue;
+        }
+        var sz = (0.72 + 0.56 * hash(hs + 1)) * (0.55 + 0.45 * a), dw = P.cw * sz * P.wide, dh = P.cw * sz * P.tall;   // new clouds grow in
+        var cx = (i + 0.5 + 0.6 * (hash(hs) - 0.5) + P.drift) * P.cell, cy = lerp(ly.y0, ly.y1, hash(hs + 2)) * hy;
+        if (!sprite) sprite = tintCloud(vi, P.tr, P.tg, P.tb, P.ur, P.ug, P.ub);
+        x.globalAlpha = Math.min(1, a * 3) * (1 - ly.haze * 0.25);
+        x.drawImage(sprite, cx - dw / 2, cy - dh * 0.8, dw, dh);
+      }
+    }
+    b.d0 = P.drift; b.cell = P.cell; b.unit = L.unit; b.hy = hy; b.yTop = yTop; b.w = w; b.dpr = dpr;
+    b.k1 = P.k1; b.k2 = P.k2; b.cq = P.cq; b.fill = P.fill;
+  }
+
+  var BP = {};
+  function drawClouds(ctx, view, li, tNow) {
+    var ly = CLOUDS[li], c = L.c, hy = L.horizonY, dpr = view.dpr || 1, P = BP;
     var amount = ly.deck === 2 ? Math.max(L.storm, smooth((L.wet - 0.3) / 0.6) * 0.7) : ly.deck ? smooth((L.cloud - 0.5) / 0.42) : 1;
     if (amount <= 0.01) return;
-    var dark = ly.deck ? lerp(1, ly.deck === 2 ? 0.74 : 0.88, L.ov) : 1, hz = ly.haze;
-    var tr = lerp(c[15], c[9], hz) * lerp(1, dark, 0.5), tg = lerp(c[16], c[10], hz) * lerp(1, dark, 0.5), tb = lerp(c[17], c[11], hz) * lerp(1, dark, 0.5);
-    var ur = lerp(c[18], c[9], hz) * dark, ug = lerp(c[19], c[10], hz) * dark, ub = lerp(c[20], c[11], hz) * dark;
-    var cw = L.unit * 430 * ly.size, cell = cw * (ly.deck ? 0.52 : 0.8);
-    var wide = ly.deck ? 1.45 : lerp(1, 1.3, L.cloud), tall = (ly.deck ? 0.62 : lerp(1, 0.74, L.cloud)) * 0.5;
-    var drift = windDist * ly.speed * 0.2 - (view.camX - SS.W.STAND_X) * view.scale * 0.06 * ly.speed / cell;
-    var first = Math.floor(-cw * wide / cell - drift), last = Math.ceil((w + cw * wide) / cell - drift), i;
+    var dark = ly.deck ? lerp(1, ly.deck === 2 ? 0.74 : 0.88, L.ov) : 1, hz = ly.haze, k = lerp(1, dark, 0.5);
+    P.tr = lerp(c[15], c[9], hz) * k; P.tg = lerp(c[16], c[10], hz) * k; P.tb = lerp(c[17], c[11], hz) * k;
+    P.ur = lerp(c[18], c[9], hz) * dark; P.ug = lerp(c[19], c[10], hz) * dark; P.ub = lerp(c[20], c[11], hz) * dark;
+    if (!ly.deck) {                                                         // the haze and the storm veil live on the plate: fold them into the paint
+      var vk = L.veilA * 0.55, hk = li === 0 ? 0.3 * L.hazeA : 0;
+      P.tr = lerp(lerp(P.tr, c[18] * 0.8, vk), L.hr, hk); P.tg = lerp(lerp(P.tg, c[19] * 0.8, vk), L.hg, hk); P.tb = lerp(lerp(P.tb, c[20] * 0.84, vk), L.hb, hk);
+      P.ur = lerp(lerp(P.ur, c[18] * 0.8, vk), L.hr, hk); P.ug = lerp(lerp(P.ug, c[19] * 0.8, vk), L.hg, hk); P.ub = lerp(lerp(P.ub, c[20] * 0.84, vk), L.hb, hk);
+    }
+    P.k1 = ((P.tr >> 2) << 12) | ((P.tg >> 2) << 6) | (P.tb >> 2); P.k2 = ((P.ur >> 2) << 12) | ((P.ug >> 2) << 6) | (P.ub >> 2);
+    P.cq = Math.round(L.cloud * 24) / 24;
+    P.fill = Math.round(Math.min(1.12, 0.26 + L.cloud * 0.95 - L.heat * 0.2) * 40) / 40;
+    P.cw = L.unit * 430 * ly.size; P.cell = P.cw * (ly.deck ? 0.52 : 0.8);
+    P.wide = ly.deck ? 1.45 : lerp(1, 1.3, P.cq); P.tall = (ly.deck ? 0.62 : lerp(1, 0.74, P.cq)) * 0.5;
+    P.drift = windDist * ly.speed * 0.2 - (view.camX - SS.W.STAND_X) * view.scale * 0.06 * ly.speed / P.cell;
+
+    var b = bands[li] || (bands[li] = { c: null, at: -1e9 });
+    var off = b.c ? (P.drift - b.d0) * P.cell : 0, sx = b.c ? L.unit / b.unit : 1;
+    var hard = !b.c || b.w !== view.w || b.dpr !== dpr || Math.abs(off) > BM * sx - 2;
+    var shape = !hard && (b.cq !== P.cq || b.fill !== P.fill || Math.abs(sx - 1) > 0.002 || Math.abs(hy - b.hy) > 0.5);
+    var tint = !hard && (b.k1 !== P.k1 || b.k2 !== P.k2);
+    if (hard || ((shape || tint) && bandBudget > 0 && tNow - b.at > (shape ? 120 : 400))) {
+      if (!hard) bandBudget--;
+      paintBand(b, li, view, P); b.at = tNow; off = 0; sx = 1;
+    }
     ctx.globalCompositeOperation = 'source-over';
-    for (i = first; i <= last; i++) {
-      var id = ((i % 64) + 64) % 64, hs = ly.seed * 1000 + id * 3, a = amount;
-      if (!ly.deck) {                                                       // more cells fill in as cloud cover rises
-        var thr = (id * 0.618034 + ly.seed * 0.37) % 1;
-        a = clamp((Math.min(1.12, 0.26 + L.cloud * 0.95 - L.heat * 0.2) - thr) / 0.12, 0, 1);
-        if (a <= 0.01) continue;
-      }
-      var sz = (0.72 + 0.56 * hash(hs + 1)) * (0.55 + 0.45 * a), dw = cw * sz * wide, dh = cw * sz * tall;   // new clouds grow in
-      var x = (i + 0.5 + 0.6 * (hash(hs) - 0.5) + drift) * cell, y = lerp(ly.y0, ly.y1, hash(hs + 2)) * hy;
-      ctx.globalAlpha = Math.min(1, a * 3) * (1 - hz * 0.25);
-      ctx.drawImage(cloudSprite(li, id % NV, tr, tg, tb, ur, ug, ub), x - dw / 2, y - dh * 0.8, dw, dh);
+    ctx.globalAlpha = ly.deck ? Math.min(1, amount * 3) : 1;
+    if (Math.abs(sx - 1) < 1e-4 && Math.abs(hy - b.hy) < 0.02) put1(ctx, b.c, off - BM, b.yTop, dpr);
+    else {                                                                  // the camera is easing: stretch the old band until its turn to be repainted
+      var fm = (ly.y0 + ly.y1) / 2;
+      ctx.drawImage(b.c, off - BM * sx, fm * hy - (fm * b.hy - b.yTop) * sx, b.c.width / dpr * sx, b.c.height / dpr * sx);
     }
   }
 
   var rainArmed = false, rainbowT = 0, RAINBOW_SECS = 28;
   /* the Rainbow ring (core.js ITEMS AND BELL contract): a full, bright rainbow over the street, the rain thinning under it */
-  var bowOn = false, bowA = 0;
+  var bowOn = false, bowA = 0, bowC = null;
   if (SS.on) {
     SS.on('ring:special', function (p) { if (p && p.id === 'rainbow') bowOn = true; });
     SS.on('ring:end', function (p) { if (p && p.id === 'rainbow') bowOn = false; });
@@ -537,22 +696,18 @@
   }
   function drawRingBow(ctx, view) {
     if (bowA <= 0.01) return;
-    var R = Math.min(L.horizonY * 0.82, view.w * 0.52), cx = view.w * 0.5, y = L.horizonY + R * 0.3;   // its top clear of the HUD
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = bowA * 0.38;      // a soft bright wash under the bands
-    ctx.drawImage(tinted('bowGlow', spr.soft, 255, 250, 225), cx - R * 1.1, y - R * 1.05, R * 2.2, R * 0.9);
-    ctx.globalAlpha = bowA * 0.95;
-    ctx.drawImage(spr.rainbow, cx - R * 1.016, y - R * 1.016, R * 2.032, R * 1.016);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = bowA * 0.3;
-    ctx.drawImage(spr.rainbow, cx - R * 1.016, y - R * 1.016, R * 2.032, R * 1.016);
-  }
-  function drawRainbow(ctx, view) {
-    if (rainbowT <= 0) return;
-    var u = 1 - rainbowT / RAINBOW_SECS, a = smooth(u / 0.12) * (1 - smooth((u - 0.6) / 0.4));
-    a *= smooth(L.sunAlt / 0.25) * (1 - L.ov * 0.7) * (1 - L.night);
-    if (a <= 0.01) return;
-    var R = Math.min(L.horizonY * 0.78, view.w * 0.62), cx = L.sunX < view.w / 2 ? view.w * 0.66 : view.w * 0.34;
-    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = a * 0.5;       // opposite the sun, as it should be
-    ctx.drawImage(spr.rainbow, cx - R * 1.016, L.horizonY + R * 0.1 - R * 1.016, R * 2.032, R * 1.016);
+    var dpr = view.dpr || 1, R = Math.min(L.horizonY * 0.82, view.w * 0.52), cx = view.w * 0.5, y = L.horizonY + R * 0.3;   // its top clear of the HUD
+    var W = Math.max(1, Math.round(R * 2.2 * dpr)), Hh = Math.max(1, Math.round(R * 1.05 * dpr));
+    if (!bowC || bowC.width !== W || bowC.height !== Hh) {                  // the wash, the bands and their shine, composed once at this size
+      if (!bowC) bowC = mk(W, Hh); else { bowC.width = W; bowC.height = Hh; }
+      var x = bowC.getContext('2d');
+      x.setTransform(dpr, 0, 0, dpr, R * 1.1 * dpr, R * 1.05 * dpr);
+      x.globalAlpha = 0.4; x.drawImage(tinted('bowGlow', spr.soft, 255, 250, 225), -R * 1.1, -R * 1.05, R * 2.2, R * 0.9);
+      x.globalAlpha = 0.95; x.drawImage(spr.rainbow, -R * 1.016, -R * 1.016, R * 2.032, R * 1.016);
+      x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.3; x.drawImage(spr.rainbow, -R * 1.016, -R * 1.016, R * 2.032, R * 1.016);
+    }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = bowA;
+    put1(ctx, bowC, cx - R * 1.1, y - R * 1.05, dpr);
   }
 
   function drawBolt(ctx, view) {
@@ -589,39 +744,31 @@
     if (!spr) build();
     return true;
   }
+  function clock() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); }
 
   function draw(ctx, view, env) {
     if (!ok(ctx, view, env)) return;
     look(view, env);
-    retints = 3;
-    var w = view.w, h = view.h, c = L.c, hy = L.horizonY;
-    ctx.fillStyle = css(c[12], c[13], c[14]); ctx.fillRect(-PAD, 0, w + PAD * 2, h + PAD);     // under-fill: no gap can ever show
+    hazeRGB();
+    var w = view.w, h = view.h, c = L.c, tNow = clock();
+    var hc = clamp(Math.ceil(view.groundY + 28 * view.scale), 8, Math.ceil(h));   // the ground covers everything below this line
+    ensurePlate(view, env, hc, tNow);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = css(L.hr, L.hg, L.hb); ctx.fillRect(-PAD, hc - 1, w + PAD * 2, h - hc + PAD + 1);   // under-fill: no gap can ever show
     ctx.fillStyle = css(c[0], c[1], c[2]); ctx.fillRect(-PAD, -PAD, w + PAD * 2, PAD);
-    ctx.fillStyle = skyStrip(view); ctx.fillRect(-PAD, 0, w + PAD * 2, Math.min(h, strip.height));
+    ctx.save();                                                               // the sky is too far away to shake: a straight copy on the raw pixel grid
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(plate.hi, 0, 0);
+    ctx.restore();
 
     drawStars(ctx, view, env);
-    drawMoon(ctx);
-    drawClouds(ctx, view, 0);
-
-    // horizon haze: the far clouds and the skyline sink into bright air (the sun burns through it)
-    var hz = 0.5 + 0.25 * L.heat + 0.2 * L.wet, top = hy * 0.42;
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = hz;
-    var wh = 0.22 * (1 - 0.7 * L.warm), hr = lerp(c[12], 255, wh), hg = lerp(c[13], 255, wh), hb = lerp(c[14], 255, wh);
-    ctx.drawImage(tinted('haze', spr.up, hr, hg, hb), -PAD, top, w + PAD * 2, hy - top);
-    ctx.fillStyle = css(hr, hg, hb); ctx.fillRect(-PAD, hy, w + PAD * 2, h - hy + PAD);
-
-    drawSun(ctx, view, env);
-    drawClouds(ctx, view, 1);
-    drawRainbow(ctx, view);
-    drawClouds(ctx, view, 2);
-    var veil = Math.max(L.storm * 0.7, smooth((L.cloud - 0.5) / 0.42) * 0.3);   // the deck thickens toward the zenith
-    if (veil > 0.01) {
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = veil;
-      ctx.drawImage(tinted('veil', spr.down, c[18] * 0.8, c[19] * 0.8, c[20] * 0.84), -PAD, -PAD, w + PAD * 2, hy * 0.85 + PAD);
-    }
-    drawClouds(ctx, view, 3);
-    drawClouds(ctx, view, 5);
-    drawClouds(ctx, view, 4);
+    drawDiscs(ctx);
+    bandBudget = 1;
+    drawClouds(ctx, view, 0, tNow);
+    drawClouds(ctx, view, 1, tNow);
+    drawClouds(ctx, view, 2, tNow);
+    drawClouds(ctx, view, 3, tNow);
+    drawClouds(ctx, view, 5, tNow);
+    drawClouds(ctx, view, 4, tNow);
     drawRingBow(ctx, view);                                                   // over the cloud deck: the clouds part for it
     if (L.flash > 0.01) drawBolt(ctx, view);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -630,26 +777,6 @@
   /* ------------------------------------------------------------------ *
    * Top layer pieces
    * ------------------------------------------------------------------ */
-  var shim = null;
-  /* Real refraction: copy the band of the finished frame just above the pavement and put it
-   * back in thin rows, each nudged sideways by a travelling wave. */
-  function shimmer(ctx, view, env) {
-    var m = ctx.getTransform(), dpr = m.a, band = Math.round(66 * view.scale * dpr), bw = ctx.canvas.width;
-    var y0 = Math.round((view.groundY + 3 * view.scale) * dpr + m.f) - band, row = Math.max(1, Math.round(dpr)), y;
-    if (band < 8 || y0 < 0) return;
-    if (!shim || shim.width !== bw || shim.height !== band) shim = mk(bw, band);
-    var sx = shim.getContext('2d'), amp = L.hot * 1.5 * view.scale * dpr, t = env.t, q = 1 / (dpr * view.scale);
-    sx.globalCompositeOperation = 'copy';
-    sx.drawImage(ctx.canvas, 0, y0, bw, band, 0, 0, bw, band);
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    for (y = 0; y < band; y += row) {
-      var f = y / band, wob = 0.62 * Math.sin(y * q * 0.3 - t * 5.2) + 0.38 * Math.sin(y * q * 0.83 + t * 7.9 + 1.3);
-      ctx.drawImage(shim, 0, y, bw, row, wob * amp * Math.sin(PI * f) * (0.4 + 0.6 * f), y0 + y, bw, row);
-    }
-    ctx.restore();
-  }
-
   function drawLeaves(ctx, view, env) {
     var nf = clamp((Math.abs(+env.wind || 0) - 0.04) * 26, 0, 24), s = view.scale, t = env.t, i;
     if (env.reduced) nf = Math.min(nf, 3);
@@ -669,38 +796,28 @@
     }
   }
 
+  /* The light on everything in front of the sky: a cool blue night, a warm golden hour, slate for grey weather, cream
+   * for heat. Each is a translucent wash, and washes laid over one another are still one wash, so the whole grade is a
+   * single plain fill (a multiply or soft-light over the full frame costs many times more). */
   function grade(ctx, view) {
-    var x = -PAD, y = -PAD, w = view.w + PAD * 2, h = view.h + PAD * 2, n = L.night, st = L.storm, ov = L.ov;
-    var mr = lerp(1, 0.62, n) * lerp(1, 0.72, st) * lerp(1, 0.9, ov);
-    var mg = lerp(1, 0.67, n) * lerp(1, 0.76, st) * lerp(1, 0.92, ov);
-    var mb = lerp(1, 0.9, n) * lerp(1, 0.84, st) * lerp(1, 0.95, ov);
-    ctx.globalAlpha = 1;
-    if (mr < 0.985) {                                                       // cool night, heavy storm
-      ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = css(mr * 255, mg * 255, mb * 255); ctx.fillRect(x, y, w, h);
+    var n = L.night, st = L.storm, ov = L.ov, dpr = view.dpr || 1, K = 1, cr = 0, cg = 0, cb = 0, a;
+    function wash(r, g, b, al) { if (al > 0) { K *= 1 - al; cr = cr * (1 - al) + r * al; cg = cg * (1 - al) + g * al; cb = cb * (1 - al) + b * al; } }
+    wash(255, 150, 46, 0.07 * L.warm * (1 - ov * 0.8) * (1 - n * 0.6));   // golden hour (the backdrops steep themselves; this ties the people in)
+    wash(14, 28, 120, 0.26 * n);                                          // night (the backdrops darken themselves; this is for the people, and light enough that lamps still glow)
+    wash(92 + 10 * st, 104 + 12 * st, 132 + 20 * st, (ov * 0.2 + L.wet * 0.05 + st * 0.2) * (1 - 0.45 * n));   // overcast, rain, storm (lighter after dark: the night has dimmed things already)
+    wash(255, 240, 200, L.heat * (1 - n) * 0.1);                          // heat: pale, bleached air
+    a = 1 - K;
+    ctx.globalCompositeOperation = 'source-over';
+    if (a > 0.012) {
+      ctx.globalAlpha = a; ctx.fillStyle = css(cr / a, cg / a, cb / a);
+      ctx.fillRect(-PAD, -PAD, view.w + PAD * 2, view.h + PAD * 2);
     }
-    var flat = ov * 0.13 + L.wet * 0.06;
-    if (flat > 0.01) {                                                      // overcast: colour drains toward grey
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = flat; ctx.fillStyle = '#9ba7b6'; ctx.fillRect(x, y, w, h);
-    }
-    var warm = L.warm * (1 - ov * 0.8) * (1 - n * 0.5);
-    if (warm > 0.01) {                                                      // golden hour
-      ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = warm * 0.42; ctx.fillStyle = '#ff9838'; ctx.fillRect(x, y, w, h);
-    }
-    if (L.heat > 0.03 && n < 0.9) {                                         // heat: pale, bleached bloom
-      ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = L.heat * (1 - n) * 0.13; ctx.fillStyle = '#ffeab8'; ctx.fillRect(x, y, w, h);
-    }
-    // light spills over the skyline: the sun (or the moon) blooms across whatever is in front of it
-    ctx.globalCompositeOperation = 'screen';
-    var hy = L.horizonY, big;
-    if (L.sunVis > 0.01) {
-      big = hy * (1.5 + 0.7 * L.heat);
-      ctx.globalAlpha = L.sunVis * (0.2 + 0.14 * L.heat + 0.12 * L.warm);
-      ctx.drawImage(tinted('spill', spr.glow, L.gr, L.gg, L.gb), L.sunX - big / 2, L.sunY - big / 2, big, big);
-    }
-    if (L.moonA > 0.01) {
-      big = hy * 1.1;
-      ctx.globalAlpha = L.moonA * 0.18;
-      ctx.drawImage(tinted('moonWide', spr.glow, 130, 160, 255), L.moonX - big / 2, L.moonY - big / 2, big, big);
+    // low sun spills over the skyline and blooms across whatever is in front of it
+    var sp = L.sunVis * (0.26 * L.warm + 0.1 * L.hot);
+    if (sp > 0.03) {
+      var big = L.horizonY * 0.95, g = tinted('spill', spr.glow, L.gr, L.gg, L.gb);
+      ctx.globalAlpha = Math.min(0.4, sp);
+      put1(ctx, fitted('spill', g, tintKey('spill'), big * dpr, big * dpr), L.sunX - big / 2, L.sunY - big / 2, dpr);
     }
   }
 
@@ -708,25 +825,15 @@
     var s = view.scale, w = view.w, t = env.t, heat = L.hot, i;
     if (heat <= 0.02) return;
     var pale = tinted('pale', spr.glow, 255, 240, 206), band = tinted('band', spr.soft, 255, 240, 206);
-    ctx.globalCompositeOperation = 'screen';
-    for (i = 0; i < 5; i++) {                                               // haze bands lifting off the pavement
-      var f = (t * 0.07 + hash(i + 300)) % 1, bw = w * (0.8 + 0.6 * hash(i + 310)), bh = (40 + 36 * f) * s;
-      var bx = hash(i + 320) * w + Math.sin(t * 0.3 + i * 2.1) * 30 * s, by = view.groundY + view.sidewalkH * 0.3 - f * 120 * s;
-      ctx.globalAlpha = heat * 0.14 * Math.sin(PI * f);
+    ctx.globalCompositeOperation = 'source-over';
+    for (i = 0; i < 4; i++) {                                               // haze bands lifting off the pavement
+      var f = (t * 0.07 + hash(i + 300)) % 1, bw = w * (0.6 + 0.4 * hash(i + 310)), bh = (30 + 26 * f) * s;
+      var bx = hash(i + 320) * w + Math.sin(t * 0.3 + i * 2.1) * 30 * s, by = view.groundY + view.sidewalkH * 0.3 - f * 110 * s;
+      ctx.globalAlpha = heat * 0.2 * Math.sin(PI * f);
       ctx.drawImage(band, bx - bw / 2, by - bh / 2, bw, bh);
     }
-    if (L.sunVis > 0.1) {                                                   // sunbeams fanning down from the sun
-      var beam = tinted('beam', spr.beam, 255, 238, 196), len = (view.groundY + view.sidewalkH - L.sunY) * 1.25;
-      for (i = 0; i < 4; i++) {
-        var ang = (i - 1.5) * 0.3 + (L.sunX > w / 2 ? 0.28 : -0.28) + (env.reduced ? 0 : Math.sin(t * 0.11 + i * 1.9) * 0.035);
-        ctx.save(); ctx.translate(L.sunX, L.sunY); ctx.rotate(ang);
-        ctx.globalAlpha = heat * L.sunVis * (0.16 + 0.08 * hash(i + 330));
-        ctx.drawImage(beam, -len * 0.11, 0, len * 0.22, len);
-        ctx.restore();
-      }
-    }
     ctx.globalCompositeOperation = 'lighter';                               // dust motes catching the light
-    var n = env.reduced ? 14 : 46, top = view.groundY * 0.28, span = view.groundY + view.sidewalkH - top;
+    var n = env.reduced ? 14 : 40, top = view.groundY * 0.28, span = view.groundY + view.sidewalkH - top;
     for (i = 0; i < n; i++) {
       var h1 = hash(i * 5 + 400), h2 = hash(i * 5 + 401), h3 = hash(i * 5 + 402);
       var x = ((h1 * w + Math.sin(t * 0.21 + h2 * 20) * 26 * s + windDist * 34 * s) % w + w) % w;
@@ -737,28 +844,35 @@
     }
   }
 
-  var RAIN = [                                // far, middle, near: count per 1280x720, length, speed, width, alpha, reach
-    { n: 270, len: 13, v: 600, lw: 1, a: 0.24, reach: 0.2 },
-    { n: 150, len: 22, v: 860, lw: 1.3, a: 0.32, reach: 1.0 },
-    { n: 60, len: 38, v: 1200, lw: 1.8, a: 0.4, reach: 99 }
+  /* Mist hanging low over the ground: in the rain, and for a while after it as the street steams dry. */
+  function drawMist(ctx, view, env, a) {
+    if (a <= 0.01) return;
+    var s = view.scale, dpr = view.dpr || 1, w = view.w, t = env.reduced ? 0 : env.t, i;
+    var mw = 640 * L.unit, mh = mw * 0.22, track = w + mw;
+    var m = fitted('mist', tinted('mist', spr.soft, 214, 228, 242), tintKey('mist'), mw * dpr, mh * dpr);
+    ctx.globalCompositeOperation = 'source-over';
+    for (i = 0; i < 3; i++) {
+      var mx = ((hash(i + 510) * track + windDist * 40 * s + t * 5 * s * (0.5 + hash(i + 520))) % track + track) % track - mw;
+      ctx.globalAlpha = a * (0.75 + 0.25 * Math.sin(t * 0.4 + i * 2.2));
+      put1(ctx, m, mx, view.groundY + view.sidewalkH * (i * 0.42 - 0.2) - mh / 2, dpr);
+    }
+  }
+
+  var RAIN = [                                // far, middle, near: count per 1280x720, length, speed, width, alpha, reach, colour
+    { n: 300, len: 14, v: 600, lw: 1, a: 0.3, reach: 0.2, col: '#bccde6' },
+    { n: 180, len: 24, v: 860, lw: 1.4, a: 0.42, reach: 1.0, col: '#cfe0f7' },
+    { n: 72, len: 44, v: 1250, lw: 2.2, a: 0.5, reach: 99, col: '#e4eeff' }
   ];
   function drawRain(ctx, view, env) {
     var s = view.scale, w = view.w, h = view.h, t = env.t, wet = L.wet, wind = +env.wind || 0, i, li;
     var dens = wet * Math.max(0.42, w * h / 921600) * (env.reduced ? 0.4 : 1) * (1 - 0.65 * bowA), gy = view.groundY;
 
-    ctx.globalCompositeOperation = 'screen';                                // mist hanging over the pavement
-    var mist = tinted('mist', spr.soft, 206, 222, 240), track = w + 600 * L.unit;
-    for (i = 0; i < 6; i++) {
-      var mw = (520 + 380 * hash(i + 500)) * L.unit, mh = mw * 0.24;
-      var mx = ((hash(i + 510) * track + windDist * 40 * s + t * 5 * s * (0.5 + hash(i + 520))) % track + track) % track - 300 * L.unit;
-      ctx.globalAlpha = wet * 0.15;
-      ctx.drawImage(mist, mx - mw / 2, gy + view.sidewalkH * (hash(i + 530) * 0.9 - 0.25) - mh / 2, mw, mh);
-    }
-
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.strokeStyle = '#cfe0f7'; ctx.lineCap = 'butt';
+    ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'butt';
+    // a gust now and then drives the rain harder and flatter for a second or two
+    var gust = env.reduced ? 0 : L.storm * Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1.3));
     for (li = 0; li < 3; li++) {                                            // streaks in three depths, one path each
-      var R = RAIN[li], n = Math.min(700, Math.ceil(R.n * dens)), len = R.len * s, slant = (wind < 0 ? -0.1 : 0.1) * wet + wind * (0.4 + 0.12 * li);
+      var R = RAIN[li], n = Math.min(700, Math.ceil(R.n * dens * (1 + 0.5 * gust))), len = R.len * s * (1 + 0.3 * gust);
+      var slant = (wind < 0 ? -0.1 : 0.1) * wet + wind * (0.4 + 0.12 * li) * (1 + 0.6 * gust);
       var span = Math.min(h, gy + view.sidewalkH * R.reach) + len, lane = w + Math.abs(slant) * span + 20, x0 = slant > 0 ? -slant * span : 0;
       ctx.beginPath();
       for (i = 0; i < n; i++) {
@@ -766,12 +880,12 @@
         var y = (tt - cyc) * span, x = x0 + hash(id * 31 + cyc * 17) * lane + slant * y, dl = len * (0.65 + 0.7 * hash(id + 77));
         ctx.moveTo(x - slant * dl, y - dl); ctx.lineTo(x, y);
       }
-      ctx.globalAlpha = R.a * (0.6 + 0.4 * wet); ctx.lineWidth = R.lw * Math.max(1, s * 0.8); ctx.stroke();
+      ctx.strokeStyle = R.col; ctx.globalAlpha = R.a * (0.6 + 0.4 * wet); ctx.lineWidth = R.lw * Math.max(1, s * 0.8); ctx.stroke();
     }
 
-    // splashes: a ring spreading on the ground and a couple of droplets kicked up
+    // splashes: a ring spreading on the ground and a little crown of droplets kicked up
     var ns = Math.min(90, Math.ceil(54 * dens)), floor = Math.min(h, gy + view.sidewalkH * 2.4);
-    ctx.lineWidth = Math.max(1, 1.1 * s); ctx.fillStyle = '#e6f0ff';
+    ctx.strokeStyle = '#e6f0ff'; ctx.lineWidth = Math.max(1, 1.1 * s); ctx.fillStyle = '#eef5ff';
     for (i = 0; i < ns; i++) {
       var P = 0.5 + 0.45 * hash(i + 700), st = t / P + hash(i + 701), sc = Math.floor(st), f = st - sc;
       var yv = hash(i * 29 + sc * 57 + 703), sx = hash(i * 17 + sc * 131 + 702) * w, sy = gy + 5 * s + yv * (floor - gy - 5 * s);
@@ -779,8 +893,8 @@
       ctx.globalAlpha = (1 - f) * (1 - f) * 0.6;
       ctx.beginPath(); ctx.ellipse(sx, sy, rx, rx * 0.3, 0, 0, TAU); ctx.stroke();
       if (f < 0.4) {
-        var up = Math.sin(PI * f / 0.4) * 8 * ds, dx = (3 + 9 * f) * ds, d = 1.3 * ds;
-        ctx.globalAlpha = 0.75 * (1 - f / 0.4);
+        var up = Math.sin(PI * f / 0.4) * 8 * ds, dx = (3 + 9 * f) * ds, d = 1.4 * ds;
+        ctx.globalAlpha = 0.8 * (1 - f / 0.4);
         ctx.fillRect(sx - dx - d / 2, sy - up - d, d, d); ctx.fillRect(sx + dx - d / 2, sy - up * 0.7 - d, d, d);
         ctx.fillRect(sx - d / 2, sy - up * 1.3 - d, d, d);
       }
@@ -800,23 +914,46 @@
     }
   }
 
+  /* The vignette lives in the four corners only (the middle of every edge is clear), so it is four small straight
+   * copies instead of a full-screen blend. */
+  var corners = null;
+  function drawCorners(ctx, view) {
+    var dpr = view.dpr || 1, w = view.w, h = view.h, cw = Math.ceil(w * 0.25 * dpr), ch = Math.ceil(h * 0.25 * dpr), i, x;
+    if (!corners || corners[0].width !== cw || corners[0].height !== ch) {
+      corners = [];
+      for (i = 0; i < 4; i++) {                                             // each corner ready-flipped at device size
+        corners[i] = mk(cw, ch); x = corners[i].getContext('2d');
+        x.translate(i & 1 ? cw : 0, i & 2 ? ch : 0); x.scale(i & 1 ? -1 : 1, i & 2 ? -1 : 1);
+        x.drawImage(spr.corner, 0, 0, cw, ch);
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = Math.min(0.85, 0.5 + 0.14 * L.night + 0.2 * L.storm + 0.06 * L.ov);
+    for (i = 0; i < 4; i++) put1(ctx, corners[i], i & 1 ? 0 : w - cw / dpr, i & 2 ? 0 : h - ch / dpr, dpr);
+  }
+
+  var lightsWarned = false;
   function drawWeather(ctx, view, env) {
     if (!ok(ctx, view, env)) return;
     look(view, env);
-    if (L.hot > 0.05 && !env.reduced && ctx.getTransform) shimmer(ctx, view, env);
     drawLeaves(ctx, view, env);                                             // solid things first, so the grade tints them too
     grade(ctx, view);
+    if (SS.Backdrops && SS.Backdrops.drawLights) {                          // lamps, bulbs and neon shine over the graded frame
+      try { SS.Backdrops.drawLights(ctx, view, env); } catch (e) { if (!lightsWarned) { lightsWarned = true; console.error('[SS.Sky] lights failed', e); } }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
     drawHeat(ctx, view, env);
+    // steam off the wet street for a while after the rain has passed
+    var after = rainbowT > 0 ? smooth(rainbowT / RAINBOW_SECS * 2.5) * (1 - L.night * 0.5) : 0;
+    drawMist(ctx, view, env, Math.max(L.wet * 0.2, after * 0.16));
     if (L.wet > 0.02) drawRain(ctx, view, env);
     if (!env.reduced) drawGusts(ctx, view, env);
     if (L.flash > 0.01) {                                                   // the strike lights the street for an instant
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = L.flash * 0.14; ctx.fillStyle = '#b9c4ff';
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = L.flash * 0.18; ctx.fillStyle = '#b9c4ff';
       ctx.fillRect(-PAD, -PAD, view.w + PAD * 2, view.h + PAD * 2);
     }
-    ctx.globalCompositeOperation = 'multiply';                              // multiply keeps the hue: gold stays gold
-    ctx.globalAlpha = Math.min(0.8, 0.34 + 0.16 * L.night + 0.2 * L.storm + 0.06 * L.ov);
-    ctx.drawImage(spr.vignette, -PAD, -PAD, view.w + PAD * 2, view.h + PAD * 2);
-    ctx.globalAlpha = 1;
+    drawCorners(ctx, view);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 
   function update(dt, view, env) {
