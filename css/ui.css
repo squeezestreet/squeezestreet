@@ -197,6 +197,22 @@
   .hud-delta { top: calc(100% + 30px); }
   #banner-root { padding-top: 4px; }
 }
+/* the smallest phones (320 wide): every piece gives up a few pixels so the cash never runs off the bar */
+@media (max-width: 359px) {
+  #hud { gap: 4px; }
+  .hud-seg { padding: 0 6px; gap: 4px; }
+  .hud-day { padding: 0 7px; gap: 4px; }
+  .hud-day-num, .hud-cash-num { font-size: 1.0625rem; }
+  .hud-cash > .ico { display: none; }
+  .hud-deals, .hud-deals:not(.has-boosts) { padding: 0 1px; }
+  .hud-menu-btn { width: 36px; min-width: 36px; }
+  .banner { gap: var(--s2); padding: var(--s1) 10px var(--s1) var(--s1); }
+  .banner .banner-ico { width: 36px; height: 36px; font-size: 20px; border-radius: 10px; }
+  .banner--goal .banner-title { font-size: var(--fs-md); }
+  .banner-reward { font-size: var(--fs-sm); }
+}
+/* still no room (a long day number, Dex in town and a big till at once): ui.js fitHud() drops the word "Day" */
+#hud.is-tight .hud-day .label { display: none; }
 
 /* ====================================================================== *
  * Day bar
@@ -260,7 +276,12 @@
 .daybar-hint, .daybar-par, .daybar-float > .toast { min-height: 44px; border-radius: 22px; animation: hint-in var(--t-base) var(--ease-out) backwards; }
 @keyframes hint-in { 0% { opacity: 0; transform: translateY(10px) scale(.94); } }
 .daybar-hint { display: flex; align-items: center; gap: var(--s2); max-width: 100%; padding: 0 var(--s4) 0 var(--s2); font-size: var(--fs-sm); font-weight: 800; white-space: nowrap; background: var(--paper); border: var(--line) solid var(--ink); box-shadow: var(--drop); }
-.daybar-hint.is-sold, .daybar-hint.is-wet { padding-right: 3px; }
+.daybar-hint.is-sold, .daybar-hint.is-wet { padding-right: 6px; }
+/* Close up early: a small button that sits inside the pill's line, with a full-size touch target around it */
+.daybar-hint .btn { position: relative; min-height: 30px; margin-bottom: 3px; padding: 4px var(--s3); border-radius: 15px; box-shadow: var(--drop-sm); }
+.daybar-hint .btn::after { content: ''; position: absolute; inset: -9px -6px -12px; }
+.daybar-hint .btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+@media (hover: hover) { .daybar-hint .btn:hover { transform: translateY(-1px); box-shadow: var(--drop); } }
 .daybar-hint.is-sold { background: var(--coral-pale); }
 .daybar-hint.is-wet { background: var(--sky-pale); }
 .daybar-hint .ico { width: 1.75em; height: 1.75em; }
@@ -511,7 +532,7 @@
 /* short screens (a phone on its side, a small embed): the sky is a thin strip, so a banner is one slim line in its
    left corner, clear of the stand and its sign. The morning one stays off the docked sheet. */
 @media (max-height: 480px) {
-  #banner-root { top: calc(var(--hud-top) + var(--hud-h) + 6px); align-items: flex-start; }
+  #banner-root { top: calc(var(--hud-top) + var(--hud-h) + 6px); justify-items: start; }
   .banner { min-height: 44px; max-width: min(400px, 100%); padding: 3px var(--s3) 3px 3px; gap: var(--s2); }
   .banner .banner-ico { width: 34px; height: 34px; font-size: 20px; border-radius: 10px; }
   .banner .label, .banner .banner-desc { display: none; }
@@ -739,6 +760,7 @@
 .banner-badge { position: absolute; right: -8px; top: -8px; width: 24px; height: 24px; animation: sq-beat .9s ease-in-out .6s 3; }
 .banner--groc .label { color: #b3245a; }
 .banner--groc .banner-title { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-xl); line-height: 1.05; }
+.banner--groc .banner-desc { margin-top: 2px; }
 .banner-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: 6px; }
 .banner-chip { min-height: 28px; padding: 2px 10px 2px var(--s1); font-size: var(--fs-sm); background: var(--paper); animation: ss-pop-in var(--t-slow) var(--ease-out) backwards; animation-delay: calc(.4s + var(--i, 0) * .12s); }
 .banner-chip .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
@@ -882,8 +904,8 @@
   .daybar-panel.has-goal .daybar-rings { bottom: calc(100% + 20px); }
   .daybar-rings .daybar-ring { width: 40px; height: 40px; box-shadow: var(--drop-sm); }
 }
-@media (min-width: 760px) and (max-width: 1099px) and (max-height: 480px) {   /* narrow: the shelf steps aside for the tray */
-  .daybar-panel.has-rings .daybar-float { left: calc(50% + 80px); }
+@media (min-width: 760px) and (max-width: 1099px) and (max-height: 480px) {   /* narrow: the shelf keeps to the room beside the tray (ui.js counts the rings) */
+  .daybar-panel.has-rings .daybar-float { --tray: calc(var(--rings, 1) * 42px + 22px); left: calc(50% + var(--tray) / 2); max-width: calc(100% - var(--tray)); }
 }
 @media (max-width: 380px), (max-height: 480px) and (orientation: landscape) {
   .daybar-rings { gap: 6px; }

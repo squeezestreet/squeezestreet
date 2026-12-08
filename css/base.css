@@ -124,7 +124,8 @@ button { cursor: pointer; }
 #banner-root > *, #toast-root > *, #coach-root > *, #modal-root > * { pointer-events: auto; }
 
 #hud { position: absolute; top: var(--hud-top); left: var(--gutter-l); right: var(--gutter-r); min-height: var(--hud-h); z-index: 5; }
-#banner-root { position: absolute; top: calc(var(--hud-top) + var(--hud-h) + 12px); left: var(--gutter-l); right: var(--gutter-r); display: flex; flex-direction: column; align-items: center; gap: var(--s2); z-index: 6; }
+#banner-root { position: absolute; top: calc(var(--hud-top) + var(--hud-h) + 12px); left: var(--gutter-l); right: var(--gutter-r); display: grid; justify-items: center; align-items: start; z-index: 6; }
+#banner-root > * { grid-area: 1 / 1; }   /* one banner at a time: the one leaving and the one arriving cross in the same spot */
 #daybar { position: absolute; left: var(--gutter-l); right: var(--gutter-r); bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 5; }
 #title { position: absolute; inset: 0; z-index: 8; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
 #modal-root { position: absolute; inset: 0; z-index: 20; }

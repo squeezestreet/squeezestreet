@@ -103,6 +103,7 @@
    * HUD
    * ------------------------------------------------------------------ */
   var pendDelta = 0, deltaTimer = 0;
+  var NARROW = window.matchMedia ? window.matchMedia('(max-width: 520px)') : { matches: false };
 
   function buildHud() {
     hud.dayNum = h('b', { class: 'hud-day-num display num' }, '1');
@@ -159,7 +160,7 @@
     var show = !!(info && info.present && Array.isArray(info.offers));
     hud.deals.hidden = !show;
     R.hud.classList.toggle('has-deals', show);
-    if (!show) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } return; }
+    if (!show) { if (hud.dealsKey) { hud.dealsKey = null; hud.dealsStack.replaceChildren(); hud.subBoosts.replaceChildren(); } fitHud(); return; }
     var act = (info.active || []).filter(function (id) { return D.boosts && D.byId(D.boosts, id); }), key = act.join(',');
     var lim = info.offers.some(function (o) { return (o.kind === 'limited' || o.kind === 'item') && !o.sold; });
     if (hud.dealsKey !== key) {
@@ -179,6 +180,7 @@
     var label = 'Dex\'s deals' + (names.length ? '. Active today: ' + names.join(', ') : '') + (lim ? '. Something limited is in today' : '');
     hud.deals.setAttribute('aria-label', label);
     hud.deals.title = label;
+    fitHud();
   }
 
   function onLoc() {
@@ -241,10 +243,21 @@
     if (hud.repOn) hud.repOn.style.width = (v / 5 * 100).toFixed(1) + '%';
     hud.rep.setAttribute('aria-label', 'Reputation: ' + stars1(v) + ' out of 5 stars');
   }
+  /** a phone has no room for the cents of a four-figure sum (rounded down: never more than there is) */
+  function cashFmt(v) { var m = SS.fmtMoney(v); return NARROW.matches && Math.abs(v) >= 1000 ? SS.fmtMoney(Math.floor(v)).replace(/\.\d\d$/, '') : m; }
   function setCash(amount, tick) {
     amount = Number(amount) || 0;
-    hud.cashSeg.classList.toggle('is-long', SS.fmtMoney(amount).length > 9);
-    SS.countTo(hud.cash, amount, { ms: tick ? 500 : 0 });
+    var len = cashFmt(amount).length;
+    hud.cashSeg.classList.toggle('is-long', len > 9);
+    SS.countTo(hud.cash, amount, { ms: tick ? 500 : 0, fmt: cashFmt });
+    if (hud.cashLen !== len) { hud.cashLen = len; fitHud(); }
+  }
+  /** the stats bar must never run off its edge: when it would (the smallest phones), the day pill gives up its word.
+   *  Measured only when something that sets the widths changed, never per frame. */
+  function fitHud() {
+    if (!hud.stats || R.hud.hidden) return;
+    R.hud.classList.remove('is-tight');
+    if (hud.stats.scrollWidth > hud.stats.clientWidth + 1) R.hud.classList.add('is-tight');
   }
 
   function refreshHud() {
@@ -264,6 +277,7 @@
     setCash(s.cash, false);
     refreshSound();
     refreshFranchise();
+    fitHud();
   }
   function refreshFranchise() {
     if (!hud.frBadge) return;
@@ -435,6 +449,7 @@
     var a = document.activeElement, had = a && bar.rings.contains(a) ? a.getAttribute('data-ring') : null;
     bar.rings.hidden = !rows.some(function (r) { return r.rings > 0; });
     bar.panel.classList.toggle('has-rings', !bar.rings.hidden);
+    bar.panel.style.setProperty('--rings', rows.filter(function (r) { return r.rings > 0; }).length);     // css/ui.css keeps the shelf clear of the tray
     bar.rings.replaceChildren.apply(bar.rings, rows.filter(function (r) { return r.rings > 0; }).map(function (r) {
       var it = ITEMS5[r.id], label = it.ring.name + ': ' + it.ring.desc + ' ' + r.rings + ' left.';
       return btn('daybar-ring' + (r.active > 0 ? ' is-on' : ''), [ico(it.icon), h('b', { class: 'num' }, r.rings)], function (e, b) { onRing(r.id, b); },
@@ -1180,7 +1195,7 @@
   }
   function onRingSpecial(p) {
     var it = p && ITEMS5[p.id];
-    if (it) cardToast(it.icon, rarityOf(p.id).color, it.ring.name, it.ring.desc, '');
+    if (it) cardToast(it.icon, rarityOf(p.id).color, 'Special ring', it.ring.name, it.ring.desc);
   }
   function onRingEnd(p) {
     var it = p && ITEMS5[p.id];
@@ -1719,7 +1734,7 @@
     document.addEventListener('pointerdown', function (e) {
       if (hud.menuOn && !hud.menu.contains(e.target) && !hud.menuBtn.contains(e.target)) toggleMenu(false);
     }, true);
-    window.addEventListener('resize', function () { toggleMenu(false); coach.bw = 0; });
+    window.addEventListener('resize', function () { toggleMenu(false); coach.bw = 0; fitHud(); });
 
     onPhase({ from: null, to: SS.state ? SS.state.phase : 'title' });
     requestAnimationFrame(frame);
