@@ -885,7 +885,7 @@
         h('h3', { class: 'win-title display' }, 'Franchise #' + n + ' made it'),
         h('p', { class: 'win-text' }, can ? 'Another $10,000 stand. Hand it over now for +' + z + ' Golden Zest, or keep selling: every sale past $10,000 makes the hand-over worth more.'
           : 'Another $10,000 stand. The whole town is in your line again.'),
-        h('div', { class: 'win-grid win-grid--3' }, statTile('Total sales', s.lifetimeEarnings, function (v) { return SS.fmtMoney(v).replace(/\.\d\d$/, ''); }),
+        h('div', { class: 'win-grid win-grid--3' }, statTile('Sales', s.lifetimeEarnings, function (v) { return SS.fmtMoney(v).replace(/\.\d\d$/, ''); }),
           statTile('Days open', st.days, SS.fmtInt), statTile('Stars', s.reputation, stars1)),
         acts)
       : h('div', { class: 'win-body' }, hero,
@@ -960,10 +960,12 @@
   /** Who gets to talk. Runs every frame and whenever a message comes or goes; only touches the page when the answer changed. */
   function calm() {
     if (!R.banner || !bar.hint) return;
-    var now = Date.now(), t, pri = 0, kind = '', open = layers.length > 0, one = PHONE.matches && !open, day = phase === 'day' && !open;
+    var now = Date.now(), t, i, pri = 0, kind = '', top = layers[layers.length - 1], open = !!top, one = PHONE.matches && !open, day = phase === 'day' && !open;
     var held = open || ceremonyOn || !!pause.on || !!hud.menuOn;     // a card or the menu has the screen: the sky's news waits for it
     function want(k, p) { if (p > pri) { pri = p; kind = k; } }
     while ((t = toasts[0]) && t !== toastLive && now - t.born > t.keep) toasts.shift();
+    // over an open card only what was said since it opened (the answer to a tap in it): older words wait for it to close
+    for (i = 0, t = null; i < toasts.length && !t; i++) if (!top || toasts[i] === toastLive || toasts[i].born >= top.t0) t = toasts[i];
     if (calmHeld && !held) bannerQ.forEach(function (q) { q.born = now; });     // news is not stale for having waited behind a card
     calmHeld = held;
     while (!held && bannerQ.length && now - bannerQ[0].born > bannerQ[0].keep) bannerQ.shift();
