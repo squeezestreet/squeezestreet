@@ -3,8 +3,11 @@
  *   node brand/concepts/mascot/build.js            -> mark.svg, mark-small.svg, logo.svg, logo-horizontal.svg, preview.html,
  *                                                     copies of the four SVGs in brand/, favicon.svg (= mark-small) and js/logo.js
  *   node brand/concepts/mascot/build.js --preview  -> also renders preview.png (headless Chrome via tools/play.js)
- *   node brand/concepts/mascot/build.js --png      -> also renders brand/png/*.png (transparent, plus logo-sky-2048 and
- *                                                     logo-scene-3840 on backgrounds) and favicon-32.png
+ *   node brand/concepts/mascot/build.js --png      -> also renders brand/png/*.png (transparent, plus logo-sky-2048 on the
+ *                                                     brand sky) and favicon-32.png
+ *   node brand/concepts/mascot/build.js --png --scene -> and brand/png/logo-scene-3840.png, the logo over the game's
+ *                                                     title-screen street (run it again whenever the scene art changes)
+ * The lemon is not drawn here: it comes from js/mascot.js (the model sheet), the colours from SS.ART.pal in js/core.js.
  * Every outline is the same visible ink weight: shapes get a centred stroke of width t drawn on top of their fill,
  * lettering gets an ink copy stroked at 2t underneath its fill (so counters stay open). Drop shadows are solid
  * ink copies moved straight down. No <text>, filters, gradients or external references.
@@ -16,76 +19,21 @@ const T = require(path.join(ROOT, 'tools', 'ttf2svg.js'));
 const FONT = T.load(path.join(ROOT, 'brand', 'fonts', 'BagelFatOne-Regular.ttf'));
 const OUT = __dirname;
 
+/* one palette and one lemon for the game and the brand: js/core.js (SS.ART.pal) and js/mascot.js (the model sheet) */
+globalThis.window = globalThis;
+require(path.join(ROOT, 'js', 'core.js')); require(path.join(ROOT, 'js', 'mascot.js'));
+const ART = globalThis.SS.ART, P = ART.pal, MASCOT = globalThis.SS.Mascot;
 const C = {
-  ink: '#1b1f3b', lemon: '#ffd83d', lemonDeep: '#f2ae00', lemonPale: '#fff4b8', cream: '#fffdf0',
-  leaf: '#35c977', leafDeep: '#1c9655', coral: '#ff6257', berry: '#ff5d8f', sky: '#4cc3f0', skyDeep: '#2487d1',
-  white: '#ffffff', night: '#131a3a',
+  ink: P.ink, lemon: P.lemon, lemonDeep: P.lemonDeep, lemonPale: P.lemonPale, cream: ART.tint(P.lemonPale, 0.8), creamDeep: ART.mix(P.inkFaint, P.lemonPale, 0.3),
+  leaf: P.leaf, leafDeep: P.leafDeep, leafShade: ART.mix(P.leaf, P.leafDeep, 0.5), coral: P.coral, sky: P.sky, skyDeep: P.skyDeep, white: P.paper, night: P.night,
 };
 const r1 = (v) => Math.round(v * 10) / 10;
 const fix = (d) => d.replace(/-?\d+\.\d+/g, (m) => String(r1(+m)));        // round path data to 0.1
-
-/* ---- the lemon character, in its own frame: centre (0,0), about 470 x 470 with the leaf ---------- */
-// body: a chubby lemon lying on its side with a nub at each end; rotated so the stem end points up-right
-const A = 234, B = 178, H = 150, N = 30;   // nub tip, nub base, half height, nub half-thickness
-const BODY = fix(`M${-A} 0C${-A} ${-N * 0.8} ${-B - 18} ${-N} ${-B} ${-N * 1.15}C${-B - 6} ${-H * 0.62} ${-B * 0.56} ${-H} 0 ${-H}` +
-  `C${B * 0.56} ${-H} ${B + 6} ${-H * 0.62} ${B} ${-N * 1.15}C${B + 18} ${-N} ${A} ${-N * 0.8} ${A} 0` +
-  `C${A} ${N * 0.8} ${B + 18} ${N} ${B} ${N * 1.15}C${B + 6} ${H * 0.62} ${B * 0.56} ${H} 0 ${H}` +
-  `C${-B * 0.56} ${H} ${-B - 6} ${H * 0.62} ${-B} ${N * 1.15}C${-B - 18} ${N} ${-A} ${N * 0.8} ${-A} 0Z`);
-const BODY_ROT = -20;
-// lower-right shade crescent, upper-left shine and a few peel pores, in the body's frame
-const SHADE = fix(`M${-B} ${N * 1.15}C${-B - 6} ${H * 0.62} ${-B * 0.56} ${H} 0 ${H}C${B * 0.56} ${H} ${B + 6} ${H * 0.62} ${B} ${N * 1.15}` +
-  `C${B - 20} ${H * 0.62} ${B * 0.5} ${H - 30} 0 ${H - 30}C${-B * 0.5} ${H - 30} ${-B + 30} ${H * 0.66} ${-B} ${N * 1.15}Z`);
-const SHINE = 'M-140 -70C-116 -106 -72 -124 -30 -127';
-const PORES = [[-150, 34], [-132, 62], [150, 50], [126, 84], [160, 18]];
-// character frame from here on (the face barely tilts: the head leans, the face stays readable)
-// leaf quiff: grows from the stem nub and sweeps up and back over the head
-const LEAF = 'M176 -70C256 -136 216 -268 34 -264C104 -238 108 -150 150 -90Z';
-const LEAF_VEIN = 'M162 -104C178 -180 142 -232 78 -252';
-// shades slid down the nose, eyes peering over them, one brow up: the look of a lemon who knows a deal
-const EYE_L = 'M-110 4V-28Q-78 -46 -42 -30V4Z';
-const EYE_R = 'M44 4V-36C44 -58 60 -68 78 -68C96 -68 112 -58 112 -36V4Z';
-const LID_L = 'M-110 -28Q-78 -46 -42 -30';                 // heavy lid: half-closed, sly
-const SHUT_L = 'M-102 -12Q-76 -30 -50 -12', SHUT_R = 'M52 -12Q78 -30 104 -12';   // shut eyes resting on the lens rim (title blink and wink only)
-const PUPILS = [[-66, -16, 13], [84, -22, 14]];
-const BROW_L = 'M-110 -78Q-78 -88 -44 -76';
-const BROW_R = 'M40 -94Q74 -118 110 -96';
-const LENS_L = 'M-128 0H-22C-20 34 -38 50 -75 50C-112 50 -130 34 -128 0Z';
-const LENS_R = 'M22 0H128C130 34 112 50 75 50C38 50 20 34 22 0Z';
-const BRIDGE = 'M-26 4Q0 -6 26 4';
-const ARMS = 'M-128 2L-158 -6M128 2L160 -8';
-const GLINT = 'M-106 16l14 -9M-100 33l30 -20M44 16l14 -9M50 33l30 -20';
-const MOUTH = 'M-64 74C-26 90 38 86 84 58C82 104 44 128 6 126C-32 124 -60 104 -64 74Z';
-const TEETH = 'M-56 80C-22 94 38 90 78 66C78 72 76 78 73 84C38 102 -24 104 -52 92C-54 88 -56 84 -56 80Z';
-const TONGUE = 'M-26 116C-12 100 28 96 46 108C30 124 -2 128 -26 116Z';
-
-/** the character: t = visible outline, s = shadow drop. small: favicon cut, only what survives at 16-32 px */
-function lemonChar(t, s, small) {
-  t = r1(t); s = r1(s);
-  const rot = (b) => `<g transform="rotate(${BODY_ROT})">${b}</g>`;
-  const outline = (d) => `<path d="${d}" fill="none" stroke="${C.ink}" stroke-width="${t}" stroke-linejoin="round"/>`;
-  const silhouette = rot(`<path d="${BODY}"/>`) + `<path d="${LEAF}"/>`;
-  const shadow = `<g id="shadow" transform="translate(0 ${s})" fill="${C.ink}" stroke="${C.ink}" stroke-width="${t}" stroke-linejoin="round">${silhouette}</g>`;
-  const body = rot(`<g id="body"><path d="${BODY}" fill="${C.lemon}"/><path d="${SHADE}" fill="${C.lemonDeep}"/>` +
-    (small ? '' : `<path d="${SHINE}" fill="none" stroke="${C.lemonPale}" stroke-width="${t * 1.1}" stroke-linecap="round"/>` +
-    PORES.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r1(t * 0.32)}" fill="${C.lemonDeep}"/>`).join('')) + outline(BODY) + '</g>');
-  const leaf = `<g id="leaf"><path d="${LEAF}" fill="${C.leaf}"/><path d="${LEAF_VEIN}" fill="none" stroke="${C.leafDeep}" stroke-width="${t * 0.7}" stroke-linecap="round"/>${outline(LEAF)}</g>`;
-  const ti = r1(t * 0.62);                                // inner detail lines are lighter than the contour
-  if (small) {   // shades as one bold band and a white grin; eyes, brows, glints and pores would only be grey noise
-    return { shadow, art: leaf + body + `<g id="face" transform="rotate(-4) translate(0 -6)" stroke="${C.ink}" stroke-width="${t}" stroke-linejoin="round">` +
-      `<path d="${LENS_L}M-24 4H24" fill="${C.ink}"/><path d="${LENS_R}" fill="${C.ink}"/>` +
-      `<path d="${MOUTH}" fill="${C.ink}" stroke-width="${ti}"/><path d="${TEETH}" fill="${C.white}" stroke="none"/></g>` };
-  }
-  const face = `<g id="face" transform="rotate(-4) translate(0 -6)" stroke="${C.ink}" stroke-width="${ti}" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="${EYE_L}" fill="${C.white}"/><path d="${EYE_R}" fill="${C.white}"/>` +
-    PUPILS.map(([x, y, rr]) => `<circle cx="${x}" cy="${y}" r="${rr}" fill="${C.ink}" stroke="none"/>`).join('') +
-    `<path d="${LID_L}" fill="none" stroke-width="${t}"/><path d="${BROW_L}" fill="none" stroke-width="${t}"/><path d="${BROW_R}" fill="none" stroke-width="${t}"/>` +
-    `<path d="${ARMS}" fill="none" stroke-width="${t * 0.8}"/><path d="${BRIDGE}" fill="none" stroke-width="${t * 0.8}"/>` +
-    `<path d="${LENS_L}" fill="${C.ink}"/><path d="${LENS_R}" fill="${C.ink}"/>` +
-    `<path d="${GLINT}" stroke="${C.white}" stroke-width="${r1(t * 0.42)}"/>` +
-    `<path d="${MOUTH}" fill="${C.ink}"/><path d="${TEETH}" fill="${C.white}" stroke="none"/><path d="${TONGUE}" fill="${C.coral}" stroke="none"/>` +
-    `<path d="${MOUTH}" fill="none"/></g>`;
-  return { shadow, art: leaf + body + face };
-}
+const { BODY, BODY_ROT, SHADE, SHINE, PORES, LEAF, LEAF_VEIN, LEAF_SHADE, EYE_L, EYE_R, LID_L, SHUT_L, SHUT_R, PUPILS, BROW_L, BROW_R,
+  LENS_L, LENS_R, BRIDGE, ARMS, GLINT, MOUTH, TEETH, TONGUE } = MASCOT.model;
+/** the character in its own frame (centre 0,0, about 470 x 470 with the leaf): t = visible outline, s = shadow drop,
+ *  small = the favicon cut, only what survives at 16-32 px */
+const lemonChar = (t, s, small) => MASCOT.chr('talk', { t, s, small });
 
 /* ---- lettering ------------------------------------------------------------------------------ */
 function bbox(d) {
@@ -98,29 +46,27 @@ function word(text, size, cx, y, kern) {
   const w = T.textPath(FONT, text, { size, x: 0, y, tracking: -size * 0.02, kern }).width;
   return fix(T.textPath(FONT, text, { size, x: cx - w / 2, y, tracking: -size * 0.02, kern }).d);
 }
-/** stacked "Squeeze / Street" sticker: shadow, ink, fills. o = visible outline, s = shadow drop */
+/* Letters are cut like thick stickers, with no clipping: an ink copy stroked at 2o, a deep copy moved DOWN by LIP (the
+ * side of the letter, showing under every bottom edge), a pale copy moved UP by RIM (light catching every top edge), then
+ * the face. Light comes from the top left, like everything else in the game. */
+const LIP = 7, RIM = 3;
+/** stacked "Squeeze / Street" sticker: shadow, ink, lip, rim, faces. o = visible outline, s = shadow drop */
 function wordmark(sq, st, o, s) {
   const ink = (d) => `<path d="${d}"/>`;
   return `<g id="wordmark-shadow" transform="translate(0 ${s})" fill="${C.ink}" stroke="${C.ink}" stroke-width="${o * 2}" stroke-linejoin="round">${ink(sq)}${ink(st)}</g>` +
     `<g id="wordmark-ink" fill="${C.ink}" stroke="${C.ink}" stroke-width="${o * 2}" stroke-linejoin="round">${ink(sq)}${ink(st)}</g>` +
+    `<g id="wordmark-lip" transform="translate(0 ${LIP})"><path d="${sq}" fill="${C.lemonDeep}"/><path d="${st}" fill="${C.creamDeep}"/></g>` +
+    `<g id="wordmark-rim" transform="translate(0 ${-RIM})"><path d="${sq}" fill="${C.lemonPale}"/><path d="${st}" fill="${C.white}"/></g>` +
     `<path id="squeeze" d="${sq}" fill="${C.lemon}"/><path id="street" d="${st}" fill="${C.cream}"/>`;
 }
 const svg = (w, h, body, title) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">` +
   `<title>${title}</title>${body.replace(/\d+\.\d{3,}/g, (m) => String(Math.round(m * 100) / 100))}</svg>\n`;
 
-/* ---- mark.svg: square, heavy outline so it holds up as a 16 px tab icon ------------------------- */
-{
-  const k = 1.02, t = 24 / k, s = 14 / k;      // visible outline 24, drop 14, in the 512 box
-  const L = lemonChar(t, s);
-  fs.writeFileSync(path.join(OUT, 'mark.svg'), svg(512, 512, `<g transform="translate(256 303) scale(${k})">${L.shadow}${L.art}</g>`, 'Squeeze Street'));
-}
-
-/* ---- mark-small.svg: the favicon cut of the mark, for 32 px and below ---------------------------- */
-{
-  const k = 1, t = 30 / k, s = 16 / k;
-  const L = lemonChar(t, s, true);
-  fs.writeFileSync(path.join(OUT, 'mark-small.svg'), svg(512, 512, `<g transform="translate(256 301) scale(${k})">${L.shadow}${L.art}</g>`, 'Squeeze Street'));
-}
+/* ---- mark.svg (square, heavy outline, 64 px and up) and mark-small.svg (the favicon cut, 32 px and below): exactly
+ * what the game draws, SS.Mascot.svgFor ------------------------------------------------------------------------- */
+const titled = (v) => v.replace(/(<svg[^>]*>)/, '$1<title>Squeeze Street</title>') + '\n';
+fs.writeFileSync(path.join(OUT, 'mark.svg'), titled(MASCOT.svgFor('talk')));
+fs.writeFileSync(path.join(OUT, 'mark-small.svg'), titled(MASCOT.svgFor('talk', { small: true })));
 
 /* ---- logo.svg: lemon peeking over the stacked words, which tilt like the game's title ----------- */
 const SIZE = 200, O = 17, S = 16;                 // letter em size, visible outline, drop (logo units)
@@ -174,7 +120,7 @@ function lemonTitle(t, s) {
   const leafPiv = (inner) => piv(['lg-leaf', 'lg-sway'], 163, -80, inner);                 // pivot: where the leaf grows out of the nub
   const shadow = `<g transform="translate(0 ${s})" fill="${C.ink}" stroke="${C.ink}" stroke-width="${t}" stroke-linejoin="round">` +
     rot(`<path d="${BODY}"/>`) + leafPiv(`<path d="${LEAF}"/>`) + '</g>';
-  const leaf = leafPiv(`<path d="${LEAF}" fill="${C.leaf}"/><path d="${LEAF_VEIN}" fill="none" stroke="${C.leafDeep}" stroke-width="${t * 0.7}" stroke-linecap="round"/>${outline(LEAF)}`);
+  const leaf = leafPiv(`<path d="${LEAF}" fill="${C.leaf}"/><path d="${LEAF_SHADE}" fill="${C.leafShade}"/><path d="${LEAF_VEIN}" fill="none" stroke="${C.leafDeep}" stroke-width="${t * 0.7}" stroke-linecap="round"/>${outline(LEAF)}`);
   const body = rot(`<g class="lg-body"><path d="${BODY}" fill="${C.lemon}"/><path d="${SHADE}" fill="${C.lemonDeep}"/>` +
     `<path class="lg-shine" d="${SHINE}" pathLength="1" fill="none" stroke="${C.lemonPale}" stroke-width="${t * 1.1}" stroke-linecap="round"/>` +
     PORES.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r1(t * 0.32)}" fill="${C.lemonDeep}"/>`).join('') + outline(BODY) + '</g>');
@@ -210,7 +156,10 @@ function titleSvg(id, W, Hh, k, markAt, wordsAt) {
   const defs = `<defs><clipPath id="ID-lens"><path d="${LENS_L}"/><path d="${LENS_R}"/></clipPath>${all.map(([l], n) => `<path id="ID-c${n}" d="${l.d}"/>`).join('')}</defs>`;
   const body = `<g transform="translate(-14 -14)"><g transform="translate(${markAt}) scale(${k})">${lemonTitle(O / k, S / k)}</g>` +
     `<g transform="translate(${wordsAt}) rotate(-4)"><g class="lg-shadow" transform="translate(0 ${S})" ${ink}>${words(['', ''])}</g>` +
-    `<g class="lg-ink" ${ink}>${words(['', ''])}</g>${words([` fill="${C.lemon}"`, ` fill="${C.cream}"`])}</g></g>`;
+    `<g class="lg-ink" ${ink}>${words(['', ''])}</g>` +
+    `<g transform="translate(0 ${LIP})">${words([` fill="${C.lemonDeep}"`, ` fill="${C.creamDeep}"`])}</g>` +
+    `<g transform="translate(0 ${-RIM})">${words([` fill="${C.lemonPale}"`, ` fill="${C.white}"`])}</g>` +
+    `${words([` fill="${C.lemon}"`, ` fill="${C.cream}"`])}</g></g>`;
   return (`<svg xmlns="http://www.w3.org/2000/svg" class="lg lg--${id}" viewBox="0 0 ${W - 28} ${Hh - 28}" aria-hidden="true" focusable="false">` +
     defs + body + '</svg>').replace(/\d+\.\d{3,}/g, (m) => String(Math.round(m * 100) / 100)).replace(/ID-/g, `lg${id}-`);
 }
@@ -256,10 +205,35 @@ ${panel(C.lemonPale, "logo.svg", 430)}${panel(C.night, "logo.svg", 430)}${panel(
 <div>${sizes(C.cream, C.ink)}${sizes(C.night, C.cream)}</div></div>
 `);
 
+/* ---- sheet.html -> brand/png/model-sheet.png: every pose, outfit, finish and size of the one model ------------------- */
+{
+  const uri = (pose, o) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(MASCOT.svgFor(pose, o));
+  const cell = (pose, o, n, label, bg) => `<figure style="background:${bg || C.white}"><img src="${uri(pose, o)}" width="${n}" height="${n}"><figcaption>${label}</figcaption></figure>`;
+  fs.writeFileSync(path.join(OUT, 'sheet.html'), `<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{width:1600px;height:1000px;padding:28px 32px;background:${P.paper2};color:${C.ink};font:700 15px/1.2 system-ui}
+h1{font:800 26px system-ui;margin-bottom:4px}p{font-weight:500;margin-bottom:16px;max-width:1500px}
+.r{display:flex;gap:12px;align-items:flex-end;margin-bottom:12px}
+figure{border:3px solid ${C.ink};border-radius:14px;padding:10px 10px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;box-shadow:0 4px 0 ${C.ink}}
+img{display:block}
+</style>
+<h1>Squeezy, the model sheet</h1>
+<p>One lemon, one drawing: a chubby lemon tilted 20 degrees, a leaf quiff, shades slid down the nose, a big grin. Glove hands come out only to gesture. Ink outline, one shine top left, one shade lower right.</p>
+<div class="r">${MASCOT.poses.slice(0, 5).map((q) => cell(q, {}, 268, q)).join('')}</div>
+<div class="r">${MASCOT.poses.slice(5).map((q) => cell(q, {}, 268, q)).join('')}</div>
+<div class="r">${cell('talk', { outfit: 'ceo' }, 150, 'outfit: ceo')}${cell('talk', { gold: true }, 150, 'gold', C.sky)}${cell('talk', { gold: true, outfit: 'ceo' }, 150, 'gold + ceo', C.sky)}` +
+    `${cell('talk', {}, 96, '96')}${cell('talk', {}, 48, '48')}${cell('talk', { small: true }, 32, 'small cut 32')}${cell('talk', { small: true }, 16, '16')}${cell('talk', { small: true }, 32, '32', C.night).replace('<figcaption>', '<figcaption style="color:#fff">')}` +
+    `${cell('wave', { outfit: 'ceo' }, 150, 'ceo tips his hat')}${cell('proud', { gold: true }, 150, 'gold, proud', C.lemonPale)}</div>
+`);
+}
+
 if (process.argv.includes('--preview')) {
   const os = require('os'), steps = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ssprev-')), 'steps.json');
   fs.writeFileSync(steps, JSON.stringify([{ view: [1600, 1040], dpr: 1 }, { nav: 'file://' + path.join(OUT, 'preview.html') }, { wait: 400 }, { shot: 'preview' }]));
   require('child_process').execFileSync('node', [path.join(ROOT, 'tools', 'play.js'), steps, OUT], { stdio: 'inherit' });
+}
+// self-check: every pose in every outfit and finish builds clean (the game inlines these: no ids, no broken numbers)
+for (const pose of MASCOT.poses) for (const o of [{}, { outfit: 'ceo' }, { gold: true }, { gold: true, outfit: 'ceo' }, { small: true }, { anim: true }, { blink: true }]) {
+  if (/NaN|undefined|null| id=/.test(MASCOT.svgFor(pose, o))) throw new Error('mascot ' + pose + ' ' + JSON.stringify(o) + ' is broken');
 }
 // self-check: the deliverables are self-contained SVG (no text, filters, rasters or outside links)
 for (const f of ['mark.svg', 'mark-small.svg', 'logo.svg', 'logo-horizontal.svg']) {
@@ -281,12 +255,13 @@ if (process.argv.includes('--png')) {
   shot('png/logo-2048', 'logo.svg', 2048, Math.round(2048 * 856 / 818));
   for (const w of [1024, 512]) shot(`png/mark-${w}`, 'mark.svg', w, w);
   for (const w of [32, 16]) shot(`png/favicon-${w}`, 'mark-small.svg', w, w);
+  steps.push({ view: [1600, 1000], dpr: 1 }, { nav: 'file://' + path.join(OUT, 'sheet.html') }, { wait: 400 }, { shot: 'png/model-sheet' });   // has its own background
   // two backed renders: the logo on the brand sky (as in preview.png) and over the game's title-screen scene (3840 x 2160)
   const sky = path.join(tmp, 'sky.html');
   fs.writeFileSync(sky, `<!doctype html><meta charset="utf-8"><style>*{margin:0}html,body{width:2048px;height:2048px;overflow:hidden}` +
     `body{display:grid;place-items:center;background:linear-gradient(${C.skyDeep},${C.sky} 65%,#c8ecfb)}img{display:block;width:1640px}</style><img src="file://${path.join(BR, 'logo.svg')}">`);
   steps.push({ view: [2048, 2048], dpr: 1 }, { nav: 'file://' + sky }, { wait: 200 }, { shot: 'png/logo-sky-2048' });
-  steps.push({ view: [1920, 1080], dpr: 2 }, { nav: 'index.html' }, { wait: 1500 }, { eval: "document.getElementById('ui').style.visibility = 'hidden';" +
+  if (process.argv.includes('--scene')) steps.push({ view: [1920, 1080], dpr: 2 }, { nav: 'index.html' }, { wait: 1500 }, { eval: "document.getElementById('ui').style.visibility = 'hidden';" +
     "document.getElementById('game').insertAdjacentHTML('beforeend', '<img src=\"brand/logo.svg\" style=\"position:absolute;z-index:9;left:50%;top:6%;height:74%;transform:translateX(-50%)\">')" },
     { wait: 500 }, { shot: 'png/logo-scene-3840' });
   const sf = path.join(tmp, 'steps.json');
