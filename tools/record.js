@@ -103,11 +103,16 @@ const HIDPI = `document.addEventListener('DOMContentLoaded', () => {
     Object.defineProperty(c, 'height', { get() { return H.get.call(this); }, set(x) { H.set.call(this, Math.round(x * k)); } }); });
 });`;
 
-const PORT = 9333 + Math.floor(Math.random() * 500);
+/* Chrome picks a free port itself and writes it into its profile folder (see tools/play.js); the profile goes when we do. */
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-rec-'));
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-  '--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--remote-debugging-port=' + PORT,
-  '--user-data-dir=' + fs.mkdtempSync(path.join(os.tmpdir(), 'ss-rec-')), '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
-const kill = () => { try { chrome.kill('SIGKILL'); } catch (e) { /* gone */ } };
+  '--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--remote-debugging-port=0',
+  '--disable-background-networking', '--disable-component-update',
+  '--user-data-dir=' + DIR, '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
+const kill = () => {
+  try { chrome.kill('SIGKILL'); } catch (e) { /* gone */ }
+  try { fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { /* the system clears temp folders in time */ }
+};
 process.on('exit', kill);
 process.on('SIGINT', () => process.exit(130)); process.on('SIGTERM', () => process.exit(143));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -150,9 +155,12 @@ async function advance(frames, dir, cond) {
 }
 const metrics = () => send('Emulation.setDeviceMetricsOverride', { width: view[0], height: view[1], deviceScaleFactor: dpr, mobile: view[0] < 768 });
 (async () => {
-  let target;
+  let target, port;
   for (let i = 0; i < 50 && !target; i++) {
-    try { target = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((t) => t.type === 'page'); } catch (e) { await sleep(200); }
+    try {
+      port = port || fs.readFileSync(path.join(DIR, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+    } catch (e) { await sleep(200); }
   }
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
