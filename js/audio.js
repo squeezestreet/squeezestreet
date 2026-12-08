@@ -486,8 +486,8 @@
   /* The Golden Bell Parade */
   SFX.whistle = function (m, d, t, v) {                 // a referee's pea whistle: a short blast, then a long one
     [[0, 0.16], [0.24, 0.5]].forEach(function (b) {
-      tone(m, d, 'sine', 2650 * v, t + b[0], b[1], 0.2, { a: 0.012, hold: b[1] * 0.7, vib: [31, 150] });
-      tone(m, d, 'sine', 5300 * v, t + b[0], b[1], 0.04, { a: 0.012, hold: b[1] * 0.7, vib: [31, 300] });
+      tone(m, d, 'sine', 2650 * v, t + b[0], b[1], 0.13, { a: 0.012, hold: b[1] * 0.7, vib: [31, 150] });
+      tone(m, d, 'sine', 5300 * v, t + b[0], b[1], 0.015, { a: 0.012, hold: b[1] * 0.7, vib: [31, 300] });
       hiss(m, d, 'bandpass', 2700 * v, t + b[0], b[1], 0.1, { q: 4, a: 0.01, hold: b[1] * 0.6 });
     });
   };
@@ -614,7 +614,7 @@
     hiss(m, d, 'lowpass', 500, t, 0.07, 0.3);
     hiss(m, d, 'bandpass', 2200 * v, t + 0.015, 0.02, 0.1, { q: 4 });
   };
-  var LEVEL = { latch: 2.2, tada: 0.8, neon: 0.85, welcome: 0.7, farewell: 0.6, pour: 0.7, error: 0.6, bell: 0.7, ding: 0.85, trombone: 0.62, fanfare: 0.7, win: 0.7, chaching: 0.9, chime: 0.75, thunder: 0.75, grumble: 0.8, low: 0.75, hm: 0.6 };                                                                  // per-effect trim, tuned from the offline loudness table
+  var LEVEL = { latch: 3, tada: 0.8, neon: 0.85, welcome: 0.7, farewell: 0.6, pour: 0.7, error: 0.6, bell: 0.6, ding: 0.85, trombone: 0.62, fanfare: 0.7, win: 0.7, chaching: 0.9, chime: 0.75, thunder: 0.75, grumble: 0.8, low: 0.75 };                                                                  // per-effect trim, tuned from the offline loudness table
   var VAR = { plink: 0, tada: 0, neon: 0.02, streak: 0, welcome: 0.02, trombone: 0, fanfare: 0, win: 0, chaching: 0, jingle: 0, chime: 0, bell: 0, thunder: 0, coin: 0.02, tally: 0.02, pop: 0.14, hm: 0.16, grumble: 0.14 };   // random pitch spread (default 0.05)
   var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
   var ECHO = { tada: 1, neon: 1, welcome: 1, streak: 1, shield: 1, bell: 1, chime: 1, fanfare: 1, win: 1, ding: 1, chaching: 1, jingle: 1, tip: 1, ting: 1 };
@@ -624,17 +624,18 @@
   GAP.paint = 0.25; GAP.equip = 0.08; GAP.rent = 0.2; GAP.mom = 1; GAP.horn = 0.6; GAP.travel = 1;
   ECHO.groceries = 1; ECHO.horn = 1; ECHO.truckbuy = 1; ECHO.mom = 1;
   DUCK.groceries = 1.4; DUCK.truckbuy = 2.4;
-  LEVEL.perfect = 1; LEVEL.nice = 0.9; LEVEL.nope = 0.6; LEVEL.franchise = 0.62; LEVEL.perk = 1.15; LEVEL.legend = 0.68; LEVEL.chapter = 0.75;   // from the offline loudness table: perfect just over a coin, the fanfares level with 'win'
+  LEVEL.perfect = 1; LEVEL.nice = 0.9; LEVEL.franchise = 0.62; LEVEL.perk = 1.15; LEVEL.legend = 0.68; LEVEL.chapter = 0.75;   // from the offline loudness table: perfect just over a coin, the fanfares level with 'win'
   VAR.perfect = 0; VAR.franchise = 0; VAR.legend = 0; VAR.chapter = 0; VAR.perk = 0.02;
   GAP.perfect = 0.1; GAP.nice = 0.1; GAP.nope = 0.1; GAP.perk = 0.12; GAP.franchise = 1; GAP.legend = 2; GAP.chapter = 1;
   ECHO.perfect = 1; ECHO.franchise = 1; ECHO.perk = 1; ECHO.legend = 1; ECHO.chapter = 1;
   DUCK.franchise = 1.6; DUCK.legend = 3.6; DUCK.chapter = 2; DUCK.perk = 0.4;
-  LEVEL.parade = 0.7; LEVEL.goldbell = 0.85; LEVEL.cheer = 0.8; LEVEL.megaphone = 0.75; LEVEL.golden = 0.8;
+  LEVEL.parade = 0.7; LEVEL.goldbell = 0.85; LEVEL.cheer = 0.8; LEVEL.megaphone = 1.3; LEVEL.golden = 0.8; LEVEL.rainbow = 0.75; LEVEL.exchange = 0.7;
   VAR.parade = 0; VAR.goldbell = 0; VAR.golden = 0; VAR.rainbow = 0; VAR.itemget = 0;
   GAP.cheer = 0.3; GAP.ringend = 0.3; GAP.itemget = 0.2; GAP.swap = 0.2; GAP.goldbell = 1; GAP.parade = 2;
   ECHO.goldbell = 1; ECHO.parade = 1; ECHO.megaphone = 1; ECHO.windchime = 1; ECHO.rainbow = 1; ECHO.golden = 1; ECHO.itemget = 1; ECHO.exchange = 1;
   DUCK.parade = 2.4; DUCK.goldbell = 0.8; DUCK.golden = 0.8; DUCK.rainbow = 0.8;
 
+  LEVEL.click = 1.35; LEVEL.tab = 1.3; LEVEL.tick = 1.3; LEVEL.tally = 1.2; LEVEL.ice = 1.3; LEVEL.yum = 0.5; LEVEL.pricey = 0.7; LEVEL.sigh = 2.5; LEVEL.aww = 0.45; LEVEL.meter = 1.2;   // the interface a step under the street, the moods under the coin
   GAP.tab = 0.05; GAP.clink = 0.12; GAP.ice = 0.12; GAP.serve = 0.06; GAP.yum = 0.5; GAP.sour = 0.5; GAP.pricey = 0.7; GAP.sigh = 0.9; GAP.aww = 0.7; GAP.hi = 1.2;
   GAP.news = 1; GAP.ready = 1; GAP.meter = 0.3; GAP.gust = 3; GAP.door = 0.2; GAP.brake = 0.2;
   VAR.clink = 0.03; VAR.news = 0; VAR.ready = 0; VAR.yum = 0.1; VAR.sour = 0.1; VAR.pricey = 0.12; VAR.sigh = 0.1; VAR.aww = 0.12; VAR.hi = 0.08;
@@ -688,7 +689,7 @@
   var ARP = [0, 1, 2, 3, 2, 1, 2, 1];
 
   function musicCreate(m, mood, seed) {
-    var c = m.ctx, mu = { m: m, mood: mood, bpm: 0, next: 0, step: 0, bar: 0, idx: 4, part: {}, lead: [], leadD: [],
+    var c = m.ctx, mu = { m: m, mood: mood, bpm: 0, next: 0, step: 0, bar: 0, idx: 4, part: {}, lead: [], leadD: [], night: 0, fair: false, voice: 0, air: false,
       rnd: SS.mulberry32 ? SS.mulberry32(seed || 20240607) : rnd };
     PARTS.forEach(function (k) { mu.part[k] = gn(c, MOODS[mood][k]); });
     chain(mu.part.pad, bq(c, 'lowpass', 1500, 0.5), m.music);
@@ -859,7 +860,7 @@
       return src;
     }
   };
-  var AMBLV = { surf: 0.36, city: 0.25, fair: 0.1, rain: 0.11, wind: 0.2, crickets: 0.035 };
+  var AMBLV = { surf: 0.36, city: 0.25, fair: 0.1, rain: 0.11, wind: 0.34, crickets: 0.035 };
 
   function ambCreate(m) {
     var c = m.ctx, a = { m: m, lay: {}, tg: {}, bird: 0, call: 0, cal: null, car: 0, boom: 0, gull: 0, farT: 0, L: pan(c, -0.6), R: pan(c, 0.6), far: gn(c, 0.5) };
@@ -901,20 +902,20 @@
   }
   function gull(m, d, t, lv) {                          // two to four falling cries
     for (var i = 0, n = 2 + Math.floor(rnd() * 3), f = 1500 + rnd() * 400; i < n; i++)
-      tone(m, d, 'triangle', f * (1 - i * 0.04), t + i * 0.27, 0.22, 0.07 * lv, { to: f * 0.62, glide: 0.2, a: 0.03, hold: 0.05, flt: ['bandpass', 1800, 2] });
+      tone(m, d, 'triangle', f * (1 - i * 0.04), t + i * 0.27, 0.22, 0.11 * lv, { to: f * 0.62, glide: 0.2, a: 0.03, hold: 0.05, flt: ['bandpass', 1800, 2] });
   }
   /* Now and then, something far off that belongs to the place: a bicycle bell or a dog down the street, a woodpecker in the
      park, a horn across town, a prize bell and a slide whistle at the fair. Quiet, to one side, never on a beat. */
   var FAR = {
     street: function (m, d, t, lv) {
       var i;
-      if (rnd() < 0.5) for (i = 0; i < 2; i++) bell(m, d, t + i * 0.16, 2350, 0.5, 0.05 * lv, TING);
-      else for (i = 0; i < 2 + Math.floor(rnd() * 2); i++) tone(m, d, 'sawtooth', 300, t + i * 0.28, 0.1, 0.12 * lv, { to: 190, a: 0.01, flt: ['bandpass', 520, 1.6] });
+      if (rnd() < 0.5) for (i = 0; i < 2; i++) bell(m, d, t + i * 0.16, 2350, 0.5, 0.08 * lv, TING);
+      else for (i = 0; i < 2 + Math.floor(rnd() * 2); i++) tone(m, d, 'sawtooth', 300, t + i * 0.28, 0.1, 0.16 * lv, { to: 190, a: 0.01, flt: ['bandpass', 520, 1.6] });
     },
-    park: function (m, d, t, lv) { for (var i = 0; i < 6; i++) tone(m, d, 'triangle', 980, t + i * 0.062, 0.03, 0.06 * lv, { to: 700, a: 0.002 }); },
+    park: function (m, d, t, lv) { for (var i = 0; i < 6; i++) tone(m, d, 'triangle', 980, t + i * 0.062, 0.03, 0.09 * lv, { to: 700, a: 0.002 }); },
     downtown: function (m, d, t, lv) {
-      tone(m, d, 'sawtooth', 311, t, 0.5, 0.05 * lv, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
-      tone(m, d, 'sawtooth', 392, t, 0.5, 0.04 * lv, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
+      tone(m, d, 'sawtooth', 311, t, 0.5, 0.07 * lv, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
+      tone(m, d, 'sawtooth', 392, t, 0.5, 0.055 * lv, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
     },
     carnival: function (m, d, t, lv) {
       if (rnd() < 0.5) bell(m, d, t, 1760, 0.8, 0.06 * lv, METAL);
@@ -983,7 +984,7 @@
       city: loc === 'downtown' ? 1 : 0,
       fair: loc === 'carnival' ? 1 : 0,
       rain: wet,
-      wind: clamp(({ park: 0.3, beach: 0.35, downtown: 0.22, carnival: 0.12 }[loc] || 0.18) + Math.max(0, Math.abs((e && e.wind) || 0) - 0.25) * 1.2, 0, 1),
+      wind: clamp(({ park: 0.45, beach: 0.4, downtown: 0.3, carnival: 0.2 }[loc] || 0.3) + Math.max(0, Math.abs((e && e.wind) || 0) - 0.25) * 1.2, 0, 1),
       gulls: loc === 'beach' ? (1 - wet) * (1 - night) : 0,
       far: (1 - 0.8 * wet) * (1 - 0.5 * night), place: loc,
       crickets: night * (1 - 0.6 * wet) * ({ downtown: 0.3, carnival: 0.25 }[loc] || 1), night: night,

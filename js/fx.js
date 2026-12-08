@@ -987,7 +987,7 @@
     starBurst(x, y, 1);
     if (!lowMo) act({ type: 'shine', z: 1, t: 0, max: 0.55, x0: V.toX(W.STAND_X - 120), x1: V.toX(W.STAND_X + 120), y: y, h: 200 * V.laneScale(W.STAND_LANE) });
   }
-  on('upgrade:buy', bought); on('flavor:buy', bought); on('location:unlock', bought); on('custom:buy', bought);
+  on('upgrade:buy', bought); on('flavor:buy', bought); on('location:unlock', bought); on('custom:buy', bought); on('truck:buy', bought);
   on('day:start', function (p, V) {
     var q = stage(), x = q.x, y = q.y, d = lowMo ? 0 : 0.3;                 // let the phase wipe cross first
     if (!lowMo) act({ type: 'sun', z: 0, t: -d, max: 1.05, x: x, y: y, size: Math.min(V.w, V.h) * 0.95 });
