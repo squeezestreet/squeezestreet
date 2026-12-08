@@ -286,22 +286,6 @@
     ctx.restore();
   }
 
-  /* ---- DOM: a sticker <span class="sq sq--POSE"><img></span> gets the art for its pose as it enters the page ---- */
-  function dress(node) {
-    if (node.nodeType !== 1) return;
-    var list = node.querySelectorAll('.sq > img'), i, m;
-    for (i = 0; i < list.length; i++) {
-      m = /(?:^|\s)sq--([a-z]+)/.exec(list[i].parentNode.className);
-      if (m && POSES[m[1]]) list[i].src = src(m[1]);
-    }
-  }
-  if (typeof MutationObserver !== 'undefined' && root.document) {
-    new MutationObserver(function (recs) {
-      for (var i = 0, j; i < recs.length; i++) for (j = 0; j < recs[i].addedNodes.length; j++) dress(recs[i].addedNodes[j]);
-    }).observe(root.document.documentElement, { childList: true, subtree: true });
-    if (SS.on) SS.on('settings', function (e) { if (e && e.key === 'reducedMotion') dress(root.document.documentElement); });   // stickers on screen stop or start moving with the setting
-  }
-
   /* Squeezy in the icon family too: the small cut on the 48 grid, where its outline comes out at the icons' 3 px */
   if (SS.ICONS) SS.ICONS.squeezy = '<svg viewBox="0 0 48 48"><g transform="translate(24 27.6) scale(.0915)">' + chr('talk', { t: 32, s: 0, small: true }).art + '</g></svg>';
 
