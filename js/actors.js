@@ -1927,7 +1927,7 @@
   var LAY = { f: 1, flip: false, pl: 0, pw: 26, ph: 32, px: 0, rim: -114, jl: 0, jx: 0, T: -122, ox: 2, oy: -117, home: 34, bd: 30, cx: -28, pull: 8, lift: 24,
     hx: -50, hfeet: -52, hl: SIB, hsh: 0, hr: 0, stack: -72, bell: 62, tip: 81, ex: -90 };
   // the scene's followers (smoothed so nothing pops when the sim jumps: a tap, the end of a batch, a new customer)
-  var RIG = { vx: 34, face: -1, vb: -1, lvl: 0.85, tx: null, tf: -1, hx: null, htx: null, kick: 0 }, IDLE = { vx: 34, face: -1, vb: -1, lvl: 0.85, hx: null, kick: 0 };
+  var RIG = { vx: 34, face: -1, vb: -1, lvl: 0.85, tx: null, tf: -1, hx: null, htx: null }, IDLE = { vx: 34, face: -1, vb: -1, lvl: 0.85, hx: null };
   // this frame's pose: hands (v = vendor, h = helper; f = the near arm, b = the far one), props and streams
   var PO = { vfx: 0, vfy: 0, vbx: 0, vby: 0, vbob: 0, hfx: 0, hfy: 0, hbx: 0, hby: 0, hbob: 0, vxT: 0, hxT: 0, faceT: -1, expr: 'smile',
     bx: 0, by: 0, a: 0, lvl: 0, cup: 0, cupX: 0, cupY: 0, cupA: 0, fill: 0, straw: 0, pour: 0, tail: 0, sx: 0, sy: 0,   // the pitcher, the cup, the pour
@@ -1963,7 +1963,7 @@
     rotPt(-f * (hw + 5), -V[1] + 2, -f * 0.92, SPOUT);                               // where the lip comes down: the cup stands under it
     L.cx = f * L.pull + SPOUT.x - f * 1.5;
     L.hl = hl; L.hfeet = hl === PAL ? -55 : -52; L.hsh = L.hfeet - 0.655 * W.CHAR_H * hl.s; L.hr = 0.285 * W.CHAR_H * hl.s;
-    L.hx = L.cx - f * 21; L.stack = f > 0 ? Math.max(-76, L.hx - 17) : L.hx + 17;
+    L.hx = L.cx - f * 18; L.stack = f > 0 ? Math.max(-80, L.hx - 22) : L.hx + 22;
     L.bell = f > 0 ? 62 : -58; L.tip = f > 0 ? 81 : -77; L.ex = -90;
     return L;
   }
@@ -2383,7 +2383,7 @@
   function lamp(ctx, env, night, hang, post) {
     var f = LAY.f, on = night > 0.3, x, y;
     if (hang.kind === 'umb') { x = UMB_X + 11; y = -193; limb(ctx, UMB_X, y, x, y, 2, CHROME); }
-    else if (hang.kind) { x = -f * 65; y = hang.drip - 3; }
+    else if (hang.kind) { x = -f * (hang.kind === 'awn' ? 91 : 88.2); y = hang.drip - 3; }   // from the end scallop, clear of the helper's cap
     else { x = f * 86; y = -162; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(f * 95, -78); ctx.lineTo(f * 95, -160); ctx.quadraticCurveTo(f * 95, -168, x, -164); ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = post; ctx.lineWidth = 2.2; ctx.stroke(); }
     if (night > 0.05) glowAt(ctx, x, y + 17, 54, '255,206,130', 0.95 * night);
     ctx.save(); ctx.translate(x, y); put(ctx, kit(null, 'lamp' + (on ? 1 : 0), -9, -1, 9, 22, lampArt, on)); ctx.restore();
@@ -2559,6 +2559,7 @@
     if (has(look, 'lights')) fairyLights(ctx, env, hang.x, hang.y + (has(look, 'bunting') ? 5 : 0), night);
     if (wet > 0.05) wetTwin(ctx, kit(null, 'ctr' + SS.clamp(up.stand | 0, 0, 3) + c.key, -hw - 12, -86, hw + 12, 18, counterArt, SS.clamp(up.stand | 0, 0, 3), c), wet);
     counter(ctx, env, up, c, night);
+    if (wet > 0.05) wetTop(ctx, wet);
     if (has(look, 'flowers')) flowerBoxes(ctx, env, up);
     signBoard(ctx, env, look, up, night);
     if (st) priceTag(ctx, env, st, live);
@@ -2566,7 +2567,7 @@
     if (P.tuck) { ctx.save(); ctx.translate(-126, 0); ctx.scale(0.72, 0.72); put(ctx, kit(null, 'cool' + (up.cooler | 0), -5, -66, 51, 3, coolerArt, up.cooler | 0)); ctx.restore(); }
     var fr = st && st.franchise;
     if (fr && fr.level >= 1) plaque(ctx, env, (fr.level | 0) + 1, fr.level | 0);
-    if (wet > 0.05) { wetTop(ctx, wet); drips(ctx, env, wet, hang); }
+    if (wet > 0.05) drips(ctx, env, wet, hang);
     drawCounterTop(ctx, env, st, up, fl, R);
     if (night > 0.05) glowAt(ctx, LAY.f * 8, -116, 140, '255,198,120', 0.34 * night);   // the lamp's warmth on the crew, the counter and the shade
     else if (LT.warm > 0.4) glowAt(ctx, -70, -120, 120, '255,190,110', 0.16 * (LT.warm - 0.4));   // golden hour catches the sunny side
