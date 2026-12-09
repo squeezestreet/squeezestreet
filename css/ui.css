@@ -401,7 +401,7 @@
 /* ====================================================================== *
  * Modals: one frame for every card that takes over the screen (settings, confirm, shop, map, goals, the win cards ...)
  * ====================================================================== */
-.modal-layer { position: absolute; inset: 0; display: grid; place-items: center; padding: max(14px, env(safe-area-inset-top, 0px)) var(--gutter-r) max(18px, env(safe-area-inset-bottom, 0px)) var(--gutter-l); }
+.modal-layer { position: absolute; inset: 0; isolation: isolate; display: grid; place-items: center; padding: max(14px, env(safe-area-inset-top, 0px)) var(--gutter-r) max(18px, env(safe-area-inset-bottom, 0px)) var(--gutter-l); }
 #modal-root > .modal-layer.is-closing { pointer-events: none; opacity: 0; transition: opacity var(--t-ui) var(--ease-in) .04s; }
 .modal-backdrop { position: absolute; inset: 0; background: var(--scrim); animation: modal-fade var(--t-base) ease-out backwards; }
 @keyframes modal-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -481,8 +481,6 @@
 .toast-card-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .toast-card-title { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-md); }
 .toast-card-sub { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-soft); }
-/* on the shelf a card keeps to two lines: its label and its name */
-.daybar-float .toast-card-sub { display: none; }
 
 /* ====================================================================== *
  * Banners: one sticker card in the sky under the HUD, clear of the stand. News, goals, gifts and the parade.

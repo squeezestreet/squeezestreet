@@ -83,17 +83,10 @@
   function pick(list, r) { return list[Math.min(list.length - 1, Math.floor(r * list.length))]; }
   function under(v, cuts) { for (var i = 0; i < cuts.length; i++) if (v < cuts[i]) return i; return cuts.length; }
   function lum(hex) { var n = parseInt(String(hex).slice(1, 7), 16) || 0; return ((n >> 16 & 255) * 0.3 + (n >> 8 & 255) * 0.59 + (n & 255) * 0.11) / 255; }
-  /** hair has to read against the skin (too close in tone and a head looks bald): it goes deeper, or brighter when it is the lighter of the two */
-  function hairOn(hair, skin) {
-    var ls = lum(skin), lh = lum(hair), up = lh > ls && ls < 0.68, c = hair, t;
-    var to = up ? '#ffffff' : GREY.indexOf(hair) >= 0 ? '#6f7390' : lh > 0.65 ? '#a66f12' : '#17121f';   // white hair goes silver, blonde goes gold
-    for (t = 0.25; Math.abs(lum(c) - ls) < 0.2 && t <= 1; t += 0.25) c = ART.mix(hair, to, t);
-    return c;
-  }
   function lookOf(c) {
     var l = looks.get(c.id);
     if (l) { l.seen = frameNo; return l; }
-    if (looks.size > 400) looks.clear();
+    if (looks.size > 400) { looks.forEach(freeLook); looks.clear(); }
     var h = function (i) { return SS.hash((c.seed | 0) * 37 + i); };     // all from the seed, so a regular looks the same every visit
     var k = c.kind, fem = h(10) < 0.5, hat = k === 'kid' || k === 'tourist' || k === 'vip', tops = TOPS[k] || TOPS.parent;
     var wear = pick(tops, h(6)), legs = pick(BOTTOMS[k] || BOTTOMS.parent, h(7)), shirt = pick(k === 'office' ? SUIT : SHIRT, h(3)), v, b, low, free;
@@ -109,7 +102,7 @@
       s:(SIZE[k] || 1) * (0.95 + h(5) * 0.1), n: SS.hash((c.seed | 0) + 91) * 100 };   // n: this one's own offset, so a crowd never moves in step
     // more variety, all from new indices (20 and up): the face, hair and clothes above keep their meaning for a saved regular
     low = (LIFT[l.style] || 0) <= 0.15; v = h(22); b = h(23);
-    l.fem = fem; l.seen = frameNo; l.hair = hairOn(l.hair, l.skin);
+    l.fem = fem; l.seen = frameNo;
     l.build = under(h(20), BUILD_CUT[k] || BUILD_ANY);
     l.hat = k === 'kid' ? (v < 0.55 ? 'cap' : v < 0.8 ? 'capBack' : 'bucket') : k === 'tourist' ? (v < 0.55 ? 'sunhat' : v < 0.75 ? 'visor' : 'bucket')
       : k === 'teen' ? (v < 0.55 ? 'phones' : v < 0.85 || !low ? 'neck' : 'beanie') : k === 'jogger' ? (v < 0.7 ? 'band' : 'visor') : k === 'vip' ? 'fedora'
@@ -536,10 +529,16 @@
   }
   /* A part of a figure (head, body) painted once into its own little canvas per look, then blitted: the box is in the part's own
      units, Z the pixel density the scene needs right now. Limbs and whatever swings stay live. */
+  var POOL = [];
+  /** a look is gone: its sprite canvases go back for reuse, or give their memory up at once (iOS Safari caps total canvas memory) */
+  function freeLook(l) {
+    for (var k in l.sp) { if (POOL.length < 48) POOL.push(l.sp[k].cv); else l.sp[k].cv.width = l.sp[k].cv.height = 0; }
+    l.sp = null;
+  }
   function part(ctx, l, key, x0, y0, x1, y1, paint, k, a, b) {
     var sp = l.sp || (l.sp = {}), e = sp[key], cv, q;
     if (!e || e.z < Z) {
-      cv = e ? e.cv : document.createElement('canvas');
+      cv = e ? e.cv : POOL.pop() || document.createElement('canvas');
       cv.width = Math.ceil((x1 - x0) * Z); cv.height = Math.ceil((y1 - y0) * Z);
       q = cv.getContext('2d'); q.setTransform(Z, 0, 0, Z, -x0 * Z, -y0 * Z); q.lineJoin = 'round'; q.lineCap = 'round';
       paint(q, l, k, a, b);
@@ -3410,7 +3409,7 @@
   var BAND_ORDER = BAND_MEN.map(function (m, i) { return i; }).sort(function (a, b) { return BAND_MEN[a].lane - BAND_MEN[b].lane; });
   var BAND_LOOK = BAND_MEN.map(function (m, i) {
     var major = m.part === 'major';
-    return { skin: SKIN[(i * 3 + 1) % SKIN.length], hair: hairOn(HAIR[(i * 5) % 8], SKIN[(i * 3 + 1) % SKIN.length]), style: i % 3 ? 'crop' : 'side', wear: 'jacket', shirt: major ? '#f4f6ff' : '#d83a30', build: [1, 2, 1, 0, 1, 1, 2, 1][i],
+    return { skin: SKIN[(i * 3 + 1) % SKIN.length], hair: HAIR[(i * 5) % 8], style: i % 3 ? 'crop' : 'side', wear: 'jacket', shirt: major ? '#f4f6ff' : '#d83a30', build: [1, 2, 1, 0, 1, 1, 2, 1][i],
       shirt2: '#ffd83d', pants: major ? '#d83a30' : '#2f3a6b', shoe: '#ffffff', eye: i % 4, blush: i % 2 === 0, s: major ? 1.04 : 0.97 };
   });
   var bandPole = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
@@ -3599,7 +3598,7 @@
   SS.Actors = {
     drawPerson: person,                                    // (ctx, look, opts) -> head-top height; look and opts are documented above person()
     update: function (dt, view, env) {
-      if (++frameNo % 300 === 0) looks.forEach(function (l, id) { if (frameNo - l.seen > 900) looks.delete(id); });   // looks (and their cached art) of people long gone
+      if (++frameNo % 300 === 0) looks.forEach(function (l, id) { if (frameNo - l.seen > 900) { freeLook(l); looks.delete(id); } });   // looks (and their cached art) of people long gone
       tapT = Math.max(0, tapT - dt); pokeT = Math.max(0, pokeT - dt); bellT = Math.max(0, bellT - dt); cheerT = Math.max(0, cheerT - dt);
       dealT = Math.max(0, dealT - dt); lookT = Math.max(0, lookT - dt); lookCD -= dt;
       for (var id in glowT) if (glowT[id] > 0) glowT[id] = Math.max(0, glowT[id] - dt);
@@ -3659,6 +3658,7 @@
     bandPos: function () { return BAND.on && BAND.vis ? { x: BAND.x, y: BAND.y, top: BAND.top } : null; },
     /** where the squeeze meter is on screen right now ({x, y} its centre, w, h), or null while it is not showing */
     meterPos: function () { return MT.on && MT.vis > 0 ? { x: MT.x, y: MT.y, w: MT.w, h: MT.h } : null; },
+    counter: function () { return LAY; },                 // where things sit on the counter right now (bell, cx = the cup), for FX
     /** true once Dex is set up today (after 'dealer:setup' 'ready'); false while he is away or mid-show */
     dealerReady: function () { return show.mode === SET && dexOn(SS.state); },
     /** main.js: a tap on the stand that the sim turned down (nothing to squeeze yet, or too soon after the last) */

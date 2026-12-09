@@ -870,6 +870,9 @@
     var x0 = Math.min(view.x0, STOP_X - 500) - 140, x1 = Math.max(view.x1, STOP_X + 500) + 140;
     P.out = false; P.door = 0; P.driver = true; P.carry = !M.landed; P.wave = 0; P.heart = -1; P.bags = -1; P.walk = 0; P.dir = 1;
     if (u < 0) return false;
+    if (!M.s1 && u >= 0.3) { M.s1 = 1; SS.sfx('brake', { kind: 'car' }); }      // she pulls up, shuts her door, and shuts it again to leave
+    if (!M.s2 && u >= 0.5) { M.s2 = 1; SS.sfx('door'); }
+    if (!M.s3 && v >= 3.85) { M.s3 = 1; SS.sfx('door'); }
     if (red) {                                                     // reduced motion: no driving or walking, just the moments
       if (v > 2) return false;
       P.car = STOP_X; P.driver = false; P.out = true; P.x = SPOT.x; P.y = SPOT.y; P.dir = -1;
@@ -1341,7 +1344,8 @@
     var k = n % 16, f = cust[k], h = function (i) { return hash(k * 53 + i); };
     if (f) return f;
     return (cust[k] = { skin: SKINS[Math.floor(h(1) * 5)], hair: HAIRS[Math.floor(h(2) * 5)], shirt: SHIRTS[Math.floor(h(3) * 7)], pants: PANTS[Math.floor(h(4) * 4)],
-      s: h(5) < 0.25 ? 0.68 : 0.88 + h(6) * 0.14, kind: h(5) < 0.25 ? 'kid' : 'parent', blush: h(7) < 0.5 });
+      s: h(5) < 0.25 ? 0.68 : 0.88 + h(6) * 0.14, kind: h(5) < 0.25 ? 'kid' : 'parent', blush: h(7) < 0.5,
+      hat: h(5) < 0.25 ? 'cap' : null, hatCol: '#7a5cff', bag: h(5) < 0.25 ? 'backpack' : null, prop: '#7a5cff' });   // kids keep their caps and backpacks
   }
   /** what the truck is doing in that city, from the state when the caller does not say */
   function autoStatus(id) {

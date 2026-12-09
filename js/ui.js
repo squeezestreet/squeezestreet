@@ -952,7 +952,8 @@
    * hint too). A phone shows only one of the two. The highest priority wins, the rest wait their turn, and whatever
    * has waited too long is dropped: old news is no news.
    * ------------------------------------------------------------------ */
-  var PRI = { golden: 100, tap: 90, banner: 60, coach: 55, sold: 50, parade: 45, toast: 40, wet: 30, mix: 20 };
+  // a toast is brief, so it outranks the pills that stay up (sold out, the parade count): they come back when it has gone
+  var PRI = { golden: 100, tap: 90, banner: 60, coach: 55, toast: 52, sold: 50, parade: 45, wet: 30, mix: 20 };
   var HINT_PRI = [0, PRI.mix, PRI.sold, PRI.wet];           // by setFloat's mode
   var PHONE = window.matchMedia ? window.matchMedia('(max-width: 520px), (max-height: 480px)') : { matches: false };
   var toasts = [], toastLive = null, bannerQ = [], bannerLive = null, bannerEl = null, bannerGen = 0, calmHeld = false;
@@ -972,14 +973,15 @@
     if (t) want('toast', t.pri);
     if (day && dv.pm) want('par', dv.pm === 1 ? PRI.golden : PRI.parade);
     if (day && dv.fm) want('hint', HINT_PRI[dv.fm]);
-    if (coach.el && !open && !R.coach.hidden) want('coach', PRI.coach);
+    var cs = coach.steps && coach.steps[coach.i];
+    if (coach.el && !open && !R.coach.hidden) want('coach', cs && cs.once === 'parade' ? PRI.golden + 1 : PRI.coach);   // the first golden bell: its tip explains the gold pill, so it goes first
     // a phone shows one thing: a banner waits for the golden bell, for the answer to a tap and for a toast already up;
     // everything else waits for the banner
     var urgent = one && pri > PRI.banner, news = !held && !urgent && (bannerLive || bannerQ.length > 0);
     if (one && news && toastLive && !bannerLive && toastLive === t) news = false;
     if (one && news) kind = '';
     if (bannerLive && (held || urgent)) benchBanner();
-    coach.out = !!coach.el && kind !== 'coach';
+    coach.out = !!coach.el && !held && kind !== 'coach';      // (behind a card or a pause it is simply waiting, not outranked: it is back the moment they close)
     show(bar.hint, kind === 'hint');
     show(bar.par, kind === 'par');
     if (toastLive && (kind !== 'toast' || toastLive !== t)) dropToast(toastLive, now - toastLive.t0 < 1200);     // cut short before it could be read: it gets another turn

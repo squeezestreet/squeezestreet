@@ -935,14 +935,16 @@
     ring(x, y, 10, 96 * V.scale, 0.5, PAL.lemon, 6);
   });
   on('pour', function () {
-    var q = stand(CUP_DX, COUNTER_UP + 4);
+    var q = stand(counterX('cx', CUP_DX), COUNTER_UP + 4);
     emit(R.drip, 6, q.x, q.y, null, 1, juice());
   });
   on('soldout', function (p, V) {
     var q = stand(0, 60);
     stamp('SOLD OUT', clamp(q.x, V.w * 0.3, V.w * 0.7), q.y, { color: PAL.coral, size: stampSize(0.56), framed: true, slam: 1, rot: -0.12, max: 1.25, hit: lowMo ? 0 : 2 });
   });
-  function bellAt() { var cs = SS.state && SS.state.custom; return stand(cs && cs.stand && cs.stand.layout === 'flipped' ? 82 : BELL_DX, COUNTER_UP + 10); }   // actors.js layout(): the bell moves in 'flipped'
+  /** where the stand's own layout puts something on the counter (actors.js layout(): it mirrors when flipped and moves with the pitcher's size) */
+  function counterX(k, def) { var L = SS.Actors && SS.Actors.counter ? SS.Actors.counter() : null; return L && L[k] != null ? L[k] : def; }
+  function bellAt() { return stand(counterX('bell', BELL_DX), COUNTER_UP + 10); }
   on('bell', function (p, V) {
     var q = bellAt(), x = q.x, y = q.y, i;
     for (i = 0; i < (lowMo ? 1 : 3); i++) ring(x, y, 6, (70 + i * 26) * V.scale, 0.6, i === 1 ? PAL.paper : PAL.lemon, 5, i * 0.11);
