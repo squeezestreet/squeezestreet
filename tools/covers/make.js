@@ -24,16 +24,16 @@ fs.mkdirSync(WORK, { recursive: true });
 const FORMATS = {
   landscape: { size: [1920, 1080], pxu: 2.0, standX: 1060, feetY: 900, dealerX: 5000, truckX: 850, t: 12.5, cast: [
     { kind: 'jogger', seed: 4242, x: 405, lane: 0.55, state: 'order' },
-    { kind: 'teen', x: 590, lane: 0.8, dir: -1, state: 'leave', drink: true, bubble: 'love' }
+    { kind: 'teen', x: 590, lane: 0.55, dir: -1, state: 'leave', drink: true, bubble: 'love' }
   ] },
   portrait: { size: [800, 1200], video: [1080, 1620], pxu: 1.55, standX: 260, feetY: 1050, dealerX: 5000, truckX: 840, t: 12.5, cast: [
     { kind: 'jogger', seed: 4242, x: 372, lane: 0.55, state: 'order' },
-    { kind: 'teen', x: 590, lane: 0.8, dir: -1, state: 'leave', drink: true, bubble: 'love' }
+    { kind: 'teen', x: 590, lane: 0.55, dir: -1, state: 'leave', drink: true, bubble: 'love' }
   ] },
   square: { size: [800, 800], pxu: 1.1, standX: 240, feetY: 735, dealerX: 5000, truckX: 860, t: 12.5, cast: [
     { kind: 'jogger', seed: 4242, x: 372, lane: 0.55, state: 'order' },
     { kind: 'kid', x: 330, lane: 0.55, state: 'queue' },
-    { kind: 'teen', x: 590, lane: 0.8, dir: -1, state: 'leave', drink: true, bubble: 'love' }
+    { kind: 'teen', x: 590, lane: 0.55, dir: -1, state: 'leave', drink: true, bubble: 'love' }
   ] }
 };
 const ONLY = (process.env.SS_ONLY || 'landscape,portrait,square').split(',');
@@ -41,10 +41,10 @@ const ONLY = (process.env.SS_ONLY || 'landscape,portrait,square').split(',');
 /* Runs before the game's scripts: hide every DOM layer (and tell the camera nothing covers the scene), clear the page
    background so the sky stays transparent, draw no canvas text at all (covers may carry no text but the title: this also
    blanks the LEMONADE and DEX'S DEALS signs and the hopscotch numbers baked into the backdrop at boot), and drop the
-   stand's price tag (the one arc of radius 22 at (64,-38)).
+   stand's price tag (its two radius-22 discs and radius-17.6 rim arcs, drawn at its own origin).
    shortcut: the tag is matched by its exact arc in actors.js drawStand; re-check the covers if the stand art changes. */
 const INIT = `try{localStorage.clear()}catch(e){}
-(function(){var P=CanvasRenderingContext2D.prototype,arc=P.arc;P.arc=function(x,y,r){if(window.__noTag&&r===22&&x===64&&y===-38)return;return arc.apply(this,arguments);};
+(function(){var P=CanvasRenderingContext2D.prototype,arc=P.arc;P.arc=function(x,y,r){if(window.__noTag&&((r===22&&((x===0&&y===0)||(x===1.5&&y===3)))||r===17.6))return;return arc.apply(this,arguments);};
 ['fillText','strokeText'].forEach(function(k){P[k]=function(){};});})();
 document.addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');s.textContent='#ui{display:none!important}html,body,#game{background:transparent!important}';document.head.appendChild(s);
 ['hud','sheet','daybar'].forEach(function(id){var el=document.getElementById(id);if(el)Object.defineProperty(el,'hidden',{get:function(){return true},set:function(){}});});});`;
