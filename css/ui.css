@@ -535,7 +535,8 @@
   #banner-root { top: calc(var(--hud-top) + var(--hud-h) + 6px); justify-items: start; }
   .banner { min-height: 44px; max-width: min(400px, 100%); padding: 3px var(--s3) 3px 3px; gap: var(--s2); }
   .banner .banner-ico { width: 34px; height: 34px; font-size: 20px; border-radius: 10px; }
-  .banner .label, .banner .banner-desc { display: none; }
+  .banner .banner-desc { display: none; }                 /* the label stays: it says what the name means (New regular, Regular lost, Goal complete) */
+  .banner .label { font-size: 10px; line-height: 1.1; }
   .banner .banner-title, .banner--goal .banner-title { font-size: var(--fs-sm); }
   .banner--goal .banner-title { font-size: var(--fs-md); }
   .banner .banner-reward { padding: 3px 10px 1px; font-size: var(--fs-md); }
@@ -695,7 +696,7 @@
   .title-play { min-height: 56px; font-size: var(--fs-lg); }
   .title-row .btn { min-width: 0; }
 }
-@media (max-width: 360px) { .title-row { flex-direction: column; } }
+@media (max-width: 360px) { .title-row { flex-direction: column; align-items: center; } }   /* centred, not stretched: the Privacy chip sits in the corner under them */
 /* room to spare (a desktop, a tablet): the logo grows into it */
 @media (min-width: 700px) and (min-height: 521px) {
   #title { padding-top: var(--s5); }

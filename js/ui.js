@@ -976,10 +976,10 @@
     var cs = coach.steps && coach.steps[coach.i];
     if (coach.el && !open && !R.coach.hidden) want('coach', cs && cs.once === 'parade' ? PRI.golden + 1 : PRI.coach);   // the first golden bell: its tip explains the gold pill, so it goes first
     // a phone shows one thing: a banner waits for the golden bell, for the answer to a tap and for a toast already up;
-    // everything else waits for the banner
+    // everything else waits for the banner, except the pills the player acts on (Close up early, the parade's count and clock)
     var urgent = one && pri > PRI.banner, news = !held && !urgent && (bannerLive || bannerQ.length > 0);
     if (one && news && toastLive && !bannerLive && toastLive === t) news = false;
-    if (one && news) kind = '';
+    if (one && news && kind !== 'par' && !(kind === 'hint' && dv.fm >= 2)) kind = '';
     if (bannerLive && (held || urgent)) benchBanner();
     coach.out = !!coach.el && !held && kind !== 'coach';      // (behind a card or a pause it is simply waiting, not outranked: it is back the moment they close)
     show(bar.hint, kind === 'hint');
