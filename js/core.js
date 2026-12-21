@@ -959,6 +959,96 @@
   };
 
   /* ------------------------------------------------------------------ *
+   * THE TIP POT, SNATCHERS, THE LITTLE GUARD DOG, THE SQUEEZER (rules contract; sim.js owns all of it)
+   * ------------------------------------------------------------------
+   * TIP POT. A collected tip goes into today's pot, not into cash. The pot is shown all day and poured into cash once, at
+   *   closing (before the food truck's day is settled). What a Snatcher takes leaves the pot, never cash.
+   *   today.tipPot      the pot right now             today.tipsStolen  what Snatchers got away with today
+   *   today.tipsEarned  every tip collected today (gross). Always: tipPot + loot being carried + tipsStolen === tipsEarned
+   *   DayResult.tips = what was banked (it is inside profit, as before); DayResult.tipsStolen = what was lost (it is in no sum).
+   *   The pot is never saved: like the rest of a running day, a reload goes back to that morning.
+   *
+   * SNATCHERS (raccoon, gull, fox) come for the pot from day DATA.snatch.firstDay. Visits are fixed by (seed, day):
+   *   today.snatch = null (before firstDay) | {
+   *     plan: [ { at, kind, side } ],     // at = sim seconds into the day the warning starts; side -1 from the left, +1 from the right; 0..2 rows
+   *     done,                             // rows used up (started or dropped)
+   *     cur: null | { id, kind, side, phase, t, p, x, loot, flies } }
+   *   phase 'warn'  it shows itself at the edge (x = STAND_X + side * enter) for `warn` seconds
+   *         'sneak' it comes for the pot: p 0..1, x toward STAND_X; at p 1 the grab is rolled (the dog's one job)
+   *         'flee'  it has `loot` and runs back out (p 1..0); at p 0 the loot is gone for good
+   *         'run'   it leaves empty-handed for `runOff` seconds (chased, or caught and the loot dropped); not tappable
+   *   t = REAL seconds in the phase (sim seconds / settings.speed, so the time to react is the same at 1x, 2x and 3x).
+   *   One tap (Sim.tapSnatcher) stops it in 'warn', 'sneak' or 'flee'; in 'flee' the loot goes back into the pot, to the cent.
+   *   A visit waits while the street is taken (a golden bell that is ready or its parade, Mom driving up, one of Sam's stunts, a
+   *   menu over the scene via Sim.setHold) or the pot is under minPot x price, and is dropped once the day is past `giveUp`.
+   *   A parade that turns ready sends a 'warn' / 'sneak' Snatcher away. Closing time resolves a running one in the player's
+   *   favour (loot in flight returns). The day's loss can never pass maxLoss of the day's tips. No Snatcher ever changes a customer.
+   *
+   * THE LITTLE GUARD DOG is bought once in the Shop (DATA.dog.cost, from day firstDay), named by the player, and kept through
+   *   every franchise. state.dog = null | { name, train: 0..5, days, saves }   (days = business days at your side, saves = Snatchers stopped)
+   *   It changes ONE thing: at the grab, the Snatcher succeeds with chance DATA.dog.success[train] (no dog: always).
+   *   90 / 72 / 54 / 36 / 18 / 0 percent: an untrained dog is no guarantee, a graduate stops every one. It never scares, slows
+   *   or pleases a customer and never changes tips; petting it is art only and must never change the odds.
+   *   Dex teaches one trick a visit (state.dealer.trained marks the visit), five in all, at fixed prices; a lesson never fails.
+   *
+   * THE SQUEEZER: state.settings.squeezer = 'female' | 'male' (default and old saves: 'female', today's ponytail girl).
+   *   Looks only. Set with Sim.setSetting('squeezer', v); kept by a new game, franchising and a wipe like every setting.
+   *
+   * Bus events
+   *   'tips'             {pot, delta, reason}  the pot changed. reason 'tip' (+) | 'snatch' (-) | 'return' (+) | 'bank' (-, pot 0)
+   *   'tips:bank'        {amount, stolen}      closing: the pot went into cash (a 'cash' with reason 'tip' follows when amount > 0;
+   *                                            'cash' reason 'tip' is no longer sent per coin)
+   *   'snatcher:warn'    {id, kind, side, eta} one has shown up; it starts moving in eta real seconds
+   *   'snatcher:sneak'   {id, kind}
+   *   'snatcher:grab'    {id, kind, loot, pot} it took `loot`; pot = what is left
+   *   'snatcher:escape'  {id, kind, loot}      it got away with it
+   *   'snatcher:caught'  {id, kind, by, returned}   after the grab: the loot is back. by 'tap' | 'close'
+   *   'snatcher:chased'  {id, kind, by, phase}      before the grab: nothing taken. by 'tap' | 'dog' | 'parade' | 'close'; phase 'warn' | 'sneak'
+   *   'dog:miss'         {id, kind}            the dog did not stop this one (sent with the grab, only when a dog is owned)
+   *   'dog:adopt'        {name}      'dog:name' {name}
+   *   'dog:train'        {level, trick, chance}     level 1..5 = the new level, trick = its id, chance = a Snatcher's success from now on
+   *   'dog:graduate'     {name}                the fifth lesson
+   *   'cash' reasons added: 'dog' (adoption). A lesson uses 'dealer'.   'settings' now also carries key 'squeezer'.
+   *   The sim sends two toasts of its own: the dog chasing one off, and an escape.
+   *
+   * SS.Sim
+   *   setHold(on) -> bool          the interface covers the street (a menu that does not pause): nothing new starts, running ones freeze
+   *   tapSnatcher(id?) -> { ok, phase, returned }   phase = the phase it was in; returned = money back in the pot (0 before the grab)
+   *   snatcherInfo() -> null | { id, kind, phase, x, p, side, loot, flies, tappable }
+   *   dogInfo() -> { owned, name, train, max, trick (id of the last trick learned, or null), chance (a Snatcher's success now; 1 with no dog),
+   *                  days, saves, cost, canBuy, reason }
+   *   buyDog(name, {confirmed: true}) -> { ok, reason }    shop phases only; without the confirm nothing changes ('Please confirm first.')
+   *   nameDog(name) -> { ok, reason, name }                free; letters, digits, spaces, ' and -, 12 at most, case kept; empty = a default name
+   *   trainDog({confirmed: true}) -> { ok, reason, level } Dex must be in town (morning or day), one lesson a visit; in the morning he never
+   *                                                        takes the money for supplies and rent
+   *   dealerInfo().training -> null (no dog) | { level, max, done, trick: {id, name} | null, next: {id, name, cost} | null, chance, chanceNext,
+   *                                              trainedToday, canTrain, reason }   also when Dex is away (canTrain false)
+   */
+  DATA.snatch = {
+    firstDay: 4,
+    window: [0.25, 0.8],                 // when the grab would land, as a share of the day at speed 1 (the warning starts earlier)
+    giveUp: 0.86, gap: 0.18,             // a visit still waiting at this point of the day is dropped; least time between two grabs
+    visits: [0.2, 0.5, 0.3],             // chance of 0 / 1 / 2 visits a day (2 only from the second location on)
+    wet: { rainy: 0.5, storm: 0 },       // chance the day's visits happen at all in that weather
+    warn: 1.8, enter: 280, flee: 1.3, runOff: 1.2,   // real seconds; world units from the stand; getaway speed factor; real seconds
+    minPot: 1, minLoot: 0.1,             // no visit to a pot under minPot x today's price; never for less than minLoot dollars
+    maxLoss: 0.4,                        // most of the day's tips so far that can be gone
+    kinds: {
+      raccoon: { weight: 55, speed: 52, share: [0.2, 0.3] },
+      gull: { weight: 30, speed: 95, share: [0.1, 0.18], flies: true },
+      fox: { weight: 15, speed: 74, share: [0.35, 0.5], fromLoc: 1 }     // from Meadow Park on
+    },
+    first: { day: 4, kind: 'raccoon', at: 0.62, side: -1 }               // first run only: a sure first meeting (at = grab time, like window)
+  };
+  DATA.dog = {
+    firstDay: 4, cost: 75, nameMax: 12,
+    names: ['Biscuit', 'Pip', 'Waffles', 'Sunny', 'Mango', 'Pickle'],    // by seed, when the player leaves the name empty
+    success: [0.9, 0.72, 0.54, 0.36, 0.18, 0],                           // a Snatcher's success by tricks learned 0..5 (the owner's ladder; no dog = 1)
+    train: [{ id: 'sit', name: 'Sit', cost: 15 }, { id: 'paw', name: 'Paw', cost: 25 }, { id: 'roll', name: 'Roll over', cost: 40 },
+      { id: 'stay', name: 'Stay', cost: 60 }, { id: 'grad', name: 'Graduation', cost: 85 }]
+  };
+
+  /* ------------------------------------------------------------------ *
    * STATE SHAPE (SS.state). Created and owned by sim.js; everyone else reads.
    * ------------------------------------------------------------------
    * SS.state = {

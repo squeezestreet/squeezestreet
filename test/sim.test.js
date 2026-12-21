@@ -48,6 +48,11 @@ const SQ = D.squeeze, PA = D.parade, IR = D.itemRules, I5 = D.itemOrder5;
 const PARADE_STATES = ['later', 'ready', 'on', 'done', 'missed'];
 const CONF = { confirmed: true };                  // every purchase, swap and trade-in needs it
 const paradeOf = () => SS.state.today && SS.state.today.parade;
+const SN = D.snatch, DOG = D.dog, SN_KINDS = Object.keys(SN.kinds), SN_PHASES = ['warn', 'sneak', 'flee', 'run'];
+const curSnatch = () => (SS.state.today && SS.state.today.snatch && SS.state.today.snatch.cur) || null;
+const isSnId = (p) => Number.isInteger(p.id) && p.id >= 1 && SN_KINDS.includes(p.kind);
+const isDog = (d) => isObj(d) && isStr(d.name) && d.name.length <= DOG.nameMax && /^[A-Za-z0-9 '\-]+$/.test(d.name) && d.name === d.name.trim() &&
+  isCount(d.train) && d.train <= DOG.train.length && isCount(d.days) && isCount(d.saves);
 
 /* ---------------------------------------------------------------- *
  * Shape checks
@@ -89,6 +94,8 @@ function isResult(r) {
   if (!Array.isArray(r.milestones) || !r.milestones.every((id) => !!D.byId(D.milestones, id))) return 'milestones';
   if (typeof r.bestDay !== 'boolean') return 'bestDay';
   if (!isNum(r.loyalty) || r.loyalty < 0 || !isNum(r.boostCost) || r.boostCost < 0) return 'loyalty / boostCost';
+  if (!isNum(r.tipsStolen) || r.tipsStolen < 0 || r.tips < 0) return 'tips / tipsStolen';
+  if (r.tipsStolen > SN.maxLoss * (r.tips + r.tipsStolen) + 0.0051) return 'Snatchers took more than ' + SN.maxLoss + ' of the day\'s tips: ' + r.tipsStolen + ' of ' + r2(r.tips + r.tipsStolen);
   if (!Array.isArray(r.boosts) || !r.boosts.every((id) => !!D.byId(D.boosts, id)) || new Set(r.boosts).size !== r.boosts.length) return 'boosts';
   if (!Array.isArray(r.regulars) || new Set(r.regulars.map((g) => g && g.id)).size !== r.regulars.length) return 'regulars';
   for (const g of r.regulars) {
@@ -193,7 +200,23 @@ const SPEC = {
   'greet': (p) => isNum(p.welcome) && p.welcome >= 0 && isNum(p.hours) && p.hours >= 0 && (p.welcome > 0 || p.daily !== null) &&
     (p.daily === null || (Number.isInteger(p.daily.day) && p.daily.day >= 1 && p.daily.day <= 7 && Array.isArray(p.daily.rewards) && p.daily.rewards.length === 7 &&
       p.daily.reward === p.daily.rewards[p.daily.day - 1] && p.daily.rewards.every((x, i) => isNum(x) && x >= D.daily.cash[i]))),
-  'daily:claim': (p) => Number.isInteger(p.day) && p.day >= 1 && p.day <= 7 && isNum(p.amount) && p.amount >= D.daily.cash[p.day - 1] && SS.state.daily.streak === p.day
+  'daily:claim': (p) => Number.isInteger(p.day) && p.day >= 1 && p.day <= 7 && isNum(p.amount) && p.amount >= D.daily.cash[p.day - 1] && SS.state.daily.streak === p.day,
+  // the tip pot, Snatchers and the little guard dog
+  'tips': (p) => isNum(p.pot) && p.pot >= 0 && isNum(p.delta) && ['tip', 'snatch', 'return', 'bank'].includes(p.reason) &&
+    (p.reason === 'tip' || p.reason === 'return' ? p.delta > 0 : p.delta <= 0) && (p.reason !== 'bank' || p.pot === 0) && p.pot === SS.state.today.tipPot,
+  'tips:bank': (p) => isNum(p.amount) && p.amount >= 0 && isNum(p.stolen) && p.stolen >= 0 && SS.state.phase === 'day' && SS.state.today.tipPot === 0,
+  'snatcher:warn': (p) => isSnId(p) && (p.side === 1 || p.side === -1) && p.eta === SN.warn && curSnatch().id === p.id && curSnatch().phase === 'warn',
+  'snatcher:sneak': (p) => isSnId(p) && curSnatch().id === p.id && curSnatch().phase === 'sneak',
+  'snatcher:grab': (p) => isSnId(p) && isNum(p.loot) && p.loot > 0 && p.pot === SS.state.today.tipPot && curSnatch().phase === 'flee' && curSnatch().loot === p.loot,
+  'snatcher:escape': (p) => isSnId(p) && isNum(p.loot) && p.loot > 0 && curSnatch() === null,
+  'snatcher:caught': (p) => isSnId(p) && ['tap', 'close'].includes(p.by) && isNum(p.returned) && p.returned > 0 && curSnatch().phase === 'run' && curSnatch().loot === 0,
+  'snatcher:chased': (p) => isSnId(p) && ['tap', 'dog', 'parade', 'close'].includes(p.by) && ['warn', 'sneak'].includes(p.phase) && curSnatch().phase === 'run' && curSnatch().loot === 0,
+  'dog:miss': (p) => isSnId(p) && isDog(SS.state.dog) && curSnatch().phase === 'flee',
+  'dog:adopt': (p) => isDog(SS.state.dog) && p.name === SS.state.dog.name && SS.state.dog.train === 0,
+  'dog:name': (p) => isDog(SS.state.dog) && p.name === SS.state.dog.name,
+  'dog:train': (p) => Number.isInteger(p.level) && p.level >= 1 && p.level <= DOG.train.length && p.level === SS.state.dog.train && p.trick === DOG.train[p.level - 1].id &&
+    p.chance === DOG.success[p.level] && SS.state.dealer.trained === true,
+  'dog:graduate': (p) => p.name === SS.state.dog.name && SS.state.dog.train === DOG.train.length
 };
 const seen = {};
 const phaseLog = [];
@@ -298,9 +321,34 @@ function checkState(tag) {
   ok(sqi === null ? !(st.phase === 'day' && st.today.squeeze && st.today.pitcher.brew !== null)
     : st.phase === 'day' && st.today.pitcher.brew !== null && isNum(sqi.pos) && sqi.pos >= 0 && sqi.pos <= 1 && isCount(sqi.combo) && typeof sqi.judged === 'boolean' &&
       (sqi.judged ? GRADES.includes(sqi.grade) : sqi.grade === null) && sqi.perfect[0] < sqi.perfect[1] && sqi.good[0] <= sqi.perfect[0] && sqi.good[1] >= sqi.perfect[1], () => tag + ': squeezeInfo ' + JSON.stringify(sqi));
+  // the Squeezer, the dog and its lessons
+  ok(st.settings.squeezer === 'female' || st.settings.squeezer === 'male', tag + ': settings.squeezer ' + st.settings.squeezer);
+  const dog = st.dog, dgi = Sim.dogInfo(), tr = Sim.dealerInfo().training;
+  ok(dog === null || isDog(dog), () => tag + ': dog ' + JSON.stringify(dog));
+  ok(dgi.owned === !!dog && dgi.max === DOG.train.length && dgi.cost === DOG.cost && dgi.canBuy === (dgi.reason === '') && (dog ? !dgi.canBuy && dgi.name === dog.name && dgi.train === dog.train &&
+    dgi.chance === DOG.success[dog.train] && dgi.trick === (dog.train ? DOG.train[dog.train - 1].id : null) && dgi.days === dog.days && dgi.saves === dog.saves
+    : dgi.name === '' && dgi.train === 0 && dgi.chance === 1 && dgi.trick === null), () => tag + ': dogInfo ' + JSON.stringify(dgi));
+  ok(dog ? isObj(tr) && tr.level === dog.train && tr.max === DOG.train.length && tr.done === (dog.train === tr.max) && tr.chance === DOG.success[dog.train] &&
+    (tr.done ? tr.next === null && tr.chanceNext === 0 : tr.next.id === DOG.train[dog.train].id && tr.next.cost === DOG.train[dog.train].cost && tr.chanceNext === DOG.success[dog.train + 1]) &&
+    (dog.train ? tr.trick.id === DOG.train[dog.train - 1].id : tr.trick === null) && typeof tr.trainedToday === 'boolean' && tr.canTrain === (tr.reason === '') && !(tr.canTrain && (tr.done || tr.trainedToday))
+    : tr === null, () => tag + ': dealerInfo().training ' + JSON.stringify(tr));
+  ok(!st.dealer || st.dealer.trained === undefined || (st.dealer.trained === true && !!dog && dog.train >= 1), tag + ': dealer.trained');
   ok((st.phase === 'day') === !!st.today, tag + ': today must exist only during the day');
+  ok(st.phase === 'day' || Sim.snatcherInfo() === null, tag + ': snatcherInfo outside the day');
   const td = st.today;
   if (!td) return;
+  // the tip pot and the Snatchers: every cent of today's tips is in the pot, in a Snatcher's paws or gone
+  const S = td.snatch, sc = S && S.cur, si = Sim.snatcherInfo();
+  ok(isNum(td.tipPot) && td.tipPot >= 0 && isNum(td.tipsStolen) && td.tipsStolen >= 0 && isNum(td.tipsEarned), tag + ': tip pot ' + td.tipPot + ' / stolen ' + td.tipsStolen);
+  ok(r2(td.tipPot + (sc ? sc.loot : 0) + td.tipsStolen) === r2(td.tipsEarned), () => tag + ': the pot does not add up: ' + JSON.stringify([td.tipPot, sc && sc.loot, td.tipsStolen, td.tipsEarned]));
+  ok(td.tipsStolen + (sc ? sc.loot : 0) <= SN.maxLoss * td.tipsEarned + 0.0051, tag + ': Snatchers hold more than ' + SN.maxLoss + ' of today\'s tips');
+  ok(st.day < SN.firstDay ? S === null : isObj(S) && Array.isArray(S.plan) && S.plan.length <= 2 && isCount(S.done) && S.done <= S.plan.length &&
+    S.plan.every((r) => isNum(r.at) && r.at >= 0 && r.at <= SN.window[1] * SS.DAY_LENGTH && SN_KINDS.includes(r.kind) && (r.side === 1 || r.side === -1) &&
+      (SN.kinds[r.kind].fromLoc || 0) <= D.locations.findIndex((l) => l.id === st.location)), () => tag + ': today.snatch ' + JSON.stringify(S));
+  ok(!sc || (Number.isInteger(sc.id) && SN_KINDS.includes(sc.kind) && (sc.side === 1 || sc.side === -1) && SN_PHASES.includes(sc.phase) && isNum(sc.t) && sc.t >= 0 &&
+    sc.p >= 0 && sc.p <= 1 && isNum(sc.x) && isNum(sc.loot) && sc.loot >= 0 && (sc.phase === 'flee' ? sc.loot > 0 : sc.loot === 0) && sc.flies === !!SN.kinds[sc.kind].flies), () => tag + ': snatcher ' + JSON.stringify(sc));
+  ok(sc ? isObj(si) && si.id === sc.id && si.kind === sc.kind && si.phase === sc.phase && si.x === sc.x && si.p === sc.p && si.side === sc.side && si.loot === sc.loot &&
+    si.flies === sc.flies && si.tappable === (sc.phase !== 'run') : si === null, () => tag + ': snatcherInfo ' + JSON.stringify(si));
   const ids = new Set(td.customers.map((c) => c.id));
   ok(ids.size === td.customers.length, tag + ': duplicate customer ids');
   ok(td.customers.length <= 80, tag + ': crowd over the cap (' + td.customers.length + ')');
@@ -342,8 +390,10 @@ function naiveBot(price) {
   };
 }
 
-function competentBot() {
-  const log = { firstUpgrade: null, canAfford: null, loc: {}, mogul: null, deals: {} };
+/** opts.tap false = never taps a Snatcher; opts.dog = adopts the little guard dog and buys every lesson as early as it can */
+function competentBot(opts) {
+  const tap = !opts || opts.tap !== false, wantDog = !!(opts && opts.dog);
+  const log = { firstUpgrade: null, canAfford: null, loc: {}, mogul: null, deals: {}, dog: null, grad: null };
   let polishFloor = 0, golden = false;
   let tapAcc = 0, boost = 1;
   const wxPull = (type) => D.weather[type].traffic * D.weather[type].thirst;
@@ -382,6 +432,11 @@ function competentBot() {
       const best = (jammed && cheapest(st, FLOW)) || cheapest(st, null);
       if (!best || best.cost > Math.min(cap, (st.cash - reserve) * 0.8) || !Sim.buyUpgrade(best.id).ok) break;
       if (log.firstUpgrade === null) log.firstUpgrade = st.day;
+    }
+    if (wantDog) {                                    // like every purchase here: never with the money for today's supplies and rent
+      const school = st.dog && Sim.dealerInfo().training;
+      if (!st.dog && Sim.dogInfo().canBuy && st.cash - DOG.cost >= reserve && Sim.buyDog('', CONF).ok) log.dog = st.day;
+      else if (school && school.canTrain && st.cash - school.next.cost >= reserve && Sim.trainDog(CONF).ok && st.dog.train === DOG.train.length) log.grad = st.day;
     }
     // Dex: a boost when it should pay for itself, a limited flavor when it beats the one we pour
     const deal = Sim.dealerInfo();
@@ -449,6 +504,9 @@ function competentBot() {
       for (let i = td.tips.length - 1; i >= 0; i--) if (td.tips[i].ttl < 6) Sim.collectTip(td.tips[i].id);
       if (td.bell.cd <= 0) Sim.ringBell();               // the golden bell too, the moment it glows (its ready sets the cooldown to 0)
       if (td.pitcher.brew !== null) { tapAcc += dt; if (tapAcc >= 0.5) { tapAcc = 0; Sim.tapStand(); } }
+      // a Snatcher is tapped like a coin: every other one at once, the rest in the getaway, so both ways are played (nothing is ever lost)
+      const sn = tap && Sim.snatcherInfo();
+      if (sn && sn.tappable && ((st.day + sn.id) % 2 || sn.phase === 'flee')) ok(Sim.tapSnatcher(sn.id).ok, 'the bot\'s tap on a ' + sn.phase + ' Snatcher was refused');
     },
     after(st) {
       if (log.mogul === null && st.won) log.mogul = st.day;
@@ -488,6 +546,27 @@ let nightPay = false;
 SS.on('day:end', () => { nightPay = true; });
 SS.on('save', () => { nightPay = false; });
 
+/* the pot: tip money reaches cash once, at closing, and it is exactly what the result calls tips; a Snatcher only comes to a free street */
+let bank = null, warns = 0;
+SS.on('day:start', () => { bank = null; warns = 0; });
+SS.on('tips:bank', (p) => { ok(bank === null, 'the pot was banked twice in one day'); bank = { amount: p.amount, stolen: p.stolen, paid: false }; });
+SS.on('cash', (p) => {
+  if (p.reason !== 'tip') return;
+  ok(!!bank && !bank.paid && p.delta === bank.amount && p.delta > 0, 'tip money reached cash outside the closing-time bank: ' + JSON.stringify(p));
+  if (bank) bank.paid = true;
+});
+SS.on('day:end', (p) => {
+  ok(!!bank && (bank.paid || bank.amount === 0) && p.result.tips === bank.amount && p.result.tipsStolen === bank.stolen, 'DayResult tips do not match the bank: ' + JSON.stringify([bank, p.result.tips, p.result.tipsStolen]));
+  bank = null;
+});
+SS.on('snatcher:warn', () => {
+  const st = SS.state, td = st.today, P = td.parade, g = td.groceries;
+  warns++;
+  ok(!(P && (P.state === 'ready' || P.state === 'on')) && !(g && !g.done && td.clock >= g.at - g.eta) && td.clock < SS.DAY_LENGTH && td.t <= SN.giveUp + 1e-9,
+    () => 'a Snatcher showed up on a street that was taken, or too late: ' + JSON.stringify([P && P.state, g && [g.at, g.done], td.clock]));
+  ok(td.tipPot + 1e-9 >= SN.minPot * st.price && r2(SN.maxLoss * td.tipsEarned - td.tipsStolen) >= SN.minLoot, 'a Snatcher came for a pot not worth the trip: ' + td.tipPot + ' at ' + st.price);
+});
+
 function playGame(seed, bot, days) {
   disk.clear();
   regTally = {};
@@ -515,6 +594,9 @@ function playGame(seed, bot, days) {
     ok(isNum(info.cost) && isNum(info.cashAfter) && info.cashAfter >= -1e-9 && isNum(info.maxCups) && isNum(info.costPerCup) && ITEMS.includes(info.limiting) && typeof info.canStart === 'boolean' && typeof info.reason === 'string', tag + ': prepInfo shape');
     ok(Sim.cartCost() <= st.cash - Sim.rent() + 1e-6 || Sim.cartCost() === 0, tag + ': cart costs more than cash allows');
     const cashBefore = st.cash, paidAtOpen = capture(['cash']);
+    let ledger = st.cash, potMax = 0;
+    const onCash = SS.on('cash', (p) => { ledger = r2(ledger + p.delta); });
+    const first = st.franchise.level === 0 && d === SN.first.day;
     const res0 = Sim.startDay();
     paidAtOpen.stop();
     const flavorPaid = -paidAtOpen.of('cash').filter((p) => p.reason === 'flavor').reduce((a, p) => a + p.delta, 0);   // the first pitcher is mixed at opening
@@ -529,6 +611,7 @@ function playGame(seed, bot, days) {
       Sim.update(dt);
       if (SS.state.phase !== 'day') break;
       bot.tick(SS.state, dt);
+      potMax = Math.max(potMax, SS.state.today.tipPot);
       if (steps % 40 === 0) checkState(tag + ' t=' + SS.state.today.clock.toFixed(1));
       if (++steps > 100000) { ok(false, tag + ': the day never ended'); break; }
     }
@@ -538,10 +621,15 @@ function playGame(seed, bot, days) {
     const res = st.lastResult, bad = isResult(res);
     ok(bad === '', tag + ': DayResult ' + bad);
     ok(res.day === d && res.cashAfter === st.cash && res.repAfter === st.reputation, tag + ': DayResult does not match the state');
+    // the day adds up to the cent: every change to cash was announced, the pot was banked whole, and no Snatcher broke the rules
+    SS.off('cash', onCash);
+    ok(ledger === st.cash, tag + ': cash ' + st.cash + ' is not the morning\'s cash plus every announced change (' + ledger + ')');
+    ok(warns <= (res.location === 'street' ? 1 : 2) && (d >= SN.firstDay || warns === 0) && (morning.weather.type !== 'storm' || first || warns === 0), tag + ': ' + warns + ' Snatcher visits');
+    ok(res.tipsStolen === 0 || (potMax > 0 && res.tips + res.tipsStolen > 0), tag + ': tips were stolen from an empty pot');
     ok(st.history.length <= 30 && st.history[st.history.length - 1].day === d, tag + ': history');
     if (bot.after) bot.after(st);
     rows.push(Object.assign(morning, { cups: res.cups, profit: res.profit, cash: st.cash, rep: st.reputation, top: res.topFeedback, loc: res.location, price: st.price, served: res.people.served,
-      revenue: res.revenue, loyalty: res.loyalty, boostCost: res.boostCost, regs: st.regulars.length, best: st.stats.bestStreak }));
+      revenue: res.revenue, loyalty: res.loyalty, boostCost: res.boostCost, regs: st.regulars.length, best: st.stats.bestStreak, tips: res.tips, stolen: res.tipsStolen, warns }));
     if (VERBOSE && seed === (VERBOSE === 1 ? SEEDS[0] : VERBOSE)) {
       console.log([bot.name, 'd' + d, res.location, res.weather.type, res.event ? res.event.id : '-', 'cups ' + res.cups, 'price ' + st.price.toFixed(2),
         'profit ' + res.profit.toFixed(0), 'cash ' + st.cash.toFixed(0), 'rep ' + st.reputation.toFixed(2), res.topFeedback,
@@ -2004,7 +2092,7 @@ function aimPerfect() {
   ok(p.r === true && p.n === 0 && p.cash === 0 && SS.state.stats.bells === 2, 'and only once');
   td.tips.push({ id: 9001, x: 300, lane: 0.8, amount: 0.5, ttl: 5 });
   p = paysNow('tip1', () => Sim.collectTip(9001));
-  ok(p.r === true && p.n === 1 && p.cash === r2(0.5 + goal('tip1').reward) && SS.state.stats.tipsTaken === 1, 'Keep the change pays on the tap that picks up a coin: ' + JSON.stringify(p));
+  ok(p.r === true && p.n === 1 && p.cash === goal('tip1').reward && td.tipPot === 0.5 && td.tipsEarned === 0.5 && SS.state.stats.tipsTaken === 1, 'Keep the change pays on the tap that picks up a coin, and the coin goes into the pot: ' + JSON.stringify(p));
   ok(aimPerfect(), 'a batch with a meter');
   p = paysNow('perfect1', () => Sim.tapStand());
   ok(p.n === 1 && p.phase === 'day' && SS.state.stats.perfect === 1 && SS.state.milestonesDone.includes('perfect1'), 'Perfect squeeze pays on the perfect tap: ' + JSON.stringify(p));
@@ -2420,6 +2508,667 @@ function eventLike(e) { return isEvent(e) && e !== null; }
   NOW = NOON0;
 }
 
+/* ---------------------------------------------------------------- *
+ * The tip pot, Snatchers, the little guard dog and the Squeezer, scripted
+ * ---------------------------------------------------------------- */
+const tickN = (n) => { for (let i = 0; i < n && SS.state.phase === 'day'; i++) Sim.update(1 / 30); };
+/** step until fn() is true -> sim seconds it took, or -1 after `max` steps */
+function until(fn, max) {
+  if (!ok(SS.state.phase === 'day', 'until(): the day is already over')) return -1;
+  const td = SS.state.today, t0 = td.clock;
+  for (let i = 0; i < (max || 3000) && SS.state.phase === 'day'; i++) { if (fn()) return td.clock - t0; Sim.update(1 / 30); }
+  return SS.state.phase === 'day' && fn() ? td.clock - t0 : -1;
+}
+/** a quiet open stand on the morning of `day` (speed 1, no parade, no Mom, no planned Snatcher): at $20 nobody buys,
+ *  so cash and the pot move only when the test moves them */
+function quietDay(seed, day, loc, price) {
+  const st = morningOf(seed, day);
+  st.settings.speed = 1;
+  if (loc && loc !== 'street') { st.unlockedLocations.push(loc); st.location = loc; }
+  wellRun(st, null, price || 20);
+  ok(Sim.startDay().ok, 'a quiet day should start');
+  const td = st.today;
+  st.weather = { type: 'sunny', temp: 26 }; td.weatherNow = { type: 'sunny', temp: 26 };
+  if (td.parade) td.parade.state = 'missed'; td.groceries = null;
+  td.snatch.plan = []; td.snatch.done = 0;
+  return td;
+}
+/** put `n` dollars in today's pot, keeping the books straight */
+function setPot(n) { const td = SS.state.today, c = curSnatch(); td.tipPot = n; td.tipsEarned = r2(n + td.tipsStolen + (c ? c.loot : 0)); }
+/** a Snatcher is due now */
+function send(kind, side) { const S = SS.state.today.snatch; S.plan = [{ at: 0, kind: kind || 'raccoon', side: side || 1 }]; S.done = 0; }
+const phaseIs = (p) => () => { const c = curSnatch(); return !!c && c.phase === p; };
+const snGone = () => curSnatch() === null;
+const withDog = (train, name) => { SS.state.dog = { name: name || 'Pip', train: train, days: 0, saves: 0 }; return SS.state.dog; };
+const SN_EV = ['tips', 'tips:bank', 'cash', 'toast', 'snatcher:warn', 'snatcher:sneak', 'snatcher:grab', 'snatcher:escape', 'snatcher:caught', 'snatcher:chased', 'dog:miss'];
+const leadOf = (kind) => SN.warn + SN.enter / SN.kinds[kind].speed;        // seconds from the warning to the grab, at speed 1
+
+/* the pot: a tip jar fills it by itself, nothing reaches cash before closing, and closing banks it whole */
+{
+  let st = morningOf(8181, 5);
+  st.settings.speed = 1;
+  wellRun(st, null, 0.9);
+  st.upgrades.tipjar = 1;
+  const cap = capture(['tip:collect', 'tip:drop', 'tips', 'tips:bank', 'cash']), tips0 = st.stats.tips;
+  let moved = 0, cashWas = st.cash;
+  const before = SS.on('tip:collect', () => { cashWas = SS.state.cash; }), after = SS.on('tips', (p) => { if (p.reason === 'tip' && SS.state.cash !== cashWas) moved++; });
+  runDay((s) => { s.today.snatch.plan = []; return false; });
+  SS.off('tip:collect', before); SS.off('tips', after); cap.stop();
+  st = SS.state;
+  const got = cap.of('tip:collect'), gross = r2(got.reduce((a, p) => a + p.tip.amount, 0)), res = st.lastResult, tipCash = cap.of('cash').filter((p) => p.reason === 'tip');
+  ok(got.length >= 5 && got.every((p) => p.auto === true) && cap.of('tip:drop').length === 0 && moved === 0, 'with a tip jar every tip goes straight into the pot, and cash does not move (' + got.length + ' tips)');
+  ok(cap.of('tips').filter((p) => p.reason === 'tip').length === got.length && r2(cap.of('tips').filter((p) => p.reason === 'tip').reduce((a, p) => a + p.delta, 0)) === gross, 'one tips event per tip, adding up to the day\'s tips');
+  ok(cap.of('tips:bank').length === 1 && cap.of('tips:bank')[0].amount === gross && cap.of('tips:bank')[0].stolen === 0 && tipCash.length === 1 && tipCash[0].delta === gross,
+    'closing banks the pot once: ' + JSON.stringify([cap.of('tips:bank'), tipCash, gross]));
+  const all = cap.all().map((e) => e[0] + (e[0] === 'cash' ? ':' + e[1].reason : '')), bankAt = all.indexOf('tips:bank');
+  ok(bankAt > 0 && all.indexOf('cash:tip') === bankAt + 1 && all.lastIndexOf('cash:sale') < bankAt, 'the tip cash comes right after tips:bank, after the last sale');
+  ok(res.tips === gross && res.tipsStolen === 0 && st.stats.tips === r2(tips0 + gross), 'DayResult.tips and stats.tips are what was banked: ' + JSON.stringify([res.tips, gross, st.stats.tips]));
+  ok(Math.abs(res.standProfit - (res.revenue + res.tips + res.loyalty + (res.parade ? res.parade.bonus : 0) - res.ingredientCost - res.rent - res.boostCost)) < 0.011, 'banked tips are inside the profit, as before');
+  roundTrip('after a banked pot');
+  // an old result, saved before the pot existed, loads with nothing stolen
+  const raw = JSON.parse(localStorage.getItem(SS.SAVE_KEY));
+  delete raw.lastResult.tipsStolen;
+  disk.set(SS.SAVE_KEY, JSON.stringify(raw));
+  Sim.init(); Sim.continueGame();
+  ok(SS.state.lastResult.tipsStolen === 0 && SS.state.lastResult.tips === gross && isResult(SS.state.lastResult) === '', 'an old DayResult loads with tipsStolen 0');
+  raw.lastResult.tipsStolen = -5; disk.set(SS.SAVE_KEY, JSON.stringify(raw));
+  Sim.init(); Sim.continueGame();
+  ok(SS.state.lastResult.tipsStolen === 0, 'a hand-edited negative tipsStolen is repaired');
+}
+/* the pot is banked before the food truck settles its day (the truck buys its supplies from cash) */
+{
+  const st = morningOf(8282, 6);
+  st.settings.speed = 1;
+  wellRun(st, null, 0.9);
+  st.upgrades.tipjar = 1; st.cash = 5000;
+  st.truck = { at: 'maple', route: null, open: true, price: 2, daysAt: 0, visited: ['home', 'maple'], total: { days: 0, cups: 0, revenue: 0, costs: 0, profit: 0 } };
+  const cap = capture(['tips:bank', 'cash']);
+  runDay((s) => { s.today.snatch.plan = []; return false; });
+  cap.stop();
+  const all = cap.all().map((e) => e[0] + (e[0] === 'cash' ? ':' + e[1].reason : ''));
+  ok(SS.state.lastResult.truck && SS.state.lastResult.truck.status === 'trading' && all.indexOf('cash:truck') > all.indexOf('cash:tip') && all.indexOf('cash:tip') > 0,
+    'the pot reaches cash before the truck\'s day is settled: ' + all.filter((x) => x !== 'cash:sale' && x !== 'cash:loyalty').join(' '));
+}
+
+/* Snatchers: none before their day, a fixed plan per (seed, day), the scripted first meeting, the right animals in the right places */
+{
+  for (let d = 1; d < SN.firstDay; d++) {
+    const st = morningOf(9090, d);
+    wellRun(st, null, 1);
+    Sim.startDay();
+    ok(st.today.snatch === null && Sim.snatcherInfo() === null && !Sim.tapSnatcher().ok, 'no Snatchers on day ' + d);
+    Sim.closeEarly();
+  }
+  const planOf = (seed, day, loc, level) => {
+    const st = morningOf(seed, day);
+    if (loc !== 'street') { st.unlockedLocations.push(loc); st.location = loc; }
+    wellRun(st, null, 1);
+    st.franchise.level = level;
+    Sim.startDay();
+    const out = { plan: JSON.parse(JSON.stringify(SS.state.today.snatch.plan)), wx: SS.state.weather.type };
+    Sim.closeEarly();
+    return out;
+  };
+  const a = planOf(4040, 9, 'park', 0), b = planOf(4040, 9, 'park', 0), c = planOf(4040, 10, 'park', 0);
+  ok(deq(a, b), 'the same morning gives the same Snatcher plan: ' + JSON.stringify([a, b]));
+  const first = planOf(4040, SN.first.day, 'street', 0).plan, lead = leadOf(SN.first.kind);
+  ok(first.length === 1 && first[0].kind === SN.first.kind && first[0].side === SN.first.side && Math.abs(first[0].at - (SN.first.at * SS.DAY_LENGTH - lead)) < 0.06,
+    'a first run meets its first Snatcher on day ' + SN.first.day + ': ' + JSON.stringify(first));
+  // many mornings: how often they come, who comes where, and when
+  const tallyOf = (loc) => {
+    const t = { n: [0, 0, 0], kinds: {}, dry: 0, wetDays: 0, wetVisits: 0, storms: 0, stormVisits: 0, bad: 0, sides: 0, rows: 0, differ: 0 };
+    let prev = '';
+    for (let seed = 1; seed <= 30; seed++) for (let day = 5; day <= 24; day++) {
+      const o = planOf(seed * 7919, day, loc, 1), p = o.plan, key = JSON.stringify(p);
+      if (key !== prev) t.differ++;
+      prev = key;
+      if (o.wx === 'storm') { t.storms++; t.stormVisits += p.length; continue; }
+      if (o.wx === 'rainy') { t.wetDays++; t.wetVisits += p.length; continue; }
+      t.dry++; t.n[p.length]++;
+      p.forEach((r, i) => {
+        t.kinds[r.kind] = (t.kinds[r.kind] || 0) + 1; t.rows++; if (r.side < 0) t.sides++;
+        const grab = (r.at + leadOf(r.kind)) / SS.DAY_LENGTH;
+        if (grab < SN.window[0] - 0.002 || grab > SN.window[1] + 0.002 || (i && grab - (p[0].at + leadOf(p[0].kind)) / SS.DAY_LENGTH < SN.gap - 0.004)) t.bad++;
+      });
+    }
+    return t;
+  };
+  const street = tallyOf('street'), park = tallyOf('park');
+  console.log('\nSnatcher mornings (600 each): Maple Street 0/1/2 visits on dry days ' + street.n.join('/') + ', Meadow Park ' + park.n.join('/') + ' ' + JSON.stringify(park.kinds) +
+    '; rainy ' + park.wetVisits + ' visits on ' + park.wetDays + ' days, storm ' + park.stormVisits + ' on ' + park.storms);
+  ok(street.n[2] === 0 && !street.kinds.fox && street.kinds.raccoon > street.kinds.gull, 'Maple Street: one visit a day at most, never the fox: ' + JSON.stringify(street));
+  const share = (t, i) => t.n[i] / t.dry;
+  ok(Math.abs(share(park, 0) - SN.visits[0]) < 0.06 && Math.abs(share(park, 1) - SN.visits[1]) < 0.07 && Math.abs(share(park, 2) - SN.visits[2]) < 0.07, 'from the park on: about ' + SN.visits.join(' / ') + ' of dry days have 0 / 1 / 2 visits: ' + park.n.join('/'));
+  ok(Math.abs(share(street, 0) - SN.visits[0]) < 0.06 && street.n[1] === street.dry - street.n[0], 'Maple Street: two become one');
+  ok(park.kinds.raccoon > park.kinds.gull && park.kinds.gull > park.kinds.fox && park.kinds.fox > 0, 'raccoons are common, gulls less, foxes rare: ' + JSON.stringify(park.kinds));
+  ok(park.storms > 0 ? park.stormVisits === 0 : true, 'nobody comes out in a storm');
+  ok(park.wetDays >= 20 && park.wetVisits / park.wetDays < 0.75 * (park.n[1] + 2 * park.n[2]) / park.dry, 'rain keeps about half of them in: ' + park.wetVisits + ' on ' + park.wetDays + ' rainy days');
+  ok(park.bad === 0 && street.bad === 0, 'every grab is planned inside the window, two at least ' + SN.gap + ' of a day apart');
+  ok(park.sides > park.rows * 0.35 && park.sides < park.rows * 0.65 && park.differ > 400, 'they come from both sides, and the days differ');
+}
+
+/* a Snatcher's visit, left alone with no dog: warning, sneak, grab, getaway; only the pot is touched */
+SN_KINDS.forEach((kind) => {
+  const td = quietDay(7001, 6, 'park'), st = SS.state, K = SN.kinds[kind];
+  setPot(40); send(kind, -1);
+  const cash0 = st.cash, cap = capture(SN_EV);
+  const tWarn = until(phaseIs('warn')), x0 = curSnatch() && curSnatch().x;
+  ok(tWarn >= 0 && x0 === SS.W.STAND_X - SN.enter && Sim.snatcherInfo().tappable && curSnatch().flies === !!K.flies, kind + ': it shows up at the edge of the street: ' + x0);
+  const tSneak = until(phaseIs('sneak')), tGrab = until(phaseIs('flee'));
+  ok(Math.abs(tSneak - SN.warn) < 0.07 && Math.abs(tGrab - SN.enter / K.speed) < 0.07, kind + ': ' + SN.warn + ' s of warning, then ' + (SN.enter / K.speed).toFixed(1) + ' s to the pot: ' + [tSneak, tGrab].map((x) => x.toFixed(2)));
+  const c = curSnatch(), loot = c.loot;
+  ok(Math.abs(c.x - SS.W.STAND_X) < 1e-6 && loot >= r2(Math.floor(40 * K.share[0] * 20) / 20) && loot <= r2(Math.ceil(40 * K.share[1] * 20) / 20) && td.tipPot === r2(40 - loot) && td.tipsStolen === 0,
+    kind + ': it takes its share of the pot: ' + loot + ' of 40');
+  checkState(kind + ' mid-getaway');
+  const tOut = until(snGone);
+  cap.stop();
+  ok(Math.abs(tOut - SN.enter / (K.speed * SN.flee)) < 0.07 && td.tipsStolen === loot && td.tipPot === r2(40 - loot), kind + ': it gets away in ' + tOut.toFixed(2) + ' s and the loot is gone');
+  ok(st.cash === cash0 && cap.of('cash').length === 0, kind + ': cash is never touched by a Snatcher');
+  ok(deq(cap.all().filter((e) => e[0] !== 'toast').map((e) => e[0]), ['snatcher:warn', 'snatcher:sneak', 'tips', 'snatcher:grab', 'snatcher:escape']) && cap.of('dog:miss').length === 0 &&
+    deq(cap.of('tips')[0], { pot: r2(40 - loot), delta: -loot, reason: 'snatch' }) && cap.of('snatcher:escape')[0].loot === loot, kind + ': events in order: ' + cap.all().map((e) => e[0]).join(' '));
+  const said = cap.of('toast');
+  ok(said.length === 1 && said[0].kind === 'bad' && said[0].icon === 'coin' && said[0].text === 'A ' + kind + ' ran off with ' + SS.fmtMoney(loot) + ' from the tip pot.', kind + ': the escape toast: ' + JSON.stringify(said));
+  // closing: what is left is banked, the loss is on the result and in no sum
+  const bankCap = capture(['tips:bank', 'cash']);
+  Sim.closeEarly();
+  bankCap.stop();
+  const res = SS.state.lastResult, goals = r2(bankCap.of('cash').filter((p) => p.reason === 'milestone').reduce((a, p) => a + p.delta, 0));      // a pot this size is a goal's worth of profit
+  ok(res.tips === r2(40 - loot) && res.tipsStolen === loot && deq(bankCap.of('tips:bank'), [{ amount: r2(40 - loot), stolen: loot }]) && SS.state.cash === r2(cash0 + 40 - loot + goals) && isResult(res) === '',
+    kind + ': the result shows ' + res.tips + ' banked and ' + res.tipsStolen + ' stolen');
+  roundTrip(kind + ' stolen tips');
+});
+
+/* one tap stops it: before the grab nothing is taken, in the getaway the loot comes back to the cent */
+{
+  const td = quietDay(7002, 7, 'park'), st = SS.state;
+  const cash0 = st.cash;
+  ['warn', 'sneak'].forEach((ph) => {
+    setPot(22.35); send('fox', 1);
+    until(phaseIs(ph)); if (ph === 'sneak') tickN(20);
+    const id = curSnatch().id, cap = capture(SN_EV);
+    ok(!Sim.tapSnatcher(id + 1).ok && curSnatch().phase === ph, 'a tap with the wrong id does nothing');
+    const r = Sim.tapSnatcher(id);
+    cap.stop();
+    ok(deq(r, { ok: true, phase: ph, returned: 0 }) && td.tipPot === 22.35 && td.tipsStolen === 0 && curSnatch().phase === 'run' && !Sim.snatcherInfo().tappable, 'tapped in ' + ph + ': chased, the pot untouched: ' + JSON.stringify(r));
+    ok(deq(cap.all().map((e) => e[0]), ['snatcher:chased']) && deq(cap.of('snatcher:chased')[0], { id: id, kind: 'fox', by: 'tap', phase: ph }), 'tapped in ' + ph + ': one event, no toast: ' + JSON.stringify(cap.all()));
+    ok(deq(Sim.tapSnatcher(id), { ok: false, phase: 'run', returned: 0 }) && deq(Sim.tapSnatcher(), { ok: false, phase: 'run', returned: 0 }), 'one running away cannot be tapped again');
+    const x1 = curSnatch().x, c0 = td.clock;
+    tickN(30);
+    ok(curSnatch().x > x1 && until(snGone) >= 0 && Math.abs(td.clock - c0 - SN.runOff) < 0.07, 'it runs back the way it came and is gone ' + SN.runOff + ' s later: ' + (td.clock - c0).toFixed(2));
+  });
+  setPot(22.35); send('raccoon', 1);
+  until(phaseIs('flee')); tickN(15);
+  const c = curSnatch(), loot = c.loot, cap = capture(SN_EV);
+  ok(loot > 0 && td.tipPot === r2(22.35 - loot), 'the raccoon has ' + loot);
+  const r = Sim.tapSnatcher();                              // no id: whoever is there
+  cap.stop();
+  ok(deq(r, { ok: true, phase: 'flee', returned: loot }) && td.tipPot === 22.35 && td.tipsStolen === 0 && curSnatch().loot === 0, 'tapped in the getaway: the pot is whole again: ' + JSON.stringify([r, td.tipPot]));
+  ok(deq(cap.all().map((e) => e[0]), ['tips', 'snatcher:caught']) && deq(cap.of('tips')[0], { pot: 22.35, delta: loot, reason: 'return' }) && deq(cap.of('snatcher:caught')[0], { id: c.id, kind: 'raccoon', by: 'tap', returned: loot }),
+    'caught: ' + JSON.stringify(cap.all()));
+  until(snGone);
+  ok(deq(Sim.tapSnatcher(), { ok: false, phase: null, returned: 0 }), 'nobody to tap');
+  const goals = capture(['cash']);
+  Sim.closeEarly();
+  goals.stop();
+  ok(SS.state.lastResult.tips === 22.35 && SS.state.lastResult.tipsStolen === 0 && SS.state.cash === r2(cash0 + 22.35 + goals.of('cash').filter((p) => p.reason === 'milestone').reduce((a, p) => a + p.delta, 0)), 'three visits, three taps, nothing lost');
+}
+
+/* it waits for a free street and a pot worth the trip, and gives up late in the day */
+{
+  let td = quietDay(7003, 8, 'park', 1.5), st = SS.state;
+  const starts = capture(['snatcher:warn']);
+  const blocked = (why) => { const n = starts.of('snatcher:warn').length; tickN(60); ok(curSnatch() === null && td.snatch.done === 0 && starts.of('snatcher:warn').length === n, 'no Snatcher while ' + why); };
+  st.price = 20; setPot(19.95); send('gull', 1);
+  blocked('the pot is under ' + SN.minPot + 'x the price');
+  setPot(50);
+  td.tipsStolen = 39.95; td.tipPot = 60.05; td.tipsEarned = 100;      // 40% of 100 may go and 39.95 has: the 5 cents left are not worth a visit
+  blocked('the day\'s loss limit is used up');
+  td.tipsStolen = 0; setPot(50);
+  td.parade = { at: 0, until: td.clock + 3, state: 'later', start: 0, sizes: [3], ids: [], served: 0, bonus: 0, item: null };
+  tickN(2);
+  ok(td.parade.state === 'ready', 'the golden bell is ready');
+  blocked('the golden bell is ready');
+  until(() => td.parade.state === 'missed');
+  td.parade.state = 'missed';
+  td.groceries = { at: td.clock + 4, eta: 3, done: false, items: { lemons: 5, sugar: 5, ice: 0, cups: 0 } };
+  ok(until(phaseIs('warn'), 5) >= 0 && Sim.tapSnatcher().ok && until(snGone) >= 0, 'the bell went unrung and Mom is still far off: the waiting Snatcher comes');
+  send('gull', 1);
+  blocked('Mom is driving up');
+  ok(Sim.setHold(true) === true, 'setHold says what it set');
+  until(() => td.groceries.done);
+  blocked('a menu covers the street');
+  ok(Sim.setHold(false) === false && until(phaseIs('warn'), 5) >= 0 && starts.of('snatcher:warn').length === 2, 'once the street is free and the pot is worth it, it comes');
+  // a held visit freezes where it is
+  until(phaseIs('sneak')); tickN(10);
+  const frozen = JSON.stringify(curSnatch());
+  Sim.setHold(true); tickN(90);
+  ok(JSON.stringify(curSnatch()) === frozen, 'held: the Snatcher does not move');
+  Sim.setHold(false); tickN(3);
+  ok(JSON.stringify(curSnatch()) !== frozen, 'released: it carries on');
+  // a parade that turns ready sends a sneaking one away, with nothing; one already fleeing keeps its loot
+  const cap = capture(SN_EV);
+  td.parade = { at: 0, until: td.clock + 30, state: 'later', start: 0, sizes: [3], ids: [], served: 0, bonus: 0, item: null };
+  tickN(2);
+  ok(deq(cap.of('snatcher:chased').map((p) => [p.by, p.phase]), [['parade', 'sneak']]) && td.tipPot === 50 && curSnatch().phase === 'run', 'the parade chases a sneaking Snatcher off: ' + JSON.stringify(cap.all()));
+  td.parade.state = 'missed'; until(snGone);
+  send('fox', -1); until(phaseIs('flee'));
+  const loot = curSnatch().loot;
+  td.parade = { at: 0, until: td.clock + 30, state: 'later', start: 0, sizes: [3], ids: [], served: 0, bonus: 0, item: null };
+  tickN(2);
+  ok(td.parade.state === 'ready' && curSnatch().phase === 'flee' && curSnatch().loot === loot, 'one already running with the loot keeps running through the parade');
+  ok(Sim.tapSnatcher().returned === loot && td.tipPot === 50, 'and can still be tapped');
+  cap.stop(); starts.stop();
+  // the next day starts unheld
+  Sim.setHold(true); Sim.closeEarly(); Sim.nextDay();
+  td = quietDay(7003, 9, 'park'); st = SS.state;
+  setPot(50); send('gull', 1);
+  ok(until(phaseIs('warn'), 5) >= 0, 'a hold never leaks into the next day');
+  Sim.tapSnatcher(); until(snGone);
+  // an empty pot: it waits all day and is dropped after giveUp; nothing starts after closing time
+  setPot(0); send('raccoon', 1);
+  const cap2 = capture(['snatcher:warn']);
+  until(() => td.t > SN.giveUp - 0.01, 4000);
+  ok(td.snatch.done === 0 && curSnatch() === null, 'an empty pot is left alone: the visit waits');
+  until(() => td.t > SN.giveUp, 100); tickN(1);
+  ok(td.snatch.done === 1 && curSnatch() === null && cap2.of('snatcher:warn').length === 0, 'and is dropped once the day is past ' + SN.giveUp);
+  setPot(50); send('gull', 1);
+  tickN(5);
+  ok(curSnatch() === null && td.snatch.done === 1, 'too late in the day for a new visit, however full the pot');
+  until(() => td.clock >= SS.DAY_LENGTH, 3000);
+  td.snatch.plan = [{ at: 0, kind: 'gull', side: 1 }]; td.snatch.done = 0;
+  for (let i = 0; i < 60 && SS.state.phase === 'day'; i++) Sim.update(1 / 30);
+  cap2.stop();
+  ok(cap2.of('snatcher:warn').length === 0, 'nothing starts after closing time');
+  if (SS.state.phase === 'day') Sim.closeEarly();
+  ok(SS.state.lastResult.tips === 50 && SS.state.lastResult.tipsStolen === 0, 'the full pot was banked');
+}
+
+/* closing never waits for a Snatcher: loot in flight comes back, one still coming just leaves */
+{
+  let td = quietDay(7004, 6, 'park'), cap = capture(SN_EV);
+  setPot(30); send('raccoon', 1);
+  until(phaseIs('flee')); tickN(5);
+  const loot = curSnatch().loot, id = curSnatch().id;
+  Sim.closeEarly();
+  cap.stop();
+  ok(deq(cap.of('snatcher:caught'), [{ id: id, kind: 'raccoon', by: 'close', returned: loot }]) && SS.state.lastResult.tips === 30 && SS.state.lastResult.tipsStolen === 0 &&
+    deq(cap.of('tips:bank'), [{ amount: 30, stolen: 0 }]), 'closing mid-getaway returns the loot before the pot is banked: ' + JSON.stringify(cap.of('snatcher:caught')));
+  td = quietDay(7004, 7, 'park'); cap = capture(SN_EV);
+  setPot(30); send('gull', -1);
+  until(phaseIs('sneak')); tickN(5);
+  Sim.closeEarly();
+  cap.stop();
+  ok(deq(cap.of('snatcher:chased').map((p) => [p.by, p.phase]), [['close', 'sneak']]) && cap.of('snatcher:grab').length === 0 && SS.state.lastResult.tips === 30, 'closing mid-sneak: it leaves with nothing');
+  // closing time itself (not the button): a getaway still running when the last customer is gone is resolved the same way
+  td = quietDay(7004, 8, 'park'); cap = capture(SN_EV);
+  setPot(30);
+  until(() => td.clock >= SS.DAY_LENGTH - 6.2, 4000);
+  td.snatch.plan = [{ at: 0, kind: 'raccoon', side: 1 }]; td.snatch.done = 0;
+  SN.giveUp = 2;                                             // let this one start late, so closing time finds it mid-visit
+  try { for (let i = 0; i < 3000 && SS.state.phase === 'day'; i++) Sim.update(1 / 30); } finally { SN.giveUp = 0.86; }
+  cap.stop();
+  ok(SS.state.phase === 'results' && cap.of('snatcher:warn').length === 1 && cap.of('snatcher:escape').length === 0 && SS.state.lastResult.tips === 30 && SS.state.lastResult.tipsStolen === 0,
+    'the day ends without waiting for the Snatcher, and nothing is lost: ' + cap.all().map((e) => e[0]).join(' '));
+}
+
+/* the same real time to react at every game speed */
+{
+  const time = (speed) => {
+    const td = quietDay(7005, 6, 'park');
+    SS.state.settings.speed = speed;
+    setPot(30); send('raccoon', 1);
+    until(phaseIs('warn'));
+    const t = until(phaseIs('flee'), 6000), out = until(snGone, 6000);
+    SS.state.settings.speed = 1;
+    Sim.closeEarly();
+    return [t, out];
+  };
+  const one = time(1), three = time(3);
+  ok(Math.abs(one[0] - leadOf('raccoon')) < 0.07 && Math.abs(three[0] - 3 * one[0]) < 0.15 && Math.abs(three[1] - 3 * one[1]) < 0.15, 'at 3x a visit takes 3x the sim seconds (the same real time): ' + JSON.stringify([one, three]));
+}
+
+/* a Snatcher never moves a customer: the same day with no visit, with an escape and with a dog is the same day */
+{
+  const play = (mode) => {
+    const st = morningOf(7006, 9);
+    st.settings.speed = 1;
+    st.unlockedLocations.push('park'); st.location = 'park';
+    wellRun(st, null, 1.6);
+    st.upgrades.tipjar = 1;
+    if (mode === 'dog') withDog(3);
+    ok(Sim.startDay().ok, 'same-day start');
+    const td = st.today;
+    td.snatch.plan = mode === 'visit' ? [{ at: 20, kind: 'fox', side: 1 }, { at: 45, kind: 'raccoon', side: -1 }] : [];
+    const sales = capture(['sale', 'review', 'customer:balk', 'tip:collect']);
+    for (let i = 0; i < 20000 && SS.state.phase === 'day'; i++) { Sim.update(1 / 30); if (i % 50 === 0 && SS.state.phase === 'day') checkState('same day ' + mode); }
+    sales.stop();
+    const r = JSON.parse(JSON.stringify(SS.state.lastResult));
+    return { r, log: sales.all().map((e) => e[0] + ':' + (e[1].c ? e[1].c.id : e[1].tip.id + '=' + e[1].tip.amount)), cash: SS.state.cash, dog: SS.state.dog };
+  };
+  const plain = play('plain'), visit = play('visit'), dog = play('dog');
+  ok(visit.r.tipsStolen > 0 && r2(visit.r.tips + visit.r.tipsStolen) === plain.r.tips, 'two escapes: the same tips came in, some of them left: ' + JSON.stringify([plain.r.tips, visit.r.tips, visit.r.tipsStolen]));
+  ok(r2(plain.cash - visit.cash) === visit.r.tipsStolen && r2(plain.r.profit - visit.r.profit) === visit.r.tipsStolen, 'the loss is exactly the stolen tips, in cash and in profit');
+  const same = (a, b) => { const x = Object.assign({}, a), y = Object.assign({}, b); ['tips', 'tipsStolen', 'profit', 'standProfit', 'cashAfter', 'bestDay'].forEach((k) => { delete x[k]; delete y[k]; }); return deq(x, y); };
+  ok(same(plain.r, visit.r) && deq(plain.log, visit.log), 'customers, sales, reviews and tips given are identical with and without Snatchers');
+  ok(deq(plain.r, dog.r) && deq(plain.log, dog.log) && plain.cash === dog.cash, 'a dog changes nothing about a day without a Snatcher: it never scares or pleases a customer');
+  ok(dog.dog.days === 1 && dog.dog.saves === 0 && dog.dog.train === 3, 'the dog was at your side for a day: ' + JSON.stringify(dog.dog));
+}
+
+/* the day's loss limit, on real days: nobody taps, the pot fills from a tip jar, Snatchers keep coming */
+{
+  let worst = 0, visits = 0, days = 0;
+  for (let n = 0; n < 12; n++) {
+    const st = morningOf(7100 + n, 6 + n);
+    st.settings.speed = 1;
+    st.unlockedLocations.push('beach'); st.location = 'beach';
+    wellRun(st, null, 2);
+    st.upgrades.tipjar = 2;
+    ok(Sim.startDay().ok, 'loss-limit day');
+    const td = st.today, onWarn = SS.on('snatcher:warn', () => visits++);
+    if (td.parade) td.parade.state = 'missed'; td.groceries = null;
+    for (let i = 0; i < 20000 && SS.state.phase === 'day'; i++) {
+      if (!curSnatch() && td.snatch.done >= td.snatch.plan.length && td.t < 0.8) { td.snatch.plan = [{ at: 0, kind: SN_KINDS[(i + n) % 3], side: n % 2 ? 1 : -1 }]; td.snatch.done = 0; }   // a new one the moment the last has gone
+      Sim.update(1 / 30);
+      if (i % 30 === 0 && SS.state.phase === 'day') checkState('loss limit ' + n);
+    }
+    SS.off('snatcher:warn', onWarn);
+    const r = SS.state.lastResult, gross = r2(r.tips + r.tipsStolen);
+    if (gross > 0) { worst = Math.max(worst, r.tipsStolen / gross); days++; }
+    ok(r.tipsStolen <= SN.maxLoss * gross + 0.0051 && r.tips >= (1 - SN.maxLoss) * gross - 0.0051, 'day ' + n + ': lost ' + r.tipsStolen + ' of ' + gross);
+  }
+  console.log('Snatchers back to back, nobody tapping: ' + visits + ' visits on ' + days + ' days, worst day lost ' + (100 * worst).toFixed(1) + '% of its tips (limit ' + 100 * SN.maxLoss + '%)');
+  ok(visits >= 25 && days >= 8 && worst > SN.maxLoss - 0.1 && worst <= SN.maxLoss + 1e-9, 'the limit is reached and never passed: ' + worst.toFixed(3));
+}
+
+/* the little guard dog: bought once, with a confirm, in the Shop; named by the player */
+{
+  let st = morningOf(7200, DOG.firstDay - 1);
+  st.cash = 500;
+  let info = Sim.dogInfo();
+  ok(!info.owned && !info.canBuy && info.reason === 'The little guard dog arrives on day ' + DOG.firstDay + '.' && info.cost === DOG.cost && info.chance === 1, 'not before day ' + DOG.firstDay + ': ' + JSON.stringify(info));
+  ok(!Sim.buyDog('Rex', CONF).ok && st.dog === null && st.cash === 500, 'buyDog is refused before its day');
+  st = morningOf(7200, DOG.firstDay);
+  st.cash = DOG.cost - 0.01;
+  let r = Sim.buyDog('Rex', CONF);
+  ok(!r.ok && r.reason === 'You need $0.01 more for the little guard dog.' && st.dog === null, 'not without the cash: ' + r.reason);
+  st.cash = 500;
+  ok(Sim.dogInfo().canBuy, 'day ' + DOG.firstDay + ', cash in hand: the dog can be adopted');
+  const before = JSON.stringify(st);
+  let cap = capture(['dog:adopt', 'cash', 'save', 'toast']);
+  [undefined, {}, { confirmed: 'yes' }, { confirmed: 1 }, true, null].forEach((o) => { r = Sim.buyDog('Rex', o); ok(!r.ok && r.reason === 'Please confirm first.', 'buyDog without the confirm: ' + JSON.stringify(r)); });
+  ok(JSON.stringify(st) === before && cap.all().length === 0, 'without {confirmed: true} nothing changes and nothing is announced');
+  r = Sim.buyDog('  rex   the 2nd!!  ', CONF);
+  cap.stop();
+  ok(r.ok && r.reason === '' && deq(st.dog, { name: 'rex the 2nd', train: 0, days: 0, saves: 0 }) && st.cash === 500 - DOG.cost, 'adopted, named as typed (cleaned), paid once: ' + JSON.stringify([r, st.dog, st.cash]));
+  ok(deq(cap.of('dog:adopt'), [{ name: 'rex the 2nd' }]) && deq(cap.of('cash'), [{ amount: 500 - DOG.cost, delta: -DOG.cost, reason: 'dog' }]) && cap.of('save').length === 1 && cap.of('toast').length === 0, 'dog:adopt, one cash event, saved: ' + JSON.stringify(cap.all()));
+  r = Sim.buyDog('Second', CONF);
+  ok(!r.ok && r.reason === 'You already have rex the 2nd.' && st.cash === 500 - DOG.cost && st.dog.name === 'rex the 2nd', 'the same action twice buys one dog: ' + r.reason);
+  info = Sim.dogInfo();
+  ok(info.owned && info.name === 'rex the 2nd' && info.train === 0 && info.max === 5 && info.trick === null && info.chance === 0.9 && !info.canBuy, 'dogInfo after adopting: ' + JSON.stringify(info));
+  roundTrip('with a puppy'); st = SS.state;
+  // names: free to change, cleaned, case kept, never empty
+  const names = [['Mr. Wiggles-O\'Hara the Third', 'Mr Wiggles-O'], ['<b>Bo</b>', 'bBob'], ['   ', DOG.names[Math.abs(st.seed) % DOG.names.length]], [42, DOG.names[Math.abs(st.seed) % DOG.names.length]], ['ÉMILE 🐶 x', 'MILE x'], ['Pip', 'Pip']];
+  names.forEach(([typed, want]) => {
+    const c0 = st.cash, nc = capture(['dog:name', 'cash']);
+    r = Sim.nameDog(typed);
+    nc.stop();
+    ok(r.ok && r.name === want && st.dog.name === want && st.cash === c0 && deq(nc.of('dog:name'), [{ name: want }]) && nc.of('cash').length === 0, 'nameDog(' + JSON.stringify(typed) + ') -> ' + JSON.stringify(r.name) + ', wanted ' + JSON.stringify(want));
+  });
+  ok(JSON.parse(localStorage.getItem(SS.SAVE_KEY)).dog.name === 'Pip', 'a new name is saved');
+  // an empty name at the shop gets a default too; the day phase and the title sell nothing
+  st = morningOf(7201, 6); st.cash = 500;
+  ok(Sim.buyDog('', CONF).ok && DOG.names.includes(st.dog.name), 'no name typed: one of the default names: ' + st.dog.name);
+  st = morningOf(7202, 6); st.cash = 500;
+  wellRun(st, null, 1); Sim.startDay();
+  r = Sim.buyDog('Rex', CONF);
+  ok(!r.ok && /not while the stand is open/.test(r.reason) && SS.state.dog === null && !Sim.dogInfo().canBuy && !Sim.nameDog('Rex').ok, 'no adopting while the stand is open: ' + r.reason);
+  Sim.closeEarly();
+  ok(Sim.buyDog('Rex', CONF).ok && SS.state.dog.name === 'Rex', 'after closing the Shop is open again');
+  Sim.init();
+  ok(!Sim.buyDog('Rex', CONF).ok && !Sim.nameDog('Rex').ok && !Sim.trainDog(CONF).ok && Sim.dogInfo().owned === false && Sim.dealerInfo().training === null && Sim.snatcherInfo() === null && !Sim.tapSnatcher().ok, 'on the title screen there is no dog to buy, name or train');
+  // buying in the morning never leaves the player stuck: the cart is trimmed like after any purchase
+  st = morningOf(7203, 6); st.cash = DOG.cost + 3;
+  ITEMS.forEach((it) => Sim.setCart(it, 1));
+  ok(Sim.buyDog('Rex', CONF).ok && st.cash >= 0 && Sim.cartCost() <= st.cash + 1e-9, 'a morning adoption trims the cart to what is left');
+  checkState('after a morning adoption');
+}
+
+/* the ladder: a Snatcher's success against the dog, measured (the owner's rule: 90 / 72 / 54 / 36 / 18 / 0, and 100 with no dog) */
+{
+  const keep = [SN.warn, SN_KINDS.map((k) => SN.kinds[k].speed)];
+  SN.warn = 0; SN_KINDS.forEach((k) => { SN.kinds[k].speed = 1e6; });     // straight to the grab: the roll is what is measured
+  const TRIALS = 4000, rates = [];
+  try {
+    [null, 0, 1, 2, 3, 4, 5].forEach((level) => {
+      let grabs = 0, saves = 0, misses = 0, done = 0, toasts = 0, savedBefore = 0;
+      const onGrab = SS.on('snatcher:grab', () => grabs++), onMiss = SS.on('dog:miss', () => misses++);
+      const onChase = SS.on('snatcher:chased', (p) => { if (p.by === 'dog' && p.phase === 'sneak') saves++; });
+      const onToast = SS.on('toast', (p) => { if (/chased the (raccoon|gull|fox) off!$/.test(p.text) && p.kind === 'good') toasts++; });
+      for (let n = 0; done < TRIALS; n++) {
+        const td = quietDay(31000 + n * 17 + (level || 0), 5 + (n % 20), 'park'), st = SS.state;
+        if (level !== null) withDog(level, 'Biscuit');
+        for (let i = 0; i < 500 && done < TRIALS && td.t < 0.8; i++) {
+          td.tipsStolen = 0; setPot(50);
+          send(SN_KINDS[i % 3], i % 2 ? 1 : -1);
+          const was = grabs + saves;
+          tickN(3);
+          if (grabs + saves !== was + 1) { ok(false, 'ladder: a forced visit did not reach its roll (level ' + level + ')'); done = TRIALS; break; }
+          td.snatch.cur = null; done++;
+        }
+        if (st.dog) savedBefore += st.dog.saves;
+        Sim.closeEarly();
+      }
+      [onGrab, onMiss, onChase, onToast].forEach((fn, i) => SS.off(['snatcher:grab', 'dog:miss', 'snatcher:chased', 'toast'][i], fn));
+      const rate = grabs / TRIALS, want = level === null ? 1 : DOG.success[level];
+      rates.push((level === null ? 'no dog' : 'level ' + level) + ' ' + (100 * rate).toFixed(1) + '%');
+      ok(grabs + saves === TRIALS, 'ladder: every visit ends in a grab or a save');
+      if (level === null) ok(grabs === TRIALS && saves === 0 && misses === 0, 'no dog: every untapped Snatcher gets the pot');
+      else if (level === 5) ok(grabs === 0 && saves === TRIALS, 'a graduate stops every single Snatcher: ' + grabs + ' got through');
+      else ok(Math.abs(rate - want) <= 0.03 && grabs > 0 && saves > 0, 'training level ' + level + ': Snatchers should succeed ' + 100 * want + '% of the time, got ' + (100 * rate).toFixed(1) + '%');
+      if (level !== null) ok(misses === grabs && toasts === saves && savedBefore === saves, 'level ' + level + ': dog:miss with every grab, a toast and saves++ with every save: ' + JSON.stringify([misses, grabs, toasts, saves, savedBefore]));
+    });
+  } finally { SN.warn = keep[0]; SN_KINDS.forEach((k, i) => { SN.kinds[k].speed = keep[1][i]; }); }
+  console.log('Guard dog ladder, ' + TRIALS + ' untapped visits each: ' + rates.join(', '));
+  ok(deq(DOG.success, [0.9, 0.72, 0.54, 0.36, 0.18, 0]) && DOG.train.length === 5, 'the owner\'s ladder is in DATA exactly');
+  // an untrained dog is no guarantee, and after a miss the player can still tap
+  const td = quietDay(7300, 6, 'park');
+  withDog(0);
+  let missed = false;
+  for (let i = 0; i < 40 && !missed; i++) {
+    td.tipsStolen = 0; setPot(20); send('gull', 1);
+    until(() => { const c = curSnatch(); return !!c && (c.phase === 'flee' || c.phase === 'run'); });
+    if (curSnatch().phase === 'flee') {
+      missed = true;
+      const loot = curSnatch().loot;
+      ok(deq(Sim.tapSnatcher(), { ok: true, phase: 'flee', returned: loot }) && td.tipPot === 20, 'the dog missed, the tap still saves the pot');
+    }
+    until(snGone);
+  }
+  ok(missed, 'an untrained dog lets most of them through');
+  Sim.closeEarly();
+}
+
+/* lessons from Dex: one a visit, five in all, fixed prices, with a confirm; never the supply money */
+{
+  const dexDay = (seed, from) => { for (let d = from; d < from + 12; d++) { const st = morningOf(seed, d); if (st.dealer) return st; } return null; };
+  let st = dexDay(7400, 5);
+  ok(!!st && Sim.dealerInfo().present && Sim.dealerInfo().training === null, 'no dog: Dex has no lessons on his card');
+  let r = Sim.trainDog(CONF);
+  ok(!r.ok && r.reason === 'Adopt a dog first.' && r.level === 0, 'no dog, no lesson: ' + r.reason);
+  st.cash = 1000; st.stock = { lemons: 300, sugar: 300, ice: 3000, cups: 600 };
+  ok(Sim.buyDog('Waffles', CONF).ok, 'a dog for school');
+  const boosts = () => SS.state.dealer.offers.filter((o) => o.kind === 'boost' && !o.sold).length;
+  ok(boosts() === 3 && Sim.dealerInfo().offers.every((o) => ['boost', 'limited', 'item'].includes(o.kind)), 'lessons are not an offer: Dex still opens with 3 boosts');
+  let t = Sim.dealerInfo().training;
+  ok(deq(t, { level: 0, max: 5, done: false, trick: null, next: { id: 'sit', name: 'Sit', cost: 15 }, chance: 0.9, chanceNext: 0.72, trainedToday: false, canTrain: true, reason: '' }), 'the card before the first lesson: ' + JSON.stringify(t));
+  const before = JSON.stringify(st), quiet = capture(['dog:train', 'cash', 'save']);
+  [undefined, {}, { confirmed: false }, 1].forEach((o) => { r = Sim.trainDog(o); ok(!r.ok && r.reason === 'Please confirm first.' && r.level === 0, 'trainDog without the confirm: ' + JSON.stringify(r)); });
+  quiet.stop();
+  ok(JSON.stringify(st) === before && quiet.all().length === 0, 'without {confirmed: true} no lesson, no charge, no event');
+  const paid = [], seenDays = [];
+  for (let lesson = 1; lesson <= 5; lesson++) {
+    st = SS.state;
+    const c0 = st.cash, step = DOG.train[lesson - 1], cap = capture(['dog:train', 'dog:graduate', 'cash', 'toast']);
+    r = Sim.trainDog(CONF);
+    cap.stop();
+    ok(r.ok && r.level === lesson && st.dog.train === lesson && st.cash === r2(c0 - step.cost) && st.dealer.trained === true, 'lesson ' + lesson + ' (' + step.name + ') for ' + step.cost + ': ' + JSON.stringify(r));
+    ok(deq(cap.of('dog:train'), [{ level: lesson, trick: step.id, chance: DOG.success[lesson] }]) && deq(cap.of('cash'), [{ amount: st.cash, delta: -step.cost, reason: 'dealer' }]) &&
+      cap.of('dog:graduate').length === (lesson === 5 ? 1 : 0) && cap.of('toast').length === 0, 'lesson ' + lesson + ' events: ' + JSON.stringify(cap.all()));
+    paid.push(step.cost); seenDays.push(st.day);
+    t = Sim.dealerInfo().training;
+    ok(t.level === lesson && t.trick.id === step.id && t.trick.name === step.name && t.chance === DOG.success[lesson] && t.trainedToday && !t.canTrain && Sim.dogInfo().trick === step.id && Sim.dogInfo().chance === DOG.success[lesson], 'the card after lesson ' + lesson + ': ' + JSON.stringify(t));
+    // the same visit: no second lesson, however often it is asked, also after a save and reload and during the day
+    const c1 = st.cash;
+    r = Sim.trainDog(CONF);
+    ok(!r.ok && r.level === lesson && st.cash === c1 && r.reason === (lesson === 5 ? 'Waffles has graduated. Nothing left to teach.' : 'One lesson a visit. Dex is back another day.'), 'a second lesson on one visit is refused: ' + r.reason);
+    roundTrip('after lesson ' + lesson); st = SS.state;
+    ok(st.dealer.trained === true && !Sim.trainDog(CONF).ok && st.dog.train === lesson && boosts() === 3, 'still refused after a reload, and Dex\'s boosts are untouched');
+    Sim.startDay();
+    ok(!Sim.trainDog(CONF).ok && SS.state.dog.train === lesson, 'and during that day');
+    Sim.closeEarly();
+    r = Sim.trainDog(CONF);
+    ok(!r.ok && r.reason === 'Dex has packed up for the night.' && Sim.dealerInfo().training.canTrain === false && Sim.dealerInfo().training.trainedToday === false, 'no lessons at night: ' + r.reason);
+    // on to his next visit; on the days between he is away and so is school
+    for (let guard = 0; guard < 12; guard++) {
+      Sim.nextDay(); st = SS.state;
+      st.cash = 1000; st.stock = { lemons: 300, sugar: 300, ice: 3000, cups: 600 };
+      if (st.dealer) break;
+      r = Sim.trainDog(CONF); t = Sim.dealerInfo().training;
+      ok(!r.ok && r.reason === 'Dex is not in town today.' && t !== null && t.canTrain === false && t.level === lesson, 'Dex away: no lesson, the card still shows progress: ' + r.reason);
+      Sim.startDay(); Sim.closeEarly();
+    }
+    ok(!!st.dealer && st.dealer.trained === undefined, 'a new visit, a new lesson to sell');
+  }
+  ok(deq(paid, [15, 25, 40, 60, 85]) && new Set(seenDays).size === 5, 'five lessons on five visits for ' + paid.join(' / '));
+  t = Sim.dealerInfo().training;
+  ok(deq(t, { level: 5, max: 5, done: true, trick: { id: 'grad', name: 'Graduation' }, next: null, chance: 0, chanceNext: 0, trainedToday: false, canTrain: false, reason: 'Waffles has graduated. Nothing left to teach.' }), 'a graduate: ' + JSON.stringify(t));
+  r = Sim.trainDog(CONF);
+  ok(!r.ok && r.level === 5 && SS.state.dog.train === 5 && SS.state.cash === 1000, 'there is no sixth lesson: ' + r.reason);
+  ok(SS.state.dog.days === SS.state.day - seenDays[0], 'every day played since the adoption counts as a day at your side: ' + SS.state.dog.days);
+
+  // cash and the morning's supplies: Dex never takes the money the stand needs to open
+  st = dexDay(7401, 5);
+  st.unlockedLocations.push('park'); Sim.setLocation('park');
+  const rent = Sim.rent();
+  st.dog = { name: 'Pip', train: 2, days: 0, saves: 0 };
+  ITEMS.forEach((it) => { st.stock[it] = 500; st.cart[it] = 0; });
+  st.cash = 39.99;
+  r = Sim.trainDog(CONF);
+  ok(!r.ok && r.reason === 'You need $0.01 more for that.' && st.dog.train === 2, 'not without the cash: ' + r.reason);
+  st.cash = rent + 40 - 0.5;
+  r = Sim.trainDog(CONF);
+  ok(rent > 0 && !r.ok && /^Keep .* for rent first/.test(r.reason) && st.dog.train === 2 && st.cash === rent + 39.5 && !Sim.dealerInfo().training.canTrain, 'in the morning Dex keeps back the rent: ' + r.reason);
+  st.cash = rent + 40;
+  ok(Sim.trainDog(CONF).ok && st.dog.train === 3 && st.cash === rent && Sim.canStartDay().ok, 'with the rent covered the lesson is sold, and the stand still opens');
+  // during the day: sold from the till, never while a Snatcher is about, never at closing; it is not a boost
+  st = dexDay(7402, 6);
+  st.settings.speed = 1;
+  st.dog = { name: 'Pip', train: 0, days: 0, saves: 0 };
+  wellRun(st, null, 20);
+  Sim.startDay();
+  const td = st.today;
+  if (td.parade) td.parade.state = 'missed'; td.groceries = null;
+  setPot(30); send('raccoon', 1); until(phaseIs('warn'));
+  r = Sim.trainDog(CONF);
+  ok(!r.ok && r.reason === 'Pip is busy right now.' && st.dog.train === 0, 'no lesson while a Snatcher is about: ' + r.reason);
+  Sim.tapSnatcher(); until(snGone);
+  const c0 = st.cash;
+  ok(Sim.trainDog(CONF).ok && st.dog.train === 1 && st.cash === r2(c0 - 15) && st.boosts.length === 0 && st.boostCost === 0, 'a lesson during the day, paid from the till');
+  Sim.closeEarly();
+  ok(SS.state.lastResult.boostCost === 0 && SS.state.dog.train === 1, 'a lesson is not a boost: it is not on the day\'s result');
+  st = dexDay(7403, 6);
+  st.dog = { name: 'Pip', train: 0, days: 0, saves: 0 };
+  wellRun(st, null, 20);
+  Sim.startDay();
+  until(() => SS.state.today.clock >= SS.DAY_LENGTH, 4000); tickN(1);
+  r = SS.state.phase === 'day' ? Sim.trainDog(CONF) : { ok: false, reason: 'The stand is closing, and Dex is packing up.' };
+  ok(!r.ok && /closing|packed up/.test(r.reason), 'no lesson at closing time: ' + r.reason);
+  if (SS.state.phase === 'day') Sim.closeEarly();
+}
+
+/* the dog and the Squeezer survive a save, a hand-edited save, an old save and franchising */
+{
+  let st = morningOf(7500, 12);
+  ok(st.dog === null && st.settings.squeezer === 'female' && Sim.setSetting('squeezer', 'male'), 'a new game: no dog, the Squeezer set to male');
+  st.dog = { name: 'Mango', train: 4, days: 31, saves: 9 };
+  wellRun(st, null, 1.2);
+  st.lifetimeEarnings = MOGUL.target - 0.01;
+  runDay();
+  st = SS.state;
+  ok(st.dog.days === 32 && st.won, 'a day played: 32 days at your side');
+  roundTrip('dog before franchising');
+  const dog = JSON.parse(JSON.stringify(SS.state.dog));
+  ok(Sim.franchise(7501).ok, 'franchise with a dog');
+  st = SS.state;
+  ok(deq(st.dog, dog) && st.settings.squeezer === 'male' && st.day === 1 && st.franchise.level === 1, 'the dog (name, training, days, saves) and the Squeezer come along to the new town: ' + JSON.stringify([st.dog, st.settings]));
+  ok(!Sim.buyDog('Two', CONF).ok && Sim.dogInfo().chance === DOG.success[4], 'still one dog, still as well trained');
+  roundTrip('dog after franchising'); st = SS.state;
+  // day 4 of a later run is no scripted meeting, and the dog is on duty from day 1 of it
+  wellRun(st, null, 1); Sim.startDay();
+  ok(SS.state.today.snatch === null, 'a new town: no Snatchers before day ' + SN.firstDay + ' there either');
+  Sim.closeEarly();
+  ok(SS.state.dog.days === 33, 'and the days keep counting');
+  // a franchise without a dog stays without one
+  st = morningOf(7502, 10);
+  st.milestonesDone.push('mogul'); st.franchise.ch2 = true;
+  ok(Sim.franchise(7503).ok && SS.state.dog === null && Sim.dogInfo().reason === 'The little guard dog arrives on day ' + DOG.firstDay + '.', 'no dog before, no dog after');
+  // hand-edited and broken saves are repaired
+  const load = (patch) => {
+    morningOf(7504, 9);
+    const raw = JSON.parse(localStorage.getItem(SS.SAVE_KEY));
+    patch(raw);
+    disk.set(SS.SAVE_KEY, JSON.stringify(raw));
+    Sim.init();
+    const title = JSON.parse(JSON.stringify(SS.state.settings));
+    ok(Sim.continueGame(), 'a patched save loads');
+    checkState('patched save');
+    return title;
+  };
+  load((raw) => { raw.dog = { name: 5, train: 99, days: -3, saves: 2.9 }; });
+  ok(deq(SS.state.dog, { name: DOG.names[7504 % DOG.names.length], train: 5, days: 0, saves: 2 }), 'a hand-edited dog is repaired: ' + JSON.stringify(SS.state.dog));
+  load((raw) => { raw.dog = { name: '<script>alert(1)</script> Biscuit the Magnificent', train: 'x' }; });
+  ok(deq(SS.state.dog, { name: 'scriptalert1', train: 0, days: 0, saves: 0 }), 'a hostile name is cleaned: ' + JSON.stringify(SS.state.dog));
+  [[], 'dog', 7, true].forEach((bad) => { load((raw) => { raw.dog = bad; }); ok(SS.state.dog === null, 'dog: ' + JSON.stringify(bad) + ' loads as no dog'); });
+  load((raw) => { raw.dealer = { day: raw.day, offers: [{ id: 'flyers', kind: 'boost', sold: false }], trained: 'yes' }; });
+  ok(SS.state.dealer && SS.state.dealer.trained === undefined, 'dealer.trained must be exactly true to count');
+  load((raw) => { raw.dealer = { day: raw.day, offers: [{ id: 'flyers', kind: 'boost', sold: false }], trained: true }; raw.dog = { name: 'Pip', train: 1, days: 1, saves: 0 }; });
+  ok(SS.state.dealer.trained === true && !Sim.trainDog(CONF).ok, 'a saved lesson stays taken');
+  // an old save (before any of this): no dog, the ponytail Squeezer, nothing stolen; it plays on and saves the new fields
+  let title = load((raw) => { delete raw.dog; delete raw.settings.squeezer; if (raw.dealer) delete raw.dealer.trained; raw.lastResult = { day: 8, location: 'street', cups: 30, revenue: 30, tips: 2.5, profit: 20, people: {}, weather: { type: 'sunny', temp: 25 } }; });
+  st = SS.state;
+  ok(title.squeezer === 'female' && st.dog === null && st.settings.squeezer === 'female' && st.lastResult.tipsStolen === 0 && st.lastResult.tips === 2.5 && st.v === 3 && st.day === 9, 'an old save loads as it was, with safe defaults: ' + JSON.stringify([st.dog, st.settings, st.lastResult.tipsStolen]));
+  wellRun(st, null, 1);
+  runDay();
+  ok(isNum(SS.state.lastResult.tipsStolen) && SS.state.dog === null, 'and plays a day');
+  roundTrip('old save, a day later');
+  const saved = JSON.parse(localStorage.getItem(SS.SAVE_KEY));
+  ok(saved.dog === null && saved.settings.squeezer === 'female' && saved.lastResult.tipsStolen >= 0 && saved.today === null && !('tipPot' in saved), 'the new fields are in the save; the pot never is');
+  // the Squeezer: two values, any phase, kept by a new game and a wipe
+  title = load((raw) => { raw.settings.squeezer = 'robot'; });
+  ok(title.squeezer === 'female' && SS.state.settings.squeezer === 'female', 'a bad Squeezer value falls back to female');
+  const cap = capture(['settings']);
+  ok(!Sim.setSetting('squeezer', 'robot') && !Sim.setSetting('squeezer', true) && !Sim.setSetting('squeezer') && SS.state.settings.squeezer === 'female' && cap.all().length === 0, 'only female and male are accepted');
+  ok(Sim.setSetting('squeezer', 'male') && SS.state.settings.squeezer === 'male' && deq(cap.of('settings'), [{ key: 'squeezer', value: 'male' }]), 'prep: male');
+  wellRun(SS.state, null, 1); Sim.startDay();
+  ok(Sim.setSetting('squeezer', 'female') && SS.state.settings.squeezer === 'female' && JSON.parse(localStorage.getItem(SS.SAVE_KEY)).settings.squeezer === 'female', 'day: changed and saved at once');
+  ok(Sim.setSetting('squeezer', 'male'), 'day: and back');
+  Sim.closeEarly();
+  ok(SS.state.settings.squeezer === 'male' && Sim.setSetting('squeezer', 'male') && cap.of('settings').length === 4, 'results: setting the same value again is fine');
+  cap.stop();
+  roundTrip('squeezer male');
+  Sim.newGame(7505);
+  ok(SS.state.settings.squeezer === 'male', 'a new game keeps the Squeezer');
+  Sim.wipeSave(); Sim.init();
+  ok(SS.state.phase === 'title' && SS.state.settings.squeezer === 'female', 'after a wipe a fresh start is back on the default');
+  ok(Sim.setSetting('squeezer', 'male') && SS.state.settings.squeezer === 'male', 'title: the chooser can set it before a game exists');
+  Sim.newGame(7506);
+  ok(SS.state.settings.squeezer === 'male' && JSON.parse(localStorage.getItem(SS.SAVE_KEY)).settings.squeezer === 'male', 'and the new game starts with it');
+  // it is a look only: the same day plays the same with either
+  const dayWith = (who) => { const s = morningOf(7507, 7); Sim.setSetting('squeezer', who); s.settings.speed = 1; wellRun(s, null, 1.1); runDay(); return JSON.parse(JSON.stringify(SS.state.lastResult)); };
+  ok(deq(dayWith('female'), dayWith('male')), 'the Squeezer never changes the game');
+  Sim.setSetting('squeezer', 'female');
+}
+
 /* every documented event fired at least once somewhere */
 Object.keys(SPEC).forEach((name) => ok(seen[name] > 0, 'event "' + name + '" was never emitted'));
 
@@ -2468,7 +3217,10 @@ function withoutFive(fn) {
   const keep = [PA.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay, D.milestones.map((m) => m.reward)];
   PA.firstDay = Infinity; D.starter.grantDay = -1; D.script.fairDay = -1; D.script.groceriesDay = -1;
   D.milestones.forEach((m) => { if (m.starter) m.reward = 0; });
+  const snatchFrom = SN.firstDay;
+  SN.firstDay = Infinity;                          // no Snatchers: the pot alone must leave every number where it was (tips reach cash at closing instead of coin by coin)
   try { return fn(); } finally {
+    SN.firstDay = snatchFrom;
     [PA.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay] = keep;
     D.milestones.forEach((m, i) => { m.reward = keep[4][i]; });
   }
@@ -2499,6 +3251,32 @@ withoutFive(() => {
   console.log('\nFirst runs, with the first-five-minutes features off, match the numbers from before franchising: ' + same + ' competent games to mogul (' + perfects + ' blind perfect squeezes, no free cups), ' +
     (plain.naive.length + plain.greedy.length) + ' naive / greedy games over ' + DAYS + ' days');
 });
+/* Snatchers and the dog against the balance: the same competent player who never taps, and one who also adopts the dog and buys every lesson as early as possible */
+{
+  const passive = SEEDS.map((seed) => playGame(seed, competentBot({ tap: false }), DAYS)), owners = SEEDS.map((seed) => playGame(seed, competentBot({ tap: false, dog: true }), DAYS));
+  const tot = (g, k, from) => r2(g.rows.slice(from || 0).reduce((a, r) => a + r[k], 0));
+  console.log('\nSnatchers and the guard dog over ' + DAYS + ' days (competent)');
+  console.log('seed   taps: visits stolen  mogul | never taps: visits  stolen  of tips  of profit  worst day  mogul | + dog asap: adopted  graduated  stolen  mogul');
+  games.competent.forEach((g, i) => {
+    const p = passive[i], o = owners[i], tag = 'snatchers/' + g.seed + ': ';
+    const gross = r2(tot(p, 'tips') + tot(p, 'stolen')), lost = tot(p, 'stolen'), worst = Math.max(...p.rows.map((r) => (r.tips + r.stolen > 0 ? r.stolen / (r.tips + r.stolen) : 0)));
+    console.log(col(g.seed, 5) + col(tot(g, 'warns'), 14) + col(tot(g, 'stolen'), 7) + col(g.log.mogul, 7) + col(tot(p, 'warns'), 21) + col(lost.toFixed(2), 8) + col((100 * lost / gross).toFixed(1) + '%', 9) +
+      col((100 * lost / tot(p, 'profit')).toFixed(2) + '%', 11) + col((100 * worst).toFixed(0) + '%', 11) + col(p.log.mogul, 7) + col(o.log.dog, 21) + col(o.log.grad || '-', 11) + col(tot(o, 'stolen').toFixed(2), 8) + col(o.log.mogul, 7));
+    ok(tot(g, 'stolen') === 0 && tot(g, 'warns') >= 10, tag + 'a player who taps every Snatcher loses nothing (' + tot(g, 'warns') + ' visits, ' + tot(g, 'stolen') + ' stolen)');
+    ok(tot(games.naive[i], 'stolen') < 5, tag + 'the naive player\'s pot is too small to rob: ' + tot(games.naive[i], 'stolen'));
+    ok(tot(games.greedy[i], 'warns') === 0, tag + 'no tips, no Snatchers');
+    ok(lost > 0 && lost / gross > 0.03 && lost / gross < 0.15 && lost / tot(p, 'profit') < 0.025 && worst <= SN.maxLoss + 1e-9, tag + 'never tapping costs a few percent of the tips, never the game: ' + lost + ' of ' + gross);
+    ok(p.log.mogul !== null && Math.abs(p.log.mogul - g.log.mogul) <= 2, tag + 'never tapping moves mogul by at most 2 days: ' + g.log.mogul + ' -> ' + p.log.mogul);
+    // the dog is a companion, not an investment: buying it and all five lessons at once slows the run a little and breaks no target
+    const L = o.log.loc;
+    ok(o.log.dog !== null && o.log.dog >= DOG.firstDay && o.log.dog <= DOG.firstDay + 6 && o.log.grad !== null && o.log.grad > o.log.dog && o.log.grad <= o.log.dog + 20, tag + 'the dog is adopted early and graduates: ' + o.log.dog + ' / ' + o.log.grad);
+    ok(o.log.mogul !== null && o.log.mogul >= 25 && o.log.mogul <= g.log.mogul + 4, tag + 'dog + school as early as possible moves mogul by at most 4 days: ' + g.log.mogul + ' -> ' + o.log.mogul);
+    ok(L.park >= 3 && L.park <= 10 && L.beach > L.park && L.downtown > L.beach && L.carnival > L.downtown && o.bestCups >= 120 && o.cash > games.naive[i].cash * 3 &&
+      CH1.filter((m) => m.kind !== 'itemKinds').every((m) => o.done.includes(m.id)), tag + 'the dog owner still meets every competent target');
+    ok(o.log.grad === null || tot(o, 'stolen', o.log.grad) === 0, tag + 'nothing is ever stolen once the dog has graduated: ' + tot(o, 'stolen', o.log.grad || 0));
+    ok(tot(o, 'stolen') < lost, tag + 'the dog owner loses less than the player with no dog: ' + tot(o, 'stolen') + ' vs ' + lost);
+  });
+}
 const cg = games.competent;
 console.log('\ncompetent averages: first upgrade affordable day ' + avg(cg.map((g) => g.log.canAfford || 99)).toFixed(1) + ', park day ' + avg(cg.map((g) => g.log.loc.park || 99)).toFixed(1) +
   ', mogul day ' + avg(cg.map((g) => g.log.mogul || 99)).toFixed(1) + '; naive cups/day ' + avg(games.naive.map((g) => g.cups / DAYS)).toFixed(1) +

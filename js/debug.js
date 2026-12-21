@@ -38,8 +38,20 @@
  *   away:20          pretend the last save was 20 hours ago, so the next Continue pays a welcome gift (edits the save on disk)
  *   daily:3          make day 3 of the daily streak pending now (edits the save on disk too)
  *   greet            run the Continue path again, so 'greet' fires (put it after away / daily)
+ *   pot:12           put $12 in today's tip pot (after 'start', or with 'scene'); sends 'tips' so the pot display follows
+ *   snatch           a Snatcher shows up about 1 s from now (before 'start': 1 s after the day starts): snatch:raccoon | gull | fox,
+ *                    snatch:fox=left | right. snatch:gull=left@flee puts one straight into a phase, half way along
+ *                    (warn | sneak | flee | run; 'flee' takes its loot from the pot) and sends that phase's event; add 'pause' to
+ *                    hold it there. With 'scene' it is always put straight in (default @sneak). The pot is topped up if it is not
+ *                    worth a visit, and the day's earlier losses are forgotten if its limit would stop one. 'snatcher:' is the same.
+ *   dog              own the little guard dog: dog:Biscuit names it, dog:3 sets the training level (0..5), dog:Pip=3 does both
+ *   train:3          the dog's training level (owning one if needed)       lesson   Dex can teach again today
+ *   squeezer:male    switch the Squeezer: male | female (or m | f); sends 'settings'
+ *   hold  hold:off   what a menu over the street does (SS.Sim.setHold): no Snatcher starts, a running one freezes
  * e.g. index.html#debug=new,truck,city:neon,stock,start,groceries   or   #debug=new,ownall,look:stand.paint=squeezy
  *      #debug=new,franchise,franchise,zest:40,open:franchise   or   #debug=new,ch2,stock,start,perfect
+ *      #debug=new,day:6,stock,start,pot:8,snatch:gull   or   #debug=new,day:6,stock,start,dog:Pip=2,snatch:fox=left@flee,pause
+ *      #debug=new,cash:300,day:6,dog:Pip=2,dealer,open:dealer   or   #debug=scene,dog:5,pot:6,snatch:raccoon=right@warn,squeezer:m
  *      #debug=new,stock,start,parade   or   #debug=new,items:all=1,rings:all=3,stock,start,rain:15   or   #debug=new,away:20,daily:3,greet
  */
 (function () {
@@ -103,6 +115,49 @@
     if (st.phase !== 'day' || !td || SS.debugNoSim) { console.warn('[SS.Debug] parade: open the stand first (start)'); return; }
     td.parade = { at: td.clock + 1, until: td.clock + 1 + Q.ready, state: 'later', start: 0, sizes: [Q.groupSize[0], Q.groupSize[1]], ids: [], served: 0, bonus: 0, item: null };
   }
+  /* The tip pot, Snatchers and the dog. Same shapes as sim.js: today.snatch = { plan, done, cur } (rollSnatch / snatchStep),
+     state.dog = { name, train, days, saves }; always tipPot + loot carried + tipsStolen === tipsEarned. */
+  function cents(n) { return Math.round(n * 100) / 100; }
+  function setPot(td, n) {
+    var c = td.snatch && td.snatch.cur, was = td.tipPot || 0;
+    td.tipPot = Math.max(0, cents(Number(n) || 0));
+    td.tipsStolen = td.tipsStolen || 0;
+    td.tipsEarned = cents(td.tipPot + td.tipsStolen + (c ? c.loot : 0));
+    SS.emit('tips', { pot: td.tipPot, delta: cents(td.tipPot - was), reason: 'tip' });
+  }
+  var snatchN = 0;
+  /** a: '' | kind | kind=left|right | kind=side@phase | kind@phase */
+  function snatch(st, a) {
+    var Q = SS.DATA.snatch, td = st.today, m = /^([a-z]*)(?:=([a-z]+))?(?:@([a-z]+))?$/.exec(a || '') || [], kind = Q.kinds[m[1]] ? m[1] : 'raccoon';
+    var side = m[2] === 'left' ? -1 : 1, phase = m[3] || (SS.debugNoSim ? 'sneak' : ''), S, c, p, id;
+    if (st.phase !== 'day' || !td) { console.warn('[SS.Debug] snatch: open the stand first (start)'); return; }
+    if ((m[1] && !Q.kinds[m[1]]) || (phase && ['warn', 'sneak', 'flee', 'run'].indexOf(phase) < 0)) { console.warn('[SS.Debug] snatch: unknown kind or phase in', a); return; }
+    S = td.snatch || (td.snatch = { plan: [], done: 0, cur: null });
+    if (!(td.tipPot >= Q.minPot * st.price && td.tipPot >= 2)) setPot(td, Math.max(8, st.price * 4));
+    if (Q.maxLoss * td.tipsEarned - td.tipsStolen < 1) { td.tipsStolen = 0; setPot(td, td.tipPot); }
+    if (!phase) { S.plan.splice(S.done, 0, { at: td.clock + 1, kind: kind, side: side }); return; }
+    p = phase === 'warn' ? 0 : 0.5; id = 900 + (++snatchN);
+    c = S.cur = { id: id, kind: kind, side: side, phase: phase, t: 0, p: p, x: W.STAND_X + side * Q.enter * (1 - p), loot: 0, flies: !!Q.kinds[kind].flies };
+    if (phase === 'warn') SS.emit('snatcher:warn', { id: id, kind: kind, side: side, eta: Q.warn });
+    else if (phase === 'sneak') SS.emit('snatcher:sneak', { id: id, kind: kind });
+    else if (phase === 'run') SS.emit('snatcher:chased', { id: id, kind: kind, by: 'tap', phase: 'sneak' });
+    else {
+      c.loot = Math.min(td.tipPot, Math.max(Q.minLoot, Math.round(td.tipPot * (Q.kinds[kind].share[0] + Q.kinds[kind].share[1]) * 10) / 20));
+      td.tipPot = cents(td.tipPot - c.loot);
+      SS.emit('tips', { pot: td.tipPot, delta: -c.loot, reason: 'snatch' });
+      SS.emit('snatcher:grab', { id: id, kind: kind, loot: c.loot, pot: td.tipPot });
+    }
+  }
+  /** a: '' | name | level | name=level */
+  function ownDog(st, a) {
+    var Q = SS.DATA.dog, kv = (a || '').split('='), name = kv[0], lvl = kv[1];
+    if (/^\d+$/.test(name)) { lvl = name; name = ''; }
+    if (!st.dog) st.dog = { name: Q.names[0], train: 0, days: 0, saves: 0 };
+    name = name.replace(/[^A-Za-z0-9 '\-]/g, '').slice(0, Q.nameMax).trim();
+    if (name) st.dog.name = name;
+    if (lvl != null) st.dog.train = Math.max(0, Math.min(Q.train.length, Math.floor(Number(lvl)) || 0));
+  }
+
   function rainNow(t) {
     var td = SS.state.today;
     if (!td) return;
@@ -144,8 +199,8 @@
       market: { lemons: 2.6, sugar: 1.8, ice: 1.2, cups: 1.5 },
       forecast: { type: 'sunny', temp: 27, confidence: 0.8 }, weather: { type: 'sunny', temp: 27 }, event: null,
       milestonesDone: ['first'], stats: { days: 2, bestProfit: 14, bestCups: 22, tips: 2, served: 40 }, history: [],
-      lastResult: null, settings: { sfx: false, music: false, speed: 1, reducedMotion: false }, tutorial: { done: true }, won: false,
-      regulars: [], boosts: [], dealer: null
+      lastResult: null, settings: { sfx: false, music: false, speed: 1, reducedMotion: false, squeezer: (st.settings && st.settings.squeezer) || 'female' }, tutorial: { done: true }, won: false,
+      regulars: [], boosts: [], dealer: null, dog: st.dog || null
     });
     fakeRegulars(4);
     fakeDealer();
@@ -173,7 +228,7 @@
     st.today = {
       clock: 30, t: 0.4, customers: q.concat(others), queue: q.map(function (x) { return x.id; }),
       serving: { id: q[0].id, p: 0.55 }, pitcher: { cups: 5, max: 12, brew: null },
-      sold: 14, revenue: 17.5, tipsEarned: 1.2,
+      sold: 14, revenue: 17.5, tipsEarned: 1.2, tipPot: 1.2, tipsStolen: 0, snatch: { plan: [], done: 0, cur: null },
       tips: [{ id: 1, x: 300, lane: 0.82, amount: 0.5, ttl: 5 }, { id: 2, x: 610, lane: 0.7, amount: 0.25, ttl: 3 }],
       bell: { cd: 6, max: 20, active: 0 }, soldOut: null, weatherNow: { type: 'sunny', temp: 27 },
       missed: { pricey: 2, wait: 1, soldout: 0, quit: 0 }, hourly: [1, 2, 3, 4, 2, 1, 1, 0, 0], loyalty: 2.4
@@ -250,6 +305,24 @@
         patchSave(function (o) { o.daily = { last: kv.last, streak: kv.streak }; });
         break;
       case 'greet': if (!Sim.continueGame()) console.warn('[SS.Debug] greet: no save to continue'); break;
+      case 'pot':
+        if (st.phase === 'day' && st.today) setPot(st.today, a);
+        else console.warn('[SS.Debug] pot: open the stand first (start)');
+        break;
+      case 'snatch': case 'snatcher':
+        if (st.phase === 'day' && st.today) snatch(st, a);
+        else SS.on('day:start', function once() { SS.off('day:start', once); snatch(SS.state, a); });
+        break;
+      case 'dog': ownDog(st, a); break;
+      case 'train': ownDog(st, String(Math.floor(Number(a)) || 0)); break;
+      case 'lesson': if (st.dealer) delete st.dealer.trained; break;
+      case 'squeezer':
+        kv = a === 'm' || a === 'male' ? 'male' : a === 'f' || a === 'female' ? 'female' : '';
+        if (!kv) { console.warn('[SS.Debug] squeezer: male or female'); break; }
+        st.settings.squeezer = kv;
+        SS.emit('settings', { key: 'squeezer', value: kv });
+        break;
+      case 'hold': Sim.setHold(a !== 'off'); break;
       case 'rep': st.reputation = Number(a); break;
       case 'day': st.day = Number(a); break;
       case 'loc':

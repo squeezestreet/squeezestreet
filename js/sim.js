@@ -114,6 +114,7 @@
   var rt = null;                       // private runtime for the day in progress (never saved)
   var bounds = { min: -100, max: 1100 };
   var pendingMilestones = [];          // completed outside a day (shop), listed on the next DayResult
+  var hold = false;                    // the interface covers the street (setHold): no Snatcher or stunt starts, running ones freeze
   var tasteOut = { score: 1, pen: 0, issue: 'great', mag: 0, iceHeavy: false };
 
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -170,7 +171,7 @@
    * State, save and load
    * ------------------------------------------------------------------ */
   function newSeed() { return ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) % 0x7fffffff || 1; }
-  function defaultSettings() { return { sfx: true, music: true, speed: 1, reducedMotion: false }; }
+  function defaultSettings() { return { sfx: true, music: true, speed: 1, reducedMotion: false, squeezer: 'female' }; }
   function cleanSettings(raw) {
     var s = defaultSettings();
     if (raw && typeof raw === 'object') {
@@ -178,6 +179,7 @@
       if (typeof raw.music === 'boolean') s.music = raw.music;
       if (raw.speed === 1 || raw.speed === 2 || raw.speed === 3) s.speed = raw.speed;
       if (typeof raw.reducedMotion === 'boolean') s.reducedMotion = raw.reducedMotion;
+      if (raw.squeezer === 'male' || raw.squeezer === 'female') s.squeezer = raw.squeezer;   // who squeezes: a look only, never a rule
     }
     return s;
   }
@@ -201,7 +203,7 @@
       settings: cleanSettings(settings), tutorial: { done: false }, won: false,
       regulars: [], nextRegular: 1, boosts: [], boostCost: 0, dealer: null,
       truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise(),
-      seen: 0, daily: { last: '', streak: 0 }, rescues: 0, items: zeroItems(), rings: zeroItems()
+      seen: 0, daily: { last: '', streak: 0 }, rescues: 0, items: zeroItems(), rings: zeroItems(), dog: null
     };
   }
   function zeroItems() { var o = {}; ITEM5.forEach(function (id) { o[id] = 0; }); return o; }
@@ -286,7 +288,7 @@
     return {
       day: Math.max(1, fin(raw.day, 1) | 0), location: locDef(raw.location).id,
       weather: cleanWx(raw.weather) || { type: 'sunny', temp: 26 }, event: cleanEvent(raw.event),
-      cups: Math.max(0, fin(raw.cups, 0)), revenue: fin(raw.revenue, 0), tips: fin(raw.tips, 0),
+      cups: Math.max(0, fin(raw.cups, 0)), revenue: fin(raw.revenue, 0), tips: fin(raw.tips, 0), tipsStolen: r2(Math.max(0, fin(raw.tipsStolen, 0))),
       ingredientCost: fin(raw.ingredientCost, 0), rent: fin(raw.rent, 0), profit: fin(raw.profit, 0),
       people: { passed: fin(p.passed, 0), served: fin(p.served, 0), pricey: fin(p.pricey, 0), wait: fin(p.wait, 0), soldout: fin(p.soldout, 0), quit: fin(p.quit, 0) },
       satisfaction: clamp(fin(raw.satisfaction, 0.5), 0, 1),
@@ -343,7 +345,17 @@
     });
     var out = { day: Math.max(1, Math.floor(fin(raw.day, 1))), offers: offers };
     if (D.byId(D.locations, raw.paidAt)) out.paidAt = raw.paidAt;
+    if (raw.trained === true) out.trained = true;      // the dog had this visit's lesson
     return out;
+  }
+  /** A dog's name as typed: letters, digits, spaces, ' and - (case kept, unlike a stand's sign); empty -> a default by seed. */
+  function cleanDogName(v, seed) {
+    var Q = D.dog, s = typeof v === 'string' ? v.replace(/[^A-Za-z0-9 '\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, Q.nameMax).trim() : '';
+    return s || Q.names[Math.abs(seed | 0) % Q.names.length];
+  }
+  function cleanDog(raw, seed) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    return { name: cleanDogName(raw.name, seed), train: cnt(raw.train, D.dog.train.length), days: cnt(raw.days, 1e6), saves: cnt(raw.saves, 1e6) };
   }
 
   /* Food truck, customisation and Mom's bags, as saved. */
@@ -483,6 +495,7 @@
     addIds(st.boosts, raw.boosts, D.boosts);
     st.boostCost = st.boosts.length ? r2(Math.max(0, fin(raw.boostCost, 0))) : 0;
     st.dealer = cleanDealer(raw.dealer);
+    st.dog = cleanDog(raw.dog, st.seed);
     st.truck = cleanTruck(raw.truck);
     st.custom = cleanCustom(raw.custom);
     st.groceriesLast = clamp(Math.floor(fin(raw.groceriesLast, 0)), 0, st.day);
@@ -843,12 +856,14 @@
     st.today = {
       clock: 0, t: 0, customers: [], queue: [], serving: null,
       pitcher: { cups: 0, max: cupsPerPitcher(), brew: null },
-      sold: 0, revenue: 0, tipsEarned: 0, tips: [],
+      sold: 0, revenue: 0, tipsEarned: 0, tips: [], tipPot: 0, tipsStolen: 0,
       bell: { cd: 0, max: TUNE.bellCd, active: 0 },
       soldOut: null, weatherNow: { type: st.weather.type, temp: st.weather.temp },
       missed: { pricey: 0, wait: 0, soldout: 0, quit: 0 },
-      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null, parade: rollParade(st)
+      hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null, parade: rollParade(st),
+      snatch: rollSnatch(st, locIndex(loc.id))        /* SAM: today.sam is rolled here too (salt 95), never from `rng` below */
     };
+    hold = false;
     var rng = dayRng(st.seed, st.day, 777), ev = eventMods(st.event ? st.event.id : null);
     var mix = [], total = 0, k;
     for (k in loc.mix) if (D.kinds[k]) { mix.push([k, loc.mix[k]]); total += loc.mix[k]; }
@@ -863,7 +878,8 @@
       surprise: m.event && !m.event.known ? { ev: m.event, at: 0.38 + 0.25 * rng(), done: false, until: 0 } : null,
       vipAt: ev.critic ? 0.3 + 0.3 * rng() : -1, vipSeen: false, vipServed: false,
       sched: [], regRows: [], newRegs: 0, shieldUsed: false, truck: null, bagsWarned: null, combo: 0,
-      fx: { megaphone: 0, chime: 0, rainbow: 0, golden: 0 }, friendLeft: 0, goldSqueeze: false     // special rings: seconds left, and what is still owed
+      fx: { megaphone: 0, chime: 0, rainbow: 0, golden: 0 }, friendLeft: 0, goldSqueeze: false,    // special rings: seconds left, and what is still owed
+      snRng: dayRng(st.seed, st.day, 73), snId: 1                                                // Snatchers roll on their own stream, so the customers' day never moves
     };
     // which regulars come by today, and when: fixed by (seed, day, regular)
     var wxId = st.weather.type, come = boostOn('hype') ? 1 : wxId === 'storm' ? TUNE.visitStorm : wxId === 'rainy' ? TUNE.visitWet : TUNE.visit;
@@ -1156,13 +1172,13 @@
     if (Math.abs(rt.repPend) >= 0.02) flushRep();           // batched, so the stars do not flicker on every cup
   }
 
-  /** swept = picked up for the player at closing: it does not count as a tip they collected */
+  /** A tip goes into today's pot (never straight into cash). swept = picked up for the player at closing: it does not count as a tip they collected */
   function collect(tip, auto, swept) {
     var st = SS.state, td = rt.today;
-    st.cash = r2(st.cash + tip.amount);
+    td.tipPot = r2(td.tipPot + tip.amount);          // tips wait in the pot all day; bankTips() pours it into cash at closing
     td.tipsEarned = r2(td.tipsEarned + tip.amount);
     emit('tip:collect', { tip: tip, auto: !!auto });
-    emit('cash', { amount: st.cash, delta: tip.amount, reason: 'tip' });
+    emit('tips', { pot: td.tipPot, delta: tip.amount, reason: 'tip' });
     if (swept) return;
     st.stats.tipsTaken = (st.stats.tipsTaken || 0) + 1;
     liveMilestones(['tipsTaken']);
@@ -1310,6 +1326,8 @@
       P.state = 'ready';
       td.bell.cd = 0;                                 // the gold bell can always be rung at once
       emit('parade:ready', { until: P.until });
+      chaseSnatcher(td, 'parade');                    // the street is the parade's: one still sneaking up leaves (one already fleeing keeps fleeing)
+      /* SAM: a running stunt ends here too (by 'parade') */
     }
     if (P.state === 'ready' && (rt.closing || td.clock >= P.until)) { P.state = 'missed'; emit('parade:missed', {}); }
     if (P.state !== 'on') return;
@@ -1340,6 +1358,141 @@
     var left = P.state === 'ready' ? P.until - td.clock : P.state === 'on' ? P.start + D.parade.len - td.clock : 0;
     return { state: P.state, at: P.at, until: P.until, left: Math.max(0, r2(left)), groups: P.sizes.length, served: P.served, bonus: P.bonus,
       x: P.state === 'on' ? bandX(td, P) : null };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The tip pot and the Snatchers. Tips wait in today.tipPot and are poured into cash at closing. From DATA.snatch.firstDay
+   * a raccoon, gull or fox may come for the pot: a warning, the sneak up to the stand, the grab, the getaway. One tap stops
+   * it at any point (after the grab the loot comes back). Loot only ever leaves the pot, never cash.
+   * Always true: tipPot + loot being carried + tipsStolen === tipsEarned.
+   * The day's visits are fixed by (seed, day) on their own streams (salts 71 and 73), so they never move a customer.
+   * ------------------------------------------------------------------ */
+  function setHold(on) { hold = !!on; return hold; }
+  /** Nothing else has the street: no parade, no Snatcher, none of Sam's stunts, Mom not on her way, no menu over the scene. */
+  function stageFree(td) {
+    var P = td.parade, bags = td.groceries;
+    return !rt.closing && !hold && !(P && (P.state === 'ready' || P.state === 'on')) && !(td.snatch && td.snatch.cur) &&
+      !(td.sam && td.sam.trick) && !(bags && !bags.done && td.clock >= bags.at - bags.eta);
+  }
+  function rollSnatch(st, locIdx) {
+    var Q = D.snatch, r, plan = [], kinds, u, wetRoll, wet, n, t1, t2;
+    if (!Q || st.day < Q.firstDay) return null;
+    r = dayRng(st.seed, st.day, 71);
+    kinds = Object.keys(Q.kinds).filter(function (k) { return (Q.kinds[k].fromLoc || 0) <= locIdx; });
+    function pick() {
+      var total = 0, at, i;
+      for (i = 0; i < kinds.length; i++) total += Q.kinds[kinds[i]].weight;
+      at = r() * total;
+      for (i = 0; i < kinds.length; i++) { at -= Q.kinds[kinds[i]].weight; if (at < 0) return kinds[i]; }
+      return kinds[0];
+    }
+    // grab = when the paw would land (share of the day, at speed 1): the warning starts the walk-in earlier
+    function row(kind, grab, side) {
+      plan.push({ at: Math.max(0, Math.round((grab * SS.DAY_LENGTH - Q.warn - Q.enter / Q.kinds[kind].speed) * 10) / 10), kind: kind, side: side });
+    }
+    if (Q.first && st.day === Q.first.day && firstRun(st)) row(Q.first.kind, Q.first.at, Q.first.side);     // a sure first meeting
+    else {
+      u = r(); wetRoll = r(); wet = Q.wet[st.weather.type];
+      n = u < Q.visits[0] ? 0 : u < Q.visits[0] + Q.visits[1] || locIdx < 1 ? 1 : 2;
+      if (wet !== undefined && wetRoll >= wet) n = 0;                    // they stay in out of the rain
+      t1 = lerp(Q.window[0], Q.window[1] - (n > 1 ? Q.gap : 0), r()); t2 = lerp(t1 + Q.gap, Q.window[1], r());
+      if (n > 0) row(pick(), t1, r() < 0.5 ? -1 : 1);
+      if (n > 1) row(pick(), t2, r() < 0.5 ? -1 : 1);
+    }
+    return { plan: plan, done: 0, cur: null };
+  }
+  /** The most a Snatcher may still take today: never more than maxLoss of the day's tips so far. */
+  function lootCap(td) { return r2(D.snatch.maxLoss * td.tipsEarned - td.tipsStolen); }
+  function snatchStep(st, td, dt) {
+    var S = td.snatch, Q = D.snatch;
+    if (!S || hold) return;
+    var cur = S.cur, row = S.plan[S.done], sdt = dt / ((st.settings && st.settings.speed) || 1), K, edge;   // real seconds: the same time to react at 1x, 2x and 3x
+    if (!cur) {
+      if (!row || td.clock < row.at) return;
+      if (rt.closing || td.t > Q.giveUp) { S.done++; return; }           // too late to get away before closing: it never comes
+      if (!stageFree(td) || td.tipPot + 1e-9 < Q.minPot * st.price || lootCap(td) < Q.minLoot) return;   // waits for a free street and a pot worth the trip
+      K = Q.kinds[row.kind] ? row.kind : 'raccoon';
+      S.done++;
+      cur = S.cur = { id: rt.snId++, kind: K, side: row.side < 0 ? -1 : 1, phase: 'warn', t: 0, p: 0, x: 0, loot: 0, flies: !!Q.kinds[K].flies };
+      cur.x = W.STAND_X + cur.side * Q.enter;
+      emit('snatcher:warn', { id: cur.id, kind: cur.kind, side: cur.side, eta: Q.warn });
+      return;
+    }
+    K = Q.kinds[cur.kind]; edge = W.STAND_X + cur.side * Q.enter;
+    cur.t += sdt;
+    if (cur.phase === 'warn') {
+      if (cur.t >= Q.warn) { cur.phase = 'sneak'; cur.t = 0; emit('snatcher:sneak', { id: cur.id, kind: cur.kind }); }
+    } else if (cur.phase === 'sneak') {
+      cur.p = Math.min(1, cur.p + sdt * K.speed / Q.enter);
+      cur.x = lerp(edge, W.STAND_X, cur.p);
+      if (cur.p >= 1) snatchGrab(st, td, cur, K);
+    } else if (cur.phase === 'flee') {
+      cur.p = Math.max(0, cur.p - sdt * K.speed * Q.flee / Q.enter);
+      cur.x = lerp(edge, W.STAND_X, cur.p);
+      if (cur.p <= 0) {                                                  // got away: only now is it gone for good
+        td.tipsStolen = r2(td.tipsStolen + cur.loot);
+        S.cur = null;
+        emit('snatcher:escape', { id: cur.id, kind: cur.kind, loot: cur.loot });
+        toast('A ' + cur.kind + ' ran off with ' + money(cur.loot) + ' from the tip pot.', 'bad', 'coin');
+      }
+    } else {                                                             // 'run': leaving empty-handed
+      cur.x += cur.side * K.speed * Q.flee * sdt;
+      if (cur.t >= Q.runOff) S.cur = null;
+    }
+  }
+  /** At the pot. The dog's only job is this one roll: untrained it stops 1 in 10, a graduate stops them all. */
+  function snatchGrab(st, td, cur, K) {
+    var Q = D.snatch, dog = st.dog, u = rt.snRng(), shareU = rt.snRng();   // both drawn every time, so a dog never shifts the next visit's rolls
+    cur.t = 0;
+    if (u >= (dog ? D.dog.success[dog.train] : 1)) {
+      dog.saves++;
+      cur.phase = 'run';
+      emit('snatcher:chased', { id: cur.id, kind: cur.kind, by: 'dog', phase: 'sneak' });
+      toast(dog.name + ' chased the ' + cur.kind + ' off!', 'good', 'star');
+      return;
+    }
+    var want = Math.max(Q.minLoot, r05(td.tipPot * lerp(K.share[0], K.share[1], shareU)));
+    cur.loot = r2(Math.max(0, Math.min(want, lootCap(td), td.tipPot)));
+    td.tipPot = r2(td.tipPot - cur.loot);
+    cur.phase = 'flee';
+    emit('tips', { pot: td.tipPot, delta: -cur.loot, reason: 'snatch' });
+    emit('snatcher:grab', { id: cur.id, kind: cur.kind, loot: cur.loot, pot: td.tipPot });
+    if (dog) emit('dog:miss', { id: cur.id, kind: cur.kind });
+  }
+  /** Send the Snatcher off. Before the grab nothing was taken ('snatcher:chased'); after it a tap or closing time gets the loot
+   *  back ('snatcher:caught'), while a parade lets one that already has it keep running. -> null, or { phase, returned } */
+  function chaseSnatcher(td, by) {
+    var cur = td.snatch && td.snatch.cur, phase = cur && cur.phase, back = 0;
+    if (!cur || phase === 'run' || (phase === 'flee' && by === 'parade')) return null;
+    cur.phase = 'run'; cur.t = 0;
+    if (phase === 'flee') {
+      back = cur.loot; cur.loot = 0;
+      td.tipPot = r2(td.tipPot + back);
+      emit('tips', { pot: td.tipPot, delta: back, reason: 'return' });
+      emit('snatcher:caught', { id: cur.id, kind: cur.kind, by: by, returned: back });
+    } else emit('snatcher:chased', { id: cur.id, kind: cur.kind, by: by, phase: phase });
+    return { phase: phase, returned: back };
+  }
+  /** The player taps the Snatcher: one tap is enough for every kind. id: optional, to make sure it is the one that was tapped. */
+  function tapSnatcher(id) {
+    var st = SS.state, td = st && st.today, cur = td && td.snatch && td.snatch.cur, hit = null;
+    if (st && st.phase === 'day' && rt && rt.today === td && cur && (id == null || id === cur.id)) hit = chaseSnatcher(td, 'tap');
+    return hit ? { ok: true, phase: hit.phase, returned: hit.returned } : { ok: false, phase: cur ? cur.phase : null, returned: 0 };
+  }
+  function snatcherInfo() {
+    var st = SS.state, td = st && st.today, c = td && td.snatch && td.snatch.cur;
+    if (!st || st.phase !== 'day' || !c) return null;
+    return { id: c.id, kind: c.kind, phase: c.phase, x: c.x, p: c.p, side: c.side, loot: c.loot, flies: c.flies, tappable: c.phase !== 'run' };
+  }
+  /** Closing time: the pot is poured into cash, once. -> the amount */
+  function bankTips(st, td) {
+    var amount = r2(td.tipPot);
+    td.tipPot = 0;
+    st.cash = r2(st.cash + amount);
+    emit('tips', { pot: 0, delta: amount ? -amount : 0, reason: 'bank' });
+    emit('tips:bank', { amount: amount, stolen: r2(td.tipsStolen) });
+    if (amount > 0) emit('cash', { amount: st.cash, delta: amount, reason: 'tip' });
+    return amount;
   }
 
   /* Special rings: one item traded in at the bell gives `charges` rings; ringing one adds its effect to a normal ring. */
@@ -1419,6 +1572,8 @@
       }
       if (td.clock >= bags.at) deliverGroceries(st, td, bags);
     }
+    snatchStep(st, td, dt);
+    /* SAM: samStep(st, td, dt) goes here (his price answer, stunts, mood); samCounter(td, dt) after "the counter" below */
     var wxId = td.weatherNow.type, temp = td.weatherNow.temp;
     if (st.stock.ice > 0 && !boostOn('frost')) {
       var melt = clamp(TUNE.meltBase + (temp - 22) * 0.012, 0.06, 0.45) * (1 - clamp(upVal('cooler'), 0, 1));
@@ -1754,6 +1909,10 @@
       toast('The food critic left without a drink.', 'bad', 'newspaper');
     }
     while (td.tips.length) collect(td.tips.pop(), true, true);
+    chaseSnatcher(td, 'close');                                // the day never waits for a Snatcher: loot in flight comes back
+    /* SAM: a running stunt ends here (by 'close'), before the pot is banked */
+    var tips = bankTips(st, td), stolen = r2(td.tipsStolen);   // before truckEnd, which buys the truck's supplies from cash
+    hold = false;
     flushRep();
     var P = td.parade;
     if (P && P.state === 'on') endParade(st, P);               // closed in the middle of it
@@ -1761,7 +1920,7 @@
     for (var fx in rt.fx) if (rt.fx[fx] > 0) { rt.fx[fx] = 0; emit('ring:end', { id: fx }); }
 
     var m = td.missed, considered = rt.served + m.pricey + m.wait + m.soldout + m.quit;
-    var revenue = r2(td.revenue), tips = r2(td.tipsEarned), cost = r2(rt.cost + rt.flavorCost);
+    var revenue = r2(td.revenue), cost = r2(rt.cost + rt.flavorCost);      // tips = what was banked; stolen tips are simply missing from the profit
     var loyalty = r2(td.loyalty), boostCost = r2(st.boostCost || 0);
     var standProfit = r2(revenue + tips + loyalty + (parade ? parade.bonus : 0) - cost - rt.rent - boostCost);
     var truckRes = truckEnd(st);
@@ -1779,7 +1938,7 @@
     var top = topFeedback(td, considered);
     var res = {
       day: st.day, location: st.location, weather: { type: st.weather.type, temp: st.weather.temp }, event: st.event,
-      cups: td.sold, revenue: revenue, tips: tips, ingredientCost: cost, rent: rt.rent, profit: profit,
+      cups: td.sold, revenue: revenue, tips: tips, tipsStolen: stolen, ingredientCost: cost, rent: rt.rent, profit: profit,
       people: { passed: rt.passed, served: rt.served, pricey: m.pricey, wait: m.wait, soldout: m.soldout, quit: m.quit },
       satisfaction: rt.satN ? clamp(rt.satSum / rt.satN, 0, 1) : clamp(st.reputation / 5, 0, 1),
       repBefore: rt.repBefore, repAfter: st.reputation,
@@ -1798,6 +1957,8 @@
     st.stats.bestCups = Math.max(st.stats.bestCups, td.sold);
     st.stats.tips = r2(st.stats.tips + tips);
     st.stats.served += rt.served;
+    if (st.dog) st.dog.days++;                                 // business days at your side
+    /* SAM: the Showdown's week totals and the join are settled here; DayResult.sam is added to `res` above */
     var done = payMilestones(null);
     res.milestones = pendingMilestones.concat(done.map(function (x) { return x.id; }));
     pendingMilestones = [];
@@ -1815,6 +1976,7 @@
       emit('truck:day', { result: truckRes });
     }
     announceMilestones(done);        // after the phase change, so banners land on the results screen
+    /* SAM: 'showdown:day', 'showdown:end' and 'sam:join' are emitted here */
     persist(true);
   }
 
@@ -2070,11 +2232,16 @@
     } else if (o.kind === 'item') {
       if (bag(st, 'items')[o.id] >= IR.maxEach) return 'You already hold ' + itemsText(o.id, IR.maxEach) + ', the most you can carry.';
     } else if (st.flavors.indexOf(o.id) >= 0) return 'You already have ' + flavorDef(o.id).name + '.';
-    var need = st.phase === 'prep' ? loanNeed(st) : 0, keep = st.phase === 'prep' ? need + rent() : 0;   // so a deal never eats the money for supplies and rent
-    var cost = dealCost(st, o), what = need > 0 && rent() > 0 ? 'supplies and rent' : need > 0 ? 'supplies' : 'rent';
+    return dexCash(st, dealCost(st, o));
+  }
+  /** '' or why Dex will not take this much right now: not enough cash, or (in the morning) it would eat the money for supplies and rent */
+  function dexCash(st, cost) {
+    var need = st.phase === 'prep' ? loanNeed(st) : 0, keep = st.phase === 'prep' ? need + rent() : 0;
+    var what = need > 0 && rent() > 0 ? 'supplies and rent' : need > 0 ? 'supplies' : 'rent';
     if (st.cash + 1e-9 < cost) return 'You need ' + money(cost - st.cash) + ' more for that.';
     return st.cash - cost + 1e-9 < keep ? 'Keep ' + money(keep) + ' for ' + what + ' first. You would have ' + money(st.cash - cost) + ' left.' : '';
   }
+  function dexAway(st) { return st.phase === 'results' ? 'Dex has packed up for the night.' : st.phase === 'prep' || st.phase === 'day' ? 'Dex is not in town today.' : 'Dex is not around right now.'; }
   function dexLine(st) {
     var left = 0, lim = null, item = null, pool;
     st.dealer.offers.forEach(function (o) { if (!o.sold) { left++; if (o.kind === 'limited') lim = flavorDef(o.id).name; if (o.kind === 'item') item = D.items5[o.id].name; } });
@@ -2084,9 +2251,9 @@
   }
   function dealerInfo() {
     var st = SS.state, active = st && Array.isArray(st.boosts) ? st.boosts.slice() : [];
-    if (!dealerHere(st)) return { present: false, line: '', offers: [], active: active };
+    if (!dealerHere(st)) return { present: false, line: '', offers: [], active: active, training: trainingInfo(st) };
     return {
-      present: true, line: dexLine(st), active: active,
+      present: true, line: dexLine(st), active: active, training: trainingInfo(st),
       offers: st.dealer.offers.map(function (o) {
         var lim = o.kind === 'limited', d = lim ? flavorDef(o.id) : o.kind === 'item' ? D.items5[o.id] : boostDef(o.id), why = dealReason(st, o);
         var out = { id: o.id, kind: o.kind, name: d.name, icon: lim ? 'drink' : d.icon, color: d.color, cost: dealCost(st, o), sold: o.sold, canBuy: !why, reason: why,
@@ -2103,7 +2270,7 @@
   function buyDeal(id, opts) {
     var st = SS.state, o = null;
     if (!st) return { ok: false, reason: 'Start a game first.' };
-    if (!dealerHere(st)) return { ok: false, reason: st.phase === 'results' ? 'Dex has packed up for the night.' : st.phase === 'prep' || st.phase === 'day' ? 'Dex is not in town today.' : 'Dex is not around right now.' };
+    if (!dealerHere(st)) return { ok: false, reason: dexAway(st) };
     st.dealer.offers.forEach(function (x) { if (x.id === id) o = x; });
     if (!o) return { ok: false, reason: 'Dex does not have that today.' };
     var why = dealReason(st, o), cost = dealCost(st, o);
@@ -2134,6 +2301,85 @@
     return { ok: true, reason: '' };
   }
   function boostActive(id) { return boostOn(id); }
+
+  /* ------------------------------------------------------------------ *
+   * The little guard dog: bought once in the Shop, named by the player, kept through every franchise. All it ever changes is a
+   * Snatcher's grab roll (DATA.dog.success by training level: 90% untrained ... 0% for a graduate). It never touches customers.
+   * Dex teaches it one trick a visit, five in all; a lesson never fails. Lessons are their own block on Dex's card, not an offer.
+   * ------------------------------------------------------------------ */
+  function dogBuyReason(st) {
+    var Q = D.dog;
+    if (st.dog) return 'You already have ' + st.dog.name + '.';
+    if (!shopOpen(st)) return SHOP_CLOSED;
+    if (st.day < Q.firstDay) return 'The little guard dog arrives on day ' + Q.firstDay + '.';
+    return st.cash + 1e-9 < Q.cost ? 'You need ' + money(Q.cost - st.cash) + ' more for the little guard dog.' : '';
+  }
+  function dogInfo() {
+    var st = SS.state, Q = D.dog, d = st && st.dog, why = st ? dogBuyReason(st) : 'Start a game first.';
+    return { owned: !!d, name: d ? d.name : '', train: d ? d.train : 0, max: Q.train.length, trick: d && d.train > 0 ? Q.train[d.train - 1].id : null,
+      chance: d ? Q.success[d.train] : 1, days: d ? d.days : 0, saves: d ? d.saves : 0, cost: Q.cost, canBuy: !why, reason: why };
+  }
+  function buyDog(name, opts) {
+    var st = SS.state, Q = D.dog;
+    if (!st) return { ok: false, reason: 'Start a game first.' };
+    var why = dogBuyReason(st);
+    if (why) return { ok: false, reason: why };
+    if (!confirmed(opts)) return { ok: false, reason: CONFIRM };
+    st.cash = r2(st.cash - Q.cost);
+    st.dog = { name: cleanDogName(name, st.seed), train: 0, days: 0, saves: 0 };
+    emit('dog:adopt', { name: st.dog.name });
+    emit('cash', { amount: st.cash, delta: -Q.cost, reason: 'dog' });
+    afterPrepSpend(st);
+    persist(true);
+    return { ok: true, reason: '' };
+  }
+  /** Free, any time a game is running. */
+  function nameDog(name) {
+    var st = SS.state, d = st && st.phase !== 'title' ? st.dog : null;
+    if (!d) return { ok: false, reason: st && st.phase !== 'title' ? 'Adopt a dog first.' : 'Start a game first.', name: '' };
+    d.name = cleanDogName(name, st.seed);
+    emit('dog:name', { name: d.name });
+    persist(false);
+    return { ok: true, reason: '', name: d.name };
+  }
+  /** '' or why Dex cannot teach the dog its next trick right now */
+  function trainReason(st) {
+    var d = st.dog, Q = D.dog;
+    if (!d) return 'Adopt a dog first.';
+    if (!dealerHere(st)) return dexAway(st);
+    if (st.phase === 'day' && (!rt || rt.closing)) return 'The stand is closing, and Dex is packing up.';
+    if (d.train >= Q.train.length) return d.name + ' has graduated. Nothing left to teach.';
+    if (st.dealer.trained) return 'One lesson a visit. Dex is back another day.';
+    if (st.today && st.today.snatch && st.today.snatch.cur) return d.name + ' is busy right now.';
+    return dexCash(st, Q.train[d.train].cost);
+  }
+  /** Dex's card: progress, the chance a Snatcher has now and after the next lesson, the next price. null with no dog. */
+  function trainingInfo(st) {
+    var d = st && st.dog, Q = D.dog;
+    if (!d) return null;
+    var nx = Q.train[d.train] || null, last = d.train > 0 ? Q.train[d.train - 1] : null, why = trainReason(st);
+    return { level: d.train, max: Q.train.length, done: !nx, trick: last ? { id: last.id, name: last.name } : null,
+      next: nx ? { id: nx.id, name: nx.name, cost: nx.cost } : null, chance: Q.success[d.train], chanceNext: Q.success[d.train + (nx ? 1 : 0)],
+      trainedToday: dealerHere(st) && st.dealer.trained === true, canTrain: !why, reason: why };
+  }
+  /** One lesson: the next trick, at its fixed price (not scaled by spot, not a boost, so not on the day's profit). */
+  function trainDog(opts) {
+    var st = SS.state;
+    if (!st) return { ok: false, reason: 'Start a game first.', level: 0 };
+    var why = trainReason(st), d = st.dog, Q = D.dog;
+    if (why) return { ok: false, reason: why, level: d ? d.train : 0 };
+    if (!confirmed(opts)) return { ok: false, reason: CONFIRM, level: d.train };
+    var step = Q.train[d.train];
+    st.cash = r2(st.cash - step.cost);
+    d.train++;
+    st.dealer.trained = true;
+    emit('dog:train', { level: d.train, trick: step.id, chance: Q.success[d.train] });
+    if (d.train >= Q.train.length) emit('dog:graduate', { name: d.name });
+    emit('cash', { amount: st.cash, delta: -step.cost, reason: 'dealer' });
+    afterPrepSpend(st);
+    persist(true);
+    return { ok: true, reason: '', level: d.train };
+  }
 
   /* ------------------------------------------------------------------ *
    * Limited items: the Shop sells the two commons, swaps trade up, the bell turns an item into special rings.
@@ -2549,6 +2795,7 @@
     F.level++; F.zest += z; F.zestTotal += z;
     var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);
     ns.franchise = F; ns.custom = st.custom; ns.daily = st.daily; ns.seen = st.seen; ns.items = bag(st, 'items'); ns.rings = bag(st, 'rings');
+    ns.dog = st.dog || null;                            // the dog comes along: name, training, days and saves (SAM: state.sam starts fresh, see rules-spec 5.3)
     ns.tutorial = st.tutorial; ns.tutorial.done = true;
     // chapter 2 is kept, and so is the Full set: the items it counts come along too
     ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && (m.chapter === 2 || m.kind === 'itemKinds'); });
@@ -2660,7 +2907,7 @@
    * ------------------------------------------------------------------ */
   function init() {
     var raw = readRaw();
-    rt = null; pendingMilestones = [];
+    rt = null; pendingMilestones = []; hold = false;
     SS.state = freshState(newSeed(), raw ? raw.settings : null);
   }
   function hasSave() { return isGame(readRaw()); }
@@ -2711,6 +2958,7 @@
     if (!st) return false;
     if (key === 'speed') { value = Number(value); if (value !== 1 && value !== 2 && value !== 3) return false; }
     else if (key === 'sfx' || key === 'music' || key === 'reducedMotion') value = !!value;
+    else if (key === 'squeezer') { if (value !== 'female' && value !== 'male') return false; }
     else return false;
     st.settings[key] = value;
     emit('settings', { key: key, value: value });
@@ -2741,6 +2989,7 @@
     careerEarnings: careerEarnings, squeezeInfo: squeezeInfo, checkGoals: checkGoals,
     dailyInfo: dailyInfo, claimDaily: claimDaily,
     itemInfo: itemInfo, buyItem: buyItem, swapInfo: swapInfo, swapItems: swapItems, exchangeItem: exchangeItem, ringInfo: ringInfo, paradeInfo: paradeInfo,
+    setHold: setHold, tapSnatcher: tapSnatcher, snatcherInfo: snatcherInfo, dogInfo: dogInfo, buyDog: buyDog, nameDog: nameDog, trainDog: trainDog,
     TUNE: TUNE
   };
 })();
