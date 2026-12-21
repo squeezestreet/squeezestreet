@@ -33,7 +33,7 @@ const isStr = (v) => typeof v === 'string' && v.length > 0;
 const isObj = (v) => !!v && typeof v === 'object';
 const PHASES = ['title', 'prep', 'day', 'results'];
 const BUBBLES = ['thirsty', 'pricey', 'wait', 'soldout', 'happy', 'love', 'meh', 'angry', 'sour', 'sweet', 'watery', 'warm', 'tip', 'star'];
-const STATES = ['walk', 'approach', 'queue', 'order', 'leave'];
+const STATES = ['walk', 'approach', 'queue', 'order', 'leave', 'rival'];
 const FEEDBACK = ['great', 'sour', 'sweet', 'watery', 'warm', 'pricey', 'slow', 'cheap', 'quiet'];
 const ITEMS = D.itemOrder;
 const OUTCOMES = ['new', 'streak', 'broken', 'saved', 'lost', 'closed', 'away'];
@@ -51,6 +51,18 @@ const paradeOf = () => SS.state.today && SS.state.today.parade;
 const SN = D.snatch, DOG = D.dog, SN_KINDS = Object.keys(SN.kinds), SN_PHASES = ['warn', 'sneak', 'flee', 'run'];
 const curSnatch = () => (SS.state.today && SS.state.today.snatch && SS.state.today.snatch.cur) || null;
 const isSnId = (p) => Number.isInteger(p.id) && p.id >= 1 && SN_KINDS.includes(p.kind);
+const SAM = D.sam, SAM_TRICKS = Object.keys(SAM.tricks), SAM_DOING = ['away', 'waiting', 'pouring', 'stunt', 'resting', 'packing', 'helping'], LAST_LOC = D.locations.length - 1;
+const samNow = () => (SS.state.today && SS.state.today.sam) || null;
+const locIdx = (id) => D.locations.findIndex((l) => l.id === id);
+const r05 = (n) => Math.round(n * 20) / 20;
+/** his list price for yours, as the contract words it */
+const samPrice = (tier, yours, ease) => { const T = SAM.tiers[tier]; return r2(r05(SS.clamp(yours * Math.min(1, T.undercut + SAM.ease.undercut * (ease || 0)), SAM.floor * T.fair, SAM.ceil * T.fair))); };
+const samKnows = (tier) => SAM.tiers.slice(1, tier + 1).map((t) => t.trick);
+const isSamDay = (s) => isObj(s) && Number.isInteger(s.tier) && s.tier >= 0 && s.tier < SAM.tiers.length && isNum(s.price) && s.price > 0 && isCount(s.cups) && isObj(s.week) &&
+  Number.isInteger(s.week.n) && s.week.n >= 1 && Number.isInteger(s.week.day) && s.week.day >= 1 && s.week.day <= SAM.week && isCount(s.week.you) && isCount(s.week.sam) && s.week.sam >= s.cups &&
+  (s.week.day < SAM.week ? s.final === null : isObj(s.final) && ['you', 'sam'].includes(s.final.winner) && (s.final.winner === 'you') === (s.final.you >= s.final.sam && s.final.you > 0) &&
+    s.final.you === s.week.you && s.final.sam === s.week.sam && isCount(s.final.wins) && isCount(s.final.losses) && s.final.wins + s.final.losses === s.week.n && typeof s.final.joined === 'boolean' &&
+    (!s.final.joined || s.final.winner === 'you') && isNum(s.final.prize) && s.final.prize === (s.final.winner === 'you' ? SAM.tiers[s.tier].prize : 0));
 const isDog = (d) => isObj(d) && isStr(d.name) && d.name.length <= DOG.nameMax && /^[A-Za-z0-9 '\-]+$/.test(d.name) && d.name === d.name.trim() &&
   isCount(d.train) && d.train <= DOG.train.length && isCount(d.days) && isCount(d.saves);
 
@@ -73,7 +85,8 @@ function isRegular(g, strict) {
 }
 const isWx = (w) => isObj(w) && !!D.weather[w.type] && isNum(w.temp);
 const isTip = (t) => isObj(t) && isNum(t.id) && isNum(t.x) && isNum(t.lane) && isNum(t.amount) && t.amount > 0 && isNum(t.ttl);
-const isEvent = (e) => e === null || (isObj(e) && !!D.byId(D.events, e.id) && isStr(e.title) && isStr(e.desc) && isStr(e.icon) && typeof e.known === 'boolean');
+const isEvent = (e) => e === null || (isObj(e) && !!D.byId(D.events, e.id) && isStr(e.title) && isStr(e.desc) && isStr(e.icon) && typeof e.known === 'boolean' &&
+  (e.sam === undefined ? e.title === D.byId(D.events, e.id).title : e.sam === true && e.id === 'rival' && e.title === SAM.sale.title && e.desc === SAM.sale.desc));
 
 function isResult(r) {
   if (!isObj(r)) return 'not an object';
@@ -110,6 +123,7 @@ function isResult(r) {
   if (r.truck !== null && isTruckDay(r.truck) !== '') return 'truck ' + isTruckDay(r.truck);
   if (Math.abs(r.profit - r.standProfit - (r.truck ? r.truck.profit : 0)) > 0.011) return 'profit is not stand + truck';
   if (r.groceries !== null && !(isObj(r.groceries) && ITEMS.every((it) => isCount(r.groceries[it])))) return 'groceries';
+  if (r.sam !== null && !(isSamDay(r.sam) && r.sam.tier === locIdx(r.location) && r.sam.week.you >= r.cups)) return 'sam ' + JSON.stringify(r.sam);
   return '';
 }
 const TRUCK_STATUS = ['trading', 'travelling', 'arrived', 'parked'];
@@ -216,7 +230,21 @@ const SPEC = {
   'dog:name': (p) => isDog(SS.state.dog) && p.name === SS.state.dog.name,
   'dog:train': (p) => Number.isInteger(p.level) && p.level >= 1 && p.level <= DOG.train.length && p.level === SS.state.dog.train && p.trick === DOG.train[p.level - 1].id &&
     p.chance === DOG.success[p.level] && SS.state.dealer.trained === true,
-  'dog:graduate': (p) => p.name === SS.state.dog.name && SS.state.dog.train === DOG.train.length
+  'dog:graduate': (p) => p.name === SS.state.dog.name && SS.state.dog.train === DOG.train.length,
+  // Sour Sam and the Street Showdown
+  'sam:arrive': () => SS.state.phase === 'prep' && SS.state.sam.met && !SS.state.sam.joined && SS.state.day >= SAM.firstDay && Sim.samInfo().present,
+  'sam:price': (p) => isNum(p.price) && p.price > 0 && isNum(p.from) && p.from > 0 && p.from !== p.price && samNow().price === p.price && p.price === samPrice(samNow().tier, SS.state.price, SS.state.sam.ease),
+  'sam:mood': (p) => SAM.moods.includes(p.mood) && samNow().mood === p.mood && Sim.samInfo().mood === p.mood,
+  'sam:trick': (p) => SAM_TRICKS.includes(p.id) && samKnows(samNow().tier).includes(p.id) && (p.on === true ? p.len === SAM.tricks[p.id].len && samNow().trick.id === p.id && curSnatch() === null
+    : p.on === false && ['time', 'bell', 'parade', 'close'].includes(p.by) && samNow().trick === null),
+  'sam:queue': (p) => isCustomer(p.c) && p.c.state === 'rival' && p.c.sam === true && ['spill', 'choice', 'jingle'].includes(p.why) && samNow().queue.includes(p.c.id) && samNow().queue.length <= SAM.queueMax &&
+    !p.c.regularId && !p.c.group && p.c.kind !== 'vip' && !p.c._eager && !SS.state.today.queue.includes(p.c.id) && SS.state.today.clock < SS.DAY_LENGTH,
+  'sam:sale': (p) => isCustomer(p.c) && p.c.sam === true && p.c.samDrink === true && p.c.hasDrink === true && p.qty === p.c.qty && isNum(p.price) && p.price > 0 && p.price === Sim.samInfo().price,
+  'sam:join': () => SS.state.sam.joined === true && SS.state.sam.trophy === 'you' && SS.state.phase === 'results' && SS.state.lastResult.sam.final.joined === true,
+  'showdown:day': (p) => SS.state.phase === 'results' && isSamDay(SS.state.lastResult.sam) && deq(p, SS.state.lastResult.sam.week),
+  'showdown:end': (p) => { const f = SS.state.lastResult.sam.final, Z = SS.state.sam; return SS.state.phase === 'results' && isObj(f) && p.n === SS.state.lastResult.sam.week.n && p.winner === f.winner && p.you === f.you && p.sam === f.sam &&
+    p.wins === f.wins && p.losses === f.losses && p.prize === f.prize && Z.wins === p.wins && Z.losses === p.losses && Z.trophy === p.winner && Z.week.n === p.n + 1 && Z.week.days === 0 && Z.week.you === 0 && Z.week.sam === 0 &&
+    (p.winner === 'you' ? Z.ease === 0 : Z.ease >= 1); }
 };
 const seen = {};
 const phaseLog = [];
@@ -333,6 +361,21 @@ function checkState(tag) {
     (dog.train ? tr.trick.id === DOG.train[dog.train - 1].id : tr.trick === null) && typeof tr.trainedToday === 'boolean' && tr.canTrain === (tr.reason === '') && !(tr.canTrain && (tr.done || tr.trainedToday))
     : tr === null, () => tag + ': dealerInfo().training ' + JSON.stringify(tr));
   ok(!st.dealer || st.dealer.trained === undefined || (st.dealer.trained === true && !!dog && dog.train >= 1), tag + ': dealer.trained');
+  // Sour Sam: the rivalry as saved, and what samInfo() says about it
+  const Z = st.sam, smi = Sim.samInfo(), tierNow = Math.min(locIdx(st.location), SAM.tiers.length - 1);
+  ok(isObj(Z) && typeof Z.met === 'boolean' && typeof Z.joined === 'boolean' && (!Z.joined || (Z.met && Z.trophy === 'you')) && isCount(Z.wins) && isCount(Z.losses) && [null, 'you', 'sam'].includes(Z.trophy) &&
+    isCount(Z.ease) && Z.ease <= SAM.easeMax && isObj(Z.week) && Number.isInteger(Z.week.n) && Z.week.n >= 1 && isCount(Z.week.days) && Z.week.days < SAM.week && isCount(Z.week.you) && isCount(Z.week.sam) &&
+    isCount(Z.week.top) && Z.week.top <= Z.week.days && Object.keys(Z).length === 7 && Object.keys(Z.week).length === 5, () => tag + ': state.sam ' + JSON.stringify(Z));
+  const hisDay = st.today ? st.today.sam : null, onStreet = st.phase === 'day' ? !!hisDay : st.phase !== 'title' && Z.met && !Z.joined;
+  ok(isObj(smi) && smi.present === onStreet && smi.joined === Z.joined && smi.met === Z.met && smi.tier === (hisDay ? hisDay.tier : tierNow) && isNum(smi.price) && isNum(smi.list) &&
+    (onStreet ? smi.price > 0 && smi.list === (hisDay ? hisDay.price : samPrice(tierNow, st.price, Z.ease)) && smi.price <= smi.list && smi.prize === SAM.tiers[smi.tier].prize && deq(smi.tricks, samKnows(smi.tier))
+      : smi.price === 0 && smi.list === 0 && smi.prize === 0 && smi.tricks.length === 0 && smi.doing === (Z.joined ? 'helping' : 'away')) &&
+    SAM.moods.includes(smi.mood) && (smi.mood === 'happy') === Z.joined && SAM_DOING.includes(smi.doing) && typeof smi.resting === 'boolean' && typeof smi.sale === 'boolean' &&
+    (smi.trick === null || (hisDay && smi.trick.id === hisDay.trick.id)) && smi.queue === (hisDay ? hisDay.queue.length : 0) && smi.cups === (hisDay ? hisDay.cups : 0) && smi.served === (hisDay ? hisDay.served : 0) &&
+    isObj(smi.week) && smi.week.n === Z.week.n && smi.week.day === Z.week.days && smi.week.left === SAM.week - Z.week.days && smi.week.you === Z.week.you + (hisDay ? st.today.sold : 0) &&
+    smi.week.sam === Z.week.sam + (hisDay ? hisDay.cups : 0) && smi.wins === Z.wins && smi.losses === Z.losses && smi.trophy === Z.trophy && smi.ease === Z.ease &&
+    smi.arrives === (Z.met ? 0 : Math.max(SAM.firstDay, st.day + 1)), () => tag + ': samInfo ' + JSON.stringify(smi));
+  ok(Sim.serveTime() === Sim.TUNE.serve / (1 + Sim.TUNE.helper * st.upgrades.helper + (Z.joined ? SAM.helper : 0)) / (1 + D.byId(D.perks, 'crew').per * st.franchise.perks.crew), tag + ': serveTime with Sam ' + (Z.joined ? 'helping' : 'away'));
   ok((st.phase === 'day') === !!st.today, tag + ': today must exist only during the day');
   ok(st.phase === 'day' || Sim.snatcherInfo() === null, tag + ': snatcherInfo outside the day');
   const td = st.today;
@@ -349,6 +392,25 @@ function checkState(tag) {
     sc.p >= 0 && sc.p <= 1 && isNum(sc.x) && isNum(sc.loot) && sc.loot >= 0 && (sc.phase === 'flee' ? sc.loot > 0 : sc.loot === 0) && sc.flies === !!SN.kinds[sc.kind].flies), () => tag + ': snatcher ' + JSON.stringify(sc));
   ok(sc ? isObj(si) && si.id === sc.id && si.kind === sc.kind && si.phase === sc.phase && si.x === sc.x && si.p === sc.p && si.side === sc.side && si.loot === sc.loot &&
     si.flies === sc.flies && si.tappable === (sc.phase !== 'run') : si === null, () => tag + ': snatcherInfo ' + JSON.stringify(si));
+  // today's Sam: his line is real people, never more than fit, never a regular, the critic, a parade group or an opening customer
+  const SD = td.sam, PS = td.parade;
+  if (SD) {
+    const T = SAM.tiers[SD.tier], knows = samKnows(SD.tier);
+    ok(SD.tier === tierNow && SD.price === r2(r05(SD.price)) && SD.price > 0 && Array.isArray(SD.queue) && SD.queue.length <= SAM.queueMax && new Set(SD.queue).size === SD.queue.length &&
+      (SD.serving === null || (SD.serving.id === SD.queue[0] && SD.serving.p >= 0 && SD.serving.p <= 1)) && isCount(SD.cups) && isCount(SD.served) && SD.cups >= SD.served &&
+      SD.served <= Math.ceil(T.cap * (SD.sale ? SAM.sale.trade : 1)) && SAM.moods.includes(SD.mood) && isNum(SD.shockT) && SD.shockT >= 0 && SD.shockT <= SAM.shock &&
+      (SD.mood === 'shocked') === (SD.shockT > 0) && typeof SD.sale === 'boolean' && SD.sale === !!(st.event && st.event.id === 'rival') && typeof SD.shut === 'boolean' && (!SD.shut || (SD.queue.length === 0 && SD.trick === null)) &&
+      (SD.want === null || (isNum(SD.want.price) && SD.want.price !== SD.price && isNum(SD.want.at) && SD.want.at >= SD.lastChange + SAM.reactGap - 1e-9)) &&
+      Array.isArray(SD.stunts) && SD.stunts.length <= Math.min(SAM.stunts.max, knows.length) && SD.stunts.every((s, i) => knows.includes(s.id) && isNum(s.at) && s.at >= SAM.stunts.window[0] * SS.DAY_LENGTH - 0.06 &&
+        s.at <= SAM.stunts.window[1] * SS.DAY_LENGTH + 0.06 && (!i || s.at >= SD.stunts[i - 1].at + SAM.stunts.gap * SS.DAY_LENGTH - 0.11)) &&
+      (SD.trick === null || (knows.includes(SD.trick.id) && SD.trick.left > 0 && SD.trick.left <= SAM.tricks[SD.trick.id].len)), () => tag + ': today.sam ' + JSON.stringify(SD));
+    ok(!(SD.trick && ((td.snatch && td.snatch.cur) || (PS && (PS.state === 'ready' || PS.state === 'on')))), tag + ': one of Sam\'s stunts shares the street with a Snatcher or the parade');
+    ok(Sim.samInfo().price === (SD.trick && SD.trick.id === 'sale' ? Math.max(0.05, r2(r05(SD.price * SAM.tricks.sale.price))) : SD.price), tag + ': his sign ' + Sim.samInfo().price + ' against his list price ' + SD.price);
+  }
+  td.customers.forEach((c) => {
+    if (c.state === 'rival') ok(!!SD && SD.queue.includes(c.id) && c.sam === true && !c.regularId && !c.group && c.kind !== 'vip' && !c._eager && !td.queue.includes(c.id), () => tag + ': ' + safeJSON({ c }) + ' should not be at Sam\'s');
+    else ok(!c.sam ? !c.samDrink && !(SD && SD.queue.includes(c.id)) : c.state === 'leave' && c.samDrink === c.hasDrink, () => tag + ': a customer of Sam\'s is back on your side: ' + safeJSON({ c }) + ' ' + c.sam + ' ' + c.samDrink);
+  });
   const ids = new Set(td.customers.map((c) => c.id));
   ok(ids.size === td.customers.length, tag + ': duplicate customer ids');
   ok(td.customers.length <= 80, tag + ': crowd over the cap (' + td.customers.length + ')');
@@ -546,6 +608,28 @@ let nightPay = false;
 SS.on('day:end', () => { nightPay = true; });
 SS.on('save', () => { nightPay = false; });
 
+/* Sour Sam's customers are his: once someone heads for his line they never join yours, buy from you, review you or become a regular; a turned-away
+ * customer is counted and announced exactly as before, whether or not they then try Sam */
+['customer:join', 'pour', 'sale', 'review', 'regular:new', 'customer:quit'].forEach((name) => SS.on(name, (p) => ok(!p.c.sam, () => '"' + name + '" for a customer who went to Sam: ' + safeJSON(p))));
+let samLog = null;
+SS.on('day:start', () => { samLog = { qty: 0, n: 0, why: { spill: 0, choice: 0, jingle: 0 }, balks: { pricey: 0, wait: 0, soldout: 0 }, joins: 0, tricks: 0, bells: 0 }; });
+SS.on('customer:balk', (p) => { if (samLog) samLog.balks[p.reason]++; });
+SS.on('customer:join', () => { if (samLog) samLog.joins++; });
+SS.on('sam:sale', (p) => { samLog.qty += p.qty; samLog.n++; ok(SS.state.today.sam.cups === samLog.qty && SS.state.today.sam.served === samLog.n, 'Sam\'s cups are not the sum of his sales'); });
+SS.on('sam:queue', (p) => {
+  samLog.why[p.why]++;
+  const td = SS.state.today, tr = td.sam.trick;
+  if (p.why === 'jingle') ok(!!tr && tr.id === 'jingle', 'a walker who was not thirsty went to Sam with no jingle playing');
+  if (p.why === 'choice') ok(td.bell.active === 0, 'Sam took a walker by choice while your bell was ringing');
+  ok(Sim.samInfo().price <= Math.max(p.c._wtp, p.c._samWtp || 0) + 1e-9, () => 'a walker went to Sam who cannot afford him: ' + Sim.samInfo().price + ' ' + p.c._wtp + ' ' + p.c._samWtp);
+});
+SS.on('sam:trick', (p) => {
+  const td = SS.state.today, P = td.parade, g = td.groceries;
+  if (!p.on) { if (p.by === 'bell') samLog.bells++; return; }
+  samLog.tricks++;
+  ok(!(P && (P.state === 'ready' || P.state === 'on')) && !(g && !g.done && td.clock >= g.at - g.eta) && td.clock < SS.DAY_LENGTH, 'a stunt started on a street that was taken');
+});
+
 /* the pot: tip money reaches cash once, at closing, and it is exactly what the result calls tips; a Snatcher only comes to a free street */
 let bank = null, warns = 0;
 SS.on('day:start', () => { bank = null; warns = 0; });
@@ -576,10 +660,13 @@ function playGame(seed, bot, days) {
   Sim.newGame(seed);
   const st0 = SS.state;
   ok(st0.phase === 'prep' && st0.day === 1 && st0.seed === seed, 'newGame should land in prep on day 1');
-  const rows = [];
+  const rows = [], wk = { n: 1, days: 0, you: 0, sam: 0 };
+  let joinedOn = null;
   for (let d = 1; d <= days; d++) {
     let st = SS.state;
     const tag = bot.name + '/' + seed + '/day' + d;
+    if (isFinite(SAM.firstDay)) ok(st.sam.met === (d >= SAM.firstDay) && Sim.samInfo().present === (d >= SAM.firstDay && !st.sam.joined), tag + ': Sam is on the street from day ' + SAM.firstDay + ' until he joins');
+    const samToday = st.sam.met && !st.sam.joined, ease0 = st.sam.ease;
     ok(st.phase === 'prep' && st.day === d, tag + ': expected prep');
     checkState(tag + ' prep');
     ok(isWx(st.forecast) && isNum(st.forecast.confidence) && st.forecast.confidence >= 0 && st.forecast.confidence <= 1, tag + ': forecast');
@@ -626,10 +713,29 @@ function playGame(seed, bot, days) {
     ok(ledger === st.cash, tag + ': cash ' + st.cash + ' is not the morning\'s cash plus every announced change (' + ledger + ')');
     ok(warns <= (res.location === 'street' ? 1 : 2) && (d >= SN.firstDay || warns === 0) && (morning.weather.type !== 'storm' || first || warns === 0), tag + ': ' + warns + ' Snatcher visits');
     ok(res.tipsStolen === 0 || (potMax > 0 && res.tips + res.tipsStolen > 0), tag + ': tips were stolen from an empty pot');
+    // Sam's day: his cups are his sales, he never pours past his capacity, a turned-away customer is still counted, and the week is the sum of its days
+    const sd = res.sam, people = res.people;
+    ok(samToday ? isObj(sd) : sd === null, tag + ': DayResult.sam ' + JSON.stringify(sd));
+    ok(samLog.balks.pricey === people.pricey && samLog.balks.wait === people.wait && samLog.balks.soldout === people.soldout, tag + ': a turned-away customer was not counted: ' + JSON.stringify([samLog.balks, people]));
+    if (sd) {
+      wk.days++; wk.you += res.cups; wk.sam += sd.cups;
+      const cap = SAM.tiers[sd.tier].cap * (1 - SAM.ease.cap * ease0) * (res.event && res.event.id === 'rival' ? SAM.sale.trade : 1);
+      ok(sd.cups === samLog.qty && samLog.n <= Math.ceil(cap) && sd.price === samPrice(sd.tier, st.price, ease0), tag + ': Sam sold ' + sd.cups + ' cups to ' + samLog.n + ' customers (announced ' + samLog.qty + ', capacity ' + cap + ') at ' + sd.price);
+      ok(samLog.why.spill <= people.pricey + people.wait + people.soldout && samLog.n <= samLog.why.spill + samLog.why.choice + samLog.why.jingle, tag + ': more customers at Sam\'s than walked over: ' + JSON.stringify(samLog));
+      ok(samLog.why.choice <= Math.ceil(SAM.shareMax * (samLog.why.choice + samLog.joins)) + 2, tag + ': Sam took more than ' + SAM.shareMax + ' of the walkers who could buy from you: ' + samLog.why.choice + ' of ' + (samLog.why.choice + samLog.joins));
+      ok(samLog.tricks <= Math.min(SAM.stunts.max, sd.tier) && (sd.tier > 0 || samLog.why.jingle === 0), tag + ': ' + samLog.tricks + ' stunts at tier ' + sd.tier);
+      ok(sd.week.n === wk.n && sd.week.day === wk.days && sd.week.you === wk.you && sd.week.sam === wk.sam, tag + ': the Showdown week is not the sum of its days: ' + JSON.stringify([sd.week, wk]));
+      if (sd.final) {
+        ok(wk.days === SAM.week && st.sam.ease === (sd.final.winner === 'you' ? 0 : Math.min(SAM.easeMax, ease0 + 1)), tag + ': a Showdown is ' + SAM.week + ' trading days and a loss eases the rematch: ' + JSON.stringify([wk, ease0, st.sam.ease]));
+        ok(ease0 < SAM.easeMax || sd.final.you === 0 || sd.final.winner === 'you', tag + ': after ' + SAM.easeMax + ' losses in a row a week with a cup sold must be yours: ' + JSON.stringify(sd.final));
+        if (sd.final.joined) joinedOn = d;
+        wk.n++; wk.days = 0; wk.you = 0; wk.sam = 0;
+      }
+    } else ok(samLog.n === 0 && samLog.why.spill + samLog.why.choice + samLog.why.jingle === 0, tag + ': Sam sold on a day he was not there');
     ok(st.history.length <= 30 && st.history[st.history.length - 1].day === d, tag + ': history');
     if (bot.after) bot.after(st);
     rows.push(Object.assign(morning, { cups: res.cups, profit: res.profit, cash: st.cash, rep: st.reputation, top: res.topFeedback, loc: res.location, price: st.price, served: res.people.served,
-      revenue: res.revenue, loyalty: res.loyalty, boostCost: res.boostCost, regs: st.regulars.length, best: st.stats.bestStreak, tips: res.tips, stolen: res.tipsStolen, warns }));
+      revenue: res.revenue, loyalty: res.loyalty, boostCost: res.boostCost, regs: st.regulars.length, best: st.stats.bestStreak, tips: res.tips, stolen: res.tipsStolen, warns, sam: sd, why: samLog.why, joins: samLog.joins }));
     if (VERBOSE && seed === (VERBOSE === 1 ? SEEDS[0] : VERBOSE)) {
       console.log([bot.name, 'd' + d, res.location, res.weather.type, res.event ? res.event.id : '-', 'cups ' + res.cups, 'price ' + st.price.toFixed(2),
         'profit ' + res.profit.toFixed(0), 'cash ' + st.cash.toFixed(0), 'rep ' + st.reputation.toFixed(2), res.topFeedback,
@@ -646,7 +752,7 @@ function playGame(seed, bot, days) {
   const st = SS.state;
   return { bot: bot.name, seed, rows, log: bot.log, cash: st.cash, lifetime: st.lifetimeEarnings, rep: st.reputation, bestCups: st.stats.bestCups,
     done: st.milestonesDone.slice(), won: st.won, upgrades: Object.assign({}, st.upgrades), cups: st.lifetimeCups,
-    regs: st.regulars.length, bestStreak: st.stats.bestStreak, tally: regTally };
+    regs: st.regulars.length, bestStreak: st.stats.bestStreak, tally: regTally, joinedOn, sam: JSON.parse(JSON.stringify(st.sam)) };
 }
 
 /* ---------------------------------------------------------------- *
@@ -3169,6 +3275,512 @@ SN_KINDS.forEach((kind) => {
   Sim.setSetting('squeezer', 'female');
 }
 
+/* ---------------------------------------------------------------- *
+ * Sour Sam and the Street Showdown, scripted
+ * ---------------------------------------------------------------- */
+const SAM_FRESH = { met: false, joined: false, wins: 0, losses: 0, trophy: null, ease: 0, week: { n: 1, days: 0, you: 0, sam: 0, top: 0 } };
+const SAM_EV = ['sam:arrive', 'sam:price', 'sam:mood', 'sam:trick', 'sam:queue', 'sam:sale', 'sam:join', 'showdown:day', 'showdown:end', 'cash', 'tips:bank'];
+const plain = (v) => JSON.parse(JSON.stringify(v));
+/** the morning of `day` at `loc` (Sam moved in on day SAM.firstDay) */
+function samMorning(seed, day, loc) {
+  const st = morningOf(seed, day);
+  st.settings.speed = 1;
+  if (loc && loc !== 'street') { st.unlockedLocations.push(loc); st.location = loc; }
+  return st;
+}
+/** an open stand with Sam across the way on a plain sunny day: no Mom, no Snatcher, no planned stunt, and no parade unless opts.parade.
+ *  opts.setup(st) arranges the morning after the stand is made well-run. */
+function samOpen(seed, day, loc, price, opts) {
+  const st = samMorning(seed, day, loc);
+  wellRun(st, null, price);
+  if (opts && opts.setup) opts.setup(st);
+  ok(Sim.startDay().ok, 'a day with Sam should start');
+  const td = st.today;
+  st.weather = { type: 'sunny', temp: 26 }; td.weatherNow = { type: 'sunny', temp: 26 };
+  td.groceries = null; td.snatch.plan = []; td.snatch.done = 0;
+  if (td.parade && !(opts && opts.parade)) td.parade.state = 'missed';
+  if (ok(isObj(td.sam), 'Sam should be on the street on day ' + day)) td.sam.stunts = [];
+  return td;
+}
+/** play the day out, checking the whole state as it goes; each(td) runs before every step -> the DayResult */
+function playOut(each) {
+  for (let i = 0; i < 20000 && SS.state.phase === 'day'; i++) {
+    if (each) each(SS.state.today);
+    Sim.update(1 / 30);
+    if (i % 10 === 0 && SS.state.phase === 'day') checkState('sam scripted t=' + SS.state.today.clock.toFixed(1));
+  }
+  ok(SS.state.phase === 'results' && isResult(SS.state.lastResult) === '', 'a day with Sam should end with a full result: ' + isResult(SS.state.lastResult));
+  checkState('sam scripted results');
+  return SS.state.lastResult;
+}
+/** a night's score without playing it: open, write both counts on the board, close early -> DayResult.sam */
+function samNight(you, his) {
+  const st = SS.state;
+  if (st.phase === 'results') Sim.nextDay();
+  wellRun(SS.state, null, 1);
+  ok(Sim.startDay().ok, 'a Showdown night should start');
+  const td = SS.state.today;
+  td.sold = you; td.hourly[0] = you;
+  if (td.sam) { td.sam.cups = his; td.sam.served = his; }
+  Sim.closeEarly();
+  return SS.state.lastResult.sam;
+}
+const holdTrick = (id) => (td) => { const S = td.sam; if (S && !S.shut) { S.trick = S.trick || { id, left: SAM.tricks[id].len }; S.trick.left = SAM.tricks[id].len; } };
+const whyCount = (cap, why) => cap.of('sam:queue').filter((p) => p.why === why).length;
+
+/* he is not there before his day, arrives once, and from then on every day counts for the Showdown */
+{
+  disk.clear(); Sim.init(); Sim.newGame(8101);
+  const cap = capture(SAM_EV);
+  ok(deq(SS.state.sam, SAM_FRESH) && Sim.samInfo().doing === 'away' && Sim.samInfo().arrives === SAM.firstDay, 'sam: a new game starts with no rival: ' + JSON.stringify(SS.state.sam));
+  for (let d = 1; d < SAM.firstDay; d++) {
+    ok(!Sim.samInfo().present && SS.state.day === d, 'sam: not on the street on the morning of day ' + d);
+    wellRun(SS.state, null, 1);
+    ok(Sim.startDay().ok && SS.state.today.sam === null && !Sim.samInfo().present, 'sam: no rival stand on day ' + d);
+    tickN(90); checkState('sam before his day');
+    Sim.closeEarly();
+    ok(SS.state.lastResult.sam === null, 'sam: no Showdown line on the result of day ' + d);
+    Sim.nextDay();
+  }
+  let st = SS.state, info = Sim.samInfo();
+  ok(cap.of('sam:arrive').length === 1 && st.day === SAM.firstDay && st.sam.met && info.present && info.doing === 'waiting' && info.mood === 'sour' && info.arrives === 0 && info.tier === 0 &&
+    info.price === samPrice(0, st.price, 0) && info.prize === SAM.tiers[0].prize && info.week.left === SAM.week && info.trophy === null, 'sam: he moves in on the morning of day ' + SAM.firstDay + ': ' + JSON.stringify(info));
+  ok(cap.of('showdown:day').length === 0 && cap.of('sam:queue').length === 0 && cap.of('sam:mood').length === 0, 'sam: nothing of his happened before he arrived');
+  roundTrip('sam: the morning he arrives');
+  ok(SS.state.sam.met && Sim.samInfo().present, 'sam: his arrival is saved at once');
+  const s1 = samNight(12, 5);
+  ok(deq(s1, { tier: 0, price: samPrice(0, 1, 0), cups: 5, week: { n: 1, day: 1, you: 12, sam: 5 }, final: null }) && deq(cap.of('showdown:day'), [{ n: 1, day: 1, you: 12, sam: 5 }]),
+    'sam: closing early still counts a trading day: ' + JSON.stringify(s1));
+  ok(Sim.samInfo().doing === 'packing' && Sim.samInfo().mood === 'sulking', 'sam: after closing he packs up, and sulks when you lead by more than a fifth: ' + JSON.stringify(Sim.samInfo()));
+  Sim.nextDay();
+  ok(cap.of('sam:arrive').length === 1, 'sam: he arrives once');
+  cap.stop();
+}
+
+/* old saves: no `sam` at all, garbage in it, and a result from before him */
+{
+  morningOf(8102, 20);
+  ok(SS.state.sam.met && Sim.samInfo().present, 'sam: a run that jumps to day 20 has him on the street');
+  const raw = JSON.parse(localStorage.getItem(SS.SAVE_KEY));
+  ok(isObj(raw.sam) && raw.v === 3, 'sam: the rivalry is in the save, and the save version did not move');
+  const load = (edit) => { const r = plain(raw); edit(r); localStorage.setItem(SS.SAVE_KEY, JSON.stringify(r)); SS.state = null; Sim.init(); ok(Sim.continueGame(), 'sam: an edited save still loads'); checkState('sam edited save'); return SS.state; };
+  const cap = capture(['sam:arrive', 'showdown:day']);
+  let st = load((r) => { delete r.sam; if (r.lastResult) delete r.lastResult.sam; });
+  ok(deq(st.sam, SAM_FRESH) && !Sim.samInfo().present && Sim.samInfo().arrives === 21 && st.day === 20, 'sam: an old save has no rival yet, and he is due tomorrow: ' + JSON.stringify(Sim.samInfo()));
+  wellRun(st, null, 1);
+  ok(Sim.startDay().ok && st.today.sam === null, 'sam: an old save plays its first day back without him');
+  tickN(60); Sim.closeEarly();
+  ok(SS.state.lastResult.sam === null && cap.of('showdown:day').length === 0, 'sam: no Showdown day without him');
+  Sim.nextDay();
+  ok(cap.of('sam:arrive').length === 1 && SS.state.sam.met && Sim.samInfo().present && deq(SS.state.sam.week, SAM_FRESH.week), 'sam: he moves in overnight, with a fresh week');
+  roundTrip('sam: old save, the morning after');
+  cap.stop();
+  [5, 'sam', [1, 2], null, true].forEach((junk) => ok(deq(load((r) => { r.sam = junk; }).sam, SAM_FRESH), 'sam: junk in the save (' + JSON.stringify(junk) + ') is a fresh rivalry'));
+  st = load((r) => { r.sam = { met: 'yes', joined: 1, wins: -4, losses: 'x', trophy: 'me', ease: 99, week: { n: 0, days: 50, you: -3, sam: 1e99, top: 9 }, extra: 1 }; });
+  ok(deq(st.sam, { met: false, joined: false, wins: 0, losses: 0, trophy: null, ease: SAM.easeMax, week: { n: 1, days: SAM.week - 1, you: 0, sam: 1e7, top: SAM.week - 1 } }), 'sam: a hand-edited rivalry is repaired: ' + JSON.stringify(st.sam));
+  st = load((r) => { r.sam = { joined: true, wins: 3.7, losses: 2, trophy: 'sam', ease: 1, week: null }; });
+  ok(deq(st.sam, { met: true, joined: true, wins: 3, losses: 2, trophy: 'you', ease: 1, week: SAM_FRESH.week }) && !Sim.samInfo().present && Sim.samInfo().doing === 'helping', 'sam: a partner is always met and you hold the trophy: ' + JSON.stringify(st.sam));
+  st = load((r) => { r.phase = 'results'; r.lastResult = Object.assign({ day: 19 }, r.lastResult || {}, { sam: { tier: 99, price: 'x', week: null, final: { winner: 'me', prize: -5 } } }); });
+  ok(st.lastResult && deq(st.lastResult.sam, { tier: LAST_LOC, price: 0, cups: 0, week: { n: 1, day: 1, you: 0, sam: 0 }, final: { winner: 'you', you: 0, sam: 0, wins: 0, losses: 0, joined: false, prize: 0 } }),
+    'sam: a hand-edited result is cleaned: ' + JSON.stringify(st.lastResult && st.lastResult.sam));
+  st = load((r) => { r.phase = 'results'; r.lastResult = Object.assign({ day: 19 }, r.lastResult || {}); delete r.lastResult.sam; });
+  ok(st.lastResult && st.lastResult.sam === null, 'sam: a result from before him has no Showdown line');
+}
+
+/* inert before his day: the same first days with him due on day 6 and with him never coming */
+{
+  const firstDays = (seed, from) => {
+    const keep = SAM.firstDay, out = [];
+    SAM.firstDay = from;
+    try {
+      disk.clear(); Sim.init(); Sim.newGame(seed);
+      const bot = competentBot();
+      for (let d = 1; d < keep; d++) {
+        bot.prep(SS.state); Sim.startDay();
+        for (let i = 0; SS.state.phase === 'day' && i < 100000; i++) { Sim.update(DTS[i % DTS.length]); if (SS.state.phase === 'day') bot.tick(SS.state, DTS[i % DTS.length]); }
+        out.push(plain([SS.state.lastResult, SS.state.cash, SS.state.reputation, SS.state.regulars, SS.state.stock]));
+        Sim.nextDay();
+      }
+    } finally { SAM.firstDay = keep; }
+    return out;
+  };
+  SEEDS.forEach((seed) => ok(deq(firstDays(seed, SAM.firstDay), firstDays(seed, 999)), 'sam: nothing moves before his first morning (seed ' + seed + ')'));
+}
+
+/* his price: a little under yours, inside his floor and ceiling, and he answers a change in his own time */
+{
+  D.locations.forEach((loc, tier) => {
+    const st = samMorning(8110 + tier, 9, loc.id), T = SAM.tiers[tier], lo = r05(SAM.floor * T.fair), hi = r05(SAM.ceil * T.fair);
+    [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4.5, 6, 9, 20].forEach((p) => {
+      Sim.setPrice(p);
+      const his = Sim.samInfo().price;
+      ok(his === samPrice(tier, st.price, 0) && his >= lo - 1e-9 && his <= hi + 1e-9 && (his < st.price || his === lo), 'sam price: ' + loc.id + ' at your $' + st.price + ' his sign says $' + his + ' (floor ' + lo + ', ceiling ' + hi + ')');
+    });
+    Sim.setPrice(T.fair);
+    const full = Sim.samInfo().price;
+    st.sam.ease = SAM.easeMax;
+    ok(Sim.samInfo().price === samPrice(tier, st.price, SAM.easeMax) && Sim.samInfo().price > full, 'sam price: after ' + SAM.easeMax + ' lost Showdowns he undercuts less at ' + loc.id + ': ' + full + ' -> ' + Sim.samInfo().price);
+    checkState('sam price ' + loc.id);
+  });
+  const td = samOpen(8120, 8, 'park', 1.5), S = td.sam, cap = capture(['sam:price', 'sam:mood']), p0 = S.price;
+  ok(p0 === samPrice(1, 1.5, 0) && Sim.samInfo().price === p0, 'sam price: the day opens at the morning\'s sign');
+  tickN(45);
+  ok(cap.of('sam:price').length === 0 && S.want === null, 'sam price: he leaves his sign alone while you leave yours');
+  Sim.setPrice(1.2);
+  let took = until(() => cap.of('sam:price').length === 1, 600);
+  ok(Math.abs(took - SAM.react) < 0.08 && S.price === samPrice(1, 1.2, 0) && deq(cap.of('sam:price')[0], { price: S.price, from: p0 }), 'sam price: he answers ' + SAM.react + ' s after your change: ' + took + ' ' + JSON.stringify(cap.of('sam:price')));
+  Sim.setPrice(1.05);
+  took = until(() => cap.of('sam:price').length === 2, 900);
+  ok(Math.abs(took - SAM.reactGap) < 0.08 && S.price === samPrice(1, 1.05, 0), 'sam price: never twice within ' + SAM.reactGap + ' s: ' + took);
+  tickN(Math.ceil(SAM.reactGap * 30) + 5);
+  Sim.setPrice(1.6); tickN(30); Sim.setPrice(1.3); tickN(30); Sim.setPrice(1.25);
+  took = until(() => cap.of('sam:price').length === 3, 900);
+  ok(Math.abs(took - (SAM.react - 2)) < 0.12 && S.price === samPrice(1, 1.25, 0), 'sam price: three changes before he answers get one answer, to the newest price: ' + took + ' ' + S.price);
+  tickN(Math.ceil(SAM.reactGap * 30) + 5);
+  const yours = SS.state.price;
+  Sim.setPrice(2); tickN(30); Sim.setPrice(yours); tickN(Math.ceil(SAM.react * 30) + 30);
+  ok(cap.of('sam:price').length === 3 && S.want === null, 'sam price: back at your old price before he answered, he does nothing');
+  // pricing at or under him shocks him, for `shock` seconds
+  until(() => S.mood !== 'shocked', 400);
+  ok(S.price < SS.state.price && S.want === null && cap.of('sam:mood').some((p) => p.mood === 'shocked'), 'sam price: he is the cheaper one again (and your cut under his sign startled him on the way)');
+  Sim.setPrice(S.price); tickN(1);
+  ok(S.mood === 'shocked' && Sim.samInfo().mood === 'shocked' && cap.of('sam:mood').slice(-1)[0].mood === 'shocked', 'sam price: matching his price shocks him: ' + S.mood);
+  took = until(() => S.mood !== 'shocked', 400);
+  ok(Math.abs(took - SAM.shock) < 0.08, 'sam price: he is shocked for ' + SAM.shock + ' s: ' + took);
+  ok(cap.of('sam:mood').every((p, i, a) => !i || a[i - 1].mood !== p.mood), 'sam: a mood is announced on change only: ' + cap.of('sam:mood').map((p) => p.mood));
+  cap.stop();
+  Sim.closeEarly();
+}
+
+/* who goes to him: the people you turn away, never a regular, the critic, a parade group or the opening pair */
+{
+  const critic = Object.assign({}, D.byId(D.events, 'critic'));
+  const td = samOpen(8130, 8, 'park', 20, { parade: true, setup: (st) => {
+    st.regulars = ['kid', 'teen', 'parent', 'jogger', 'elder', 'parent'].map((k, i) => mkReg(i + 1, k, 3)); st.nextRegular = 7; st.stats.bestStreak = 3;
+    st.boosts = ['hype']; st.event = critic;
+  } });
+  const cap = capture(['sam:queue', 'sam:sale', 'customer:balk', 'review', 'tip:drop', 'regular:new', 'sale']);
+  const res = playOut((t) => { if (t.parade && t.parade.state === 'ready') Sim.ringBell(); });
+  const went = new Set(cap.of('sam:queue').map((p) => p.c.id)), balks = cap.of('customer:balk'), special = (c) => !!c.regularId || c.kind === 'vip' || c.group || !!c._eager;
+  ok(went.size >= 8 && cap.of('sam:queue').every((p) => p.why === 'spill'), 'sam: at $20 the people you price out try his stand: ' + went.size);
+  ok(balks.filter((p) => p.c.regularId).length >= 3 && balks.some((p) => p.c.kind === 'vip') && balks.some((p) => p.c.group) && balks.filter((p) => p.c._eager && !p.c.group).length === 2,
+    'sam: the day turned away regulars, the critic, a parade group and the opening pair: ' + JSON.stringify([balks.filter((p) => p.c.regularId).length, balks.some((p) => p.c.kind === 'vip'), balks.filter((p) => p.c.group).length]));
+  ok(balks.every((p) => !special(p.c) || !went.has(p.c.id)) && SS.state.regulars.length + res.regulars.filter((g) => g.outcome === 'lost').length === 6, 'sam: none of them ever goes to Sam');
+  ok(res.people.pricey === balks.filter((p) => p.reason === 'pricey').length && res.people.pricey >= went.size && res.cups === 0 && cap.of('sale').length === 0, 'sam: everyone you turned away is still counted: ' + JSON.stringify(res.people));
+  ok(res.sam.cups === cap.of('sam:sale').reduce((a, p) => a + p.qty, 0) && res.sam.cups >= 5 && cap.of('sam:sale').length <= went.size, 'sam: his cups are his sales: ' + res.sam.cups);
+  ok(cap.of('review').length === 0 && cap.of('tip:drop').length === 0 && cap.of('regular:new').length === 0 && res.tips === 0, 'sam: his customers leave you no review, tip or regular');
+  cap.stop();
+}
+
+/* choice: a clearly better stand loses nobody; a worse and dearer one loses some, never past the cap, and fewer after lost Showdowns */
+{
+  let cap = capture(['sam:queue', 'customer:join']);
+  samOpen(8140, 8, 'street', 1, { setup: (st) => { st.reputation = 5; } });
+  playOut();
+  ok(whyCount(cap, 'choice') === 0 && cap.of('customer:join').length >= 20, 'sam choice: a better stand at a fair price loses nobody by choice (' + cap.of('customer:join').length + ' joined your line)');
+  cap.stop();
+  const poor = (ease, each) => {
+    const c = capture(['sam:queue', 'customer:join']);
+    samOpen(8141, 9, 'carnival', 3.5, { setup: (st) => { st.reputation = 3; Sim.setRecipe('lemons', 1); Sim.setRecipe('sugar', 10); st.sam.ease = ease; st.sam.week.you = 90000; } });
+    playOut(each);
+    c.stop();
+    return { choice: whyCount(c, 'choice'), joins: c.of('customer:join').length };
+  };
+  const full = poor(0), eased = poor(SAM.easeMax), pull = SAM.tiers[LAST_LOC].pull;
+  ok(full.choice >= 4 && full.choice / (full.choice + full.joins) <= pull + 0.08, 'sam choice: a worse and dearer stand loses some, inside his cap of ' + pull + ': ' + JSON.stringify(full));
+  ok(eased.choice < full.choice, 'sam choice: after ' + SAM.easeMax + ' lost Showdowns he pulls fewer: ' + full.choice + ' -> ' + eased.choice);
+  const belled = poor(0, () => { if (SS.state.today.bell.cd <= 0) Sim.ringBell(); });
+  ok(belled.joins > 0, 'sam choice: ringing all day still sells (and nobody is taken while it rings: checked on every sam:queue)');
+  // the mascot doubles his cap for as long as it dances (never past shareMax)
+  const mascot = poor(0, holdTrick('mascot'));
+  ok(mascot.choice > full.choice && mascot.choice / (mascot.choice + mascot.joins) <= SAM.shareMax + 0.05, 'sam stunt: the mascot pulls more walkers, inside shareMax: ' + JSON.stringify([full, mascot]));
+}
+
+/* his counter: one customer at a time, tier.cap in a full day at most, slower after a lost Showdown, faster on his sale day */
+{
+  const pourTime = (ease, sale) => {
+    const td = samOpen(8150, 8, 'carnival', 20, { setup: (st) => { st.sam.ease = ease; st.sam.week.you = 90000; if (sale) st.event = { id: 'rival', title: SAM.sale.title, desc: SAM.sale.desc, icon: 'tag', known: true, sam: true }; } });
+    const S = td.sam, times = [];
+    let t0 = -1;
+    for (let i = 0; i < 1500 && times.length < 6; i++) {
+      const was = !!S.serving, n = S.served;
+      Sim.update(1 / 60);
+      ok(S.queue.length <= SAM.queueMax, 'sam: his line never passes ' + SAM.queueMax);
+      if (!was && S.serving) t0 = td.clock;
+      if (S.served > n && t0 >= 0) { times.push(td.clock - t0); t0 = S.serving ? td.clock : -1; }
+    }
+    ok(S.sale === !!sale, 'sam: today.sam.sale follows the rival news day');
+    Sim.closeEarly();
+    return avg(times);
+  };
+  const T = SAM.tiers[LAST_LOC], base = SS.DAY_LENGTH / T.cap, p0 = pourTime(0), p2 = pourTime(2), ps = pourTime(0, true);
+  ok(Math.abs(p0 - base) < 0.04 && Math.abs(p2 - base / (1 - 2 * SAM.ease.cap)) < 0.05 && Math.abs(ps - base / SAM.sale.trade) < 0.04, 'sam: he pours one customer in ' + base.toFixed(2) + ' s, slower after losses, faster on his sale day: ' + [p0, p2, ps].map((x) => x.toFixed(2)));
+  // a whole day with the street at his door: never more than his capacity, and at closing time his line walks off
+  const td = samOpen(8151, 8, 'carnival', 20), S = td.sam, cap = capture(['sam:queue', 'sam:sale']);
+  let last = null;
+  const res = playOut((t) => { last = { sales: cap.of('sam:sale').length, went: cap.of('sam:queue').length, line: t.sam.queue.length, clock: t.clock }; });
+  ok(res.sam.cups >= 15 && cap.of('sam:sale').length <= T.cap && res.people.pricey > cap.of('sam:queue').length, 'sam: a full day at his door stays inside his capacity of ' + T.cap + ': ' + cap.of('sam:sale').length + ' customers, ' + res.sam.cups + ' cups');
+  ok(last.line > 0 && last.clock < SS.DAY_LENGTH && cap.of('sam:sale').length <= last.sales + 1 && cap.of('sam:queue').length <= last.went + 1 && S.shut && S.queue.length === 0 && S.serving === null && td.clock < SS.DAY_LENGTH + 0.2,
+    'sam: when you close he closes: his line of ' + last.line + ' walks off and the day does not wait for it: ' + JSON.stringify([last, td.clock, S.shut, S.queue]));
+  cap.stop();
+}
+
+/* his line: a place is kept from the moment they turn to him, and someone still walking over from far off lets a nearer walker in ahead */
+{
+  const td = samOpen(8152, 8, 'carnival', 4.5), S = td.sam;
+  let jumps = 0, n = 0;
+  const off = SS.on('sam:queue', (p) => {
+    const j = S.queue.indexOf(p.c.id), d = (c) => Math.abs(c.x - SS.W.SAM_SERVE_X), at = (id) => td.customers.find((c) => c.id === id);
+    n++; if (j < S.queue.length - 1) jumps++;
+    ok(S.queue.slice(j + 1).every((id) => d(at(id)) > d(p.c)) && (!S.serving || j > 0), 'sam line: a newcomer only goes ahead of people who are further away, never ahead of the one being served');
+    ok(j === 0 || d(at(S.queue[j - 1])) <= d(p.c) || Math.abs(at(S.queue[j - 1]).x - (SS.W.SAM_SERVE_X + (j - 1) * SS.W.SAM_GAP)) <= 1, 'sam line: nobody nearer is left behind someone still walking');
+  });
+  playOut(); SS.off('sam:queue', off);
+  ok(n >= 15 && jumps >= 1, 'sam line: ' + n + ' customers, ' + jumps + ' let in ahead of a far walker');
+}
+
+/* stunts: seeded, newest trick first, one at a time with everything else on the street, and your bell ends one */
+{
+  D.locations.forEach((loc, tier) => {
+    const want = samKnows(tier).reverse().slice(0, SAM.stunts.max);
+    for (let k = 0; k < 12; k++) {
+      const plan = () => { const st = samMorning(8200 + k, 7 + (k % 5), loc.id); wellRun(st, null, 1); Sim.startDay(); const p = plain(st.today.sam.stunts); checkState('sam stunt plan'); Sim.closeEarly(); return p; };
+      const a = plan(), b = plan();
+      ok(deq(a, b) && deq(a.map((s) => s.id), want), 'sam stunts: ' + loc.id + ' has ' + want.join(', ') + ' in that order, the same on a replay: ' + JSON.stringify(a));
+    }
+  });
+  let td = samOpen(8210, 8, 'park', 20), S = td.sam, cap = capture(['sam:trick', 'sam:mood', 'snatcher:warn']);
+  S.stunts = [{ at: td.clock + 1, id: 'mascot' }];
+  let took = until(() => !!S.trick, 200);
+  ok(Math.abs(took - 1) < 0.08 && deq(cap.of('sam:trick'), [{ id: 'mascot', on: true, len: SAM.tricks.mascot.len }]) && S.stunts.length === 0 && Sim.samInfo().doing === 'stunt' && Sim.samInfo().trick.id === 'mascot', 'sam stunt: it starts on time on a free street: ' + took);
+  Sim.setHold(true);
+  const left = S.trick.left; tickN(60);
+  ok(S.trick && S.trick.left === left, 'sam stunt: a menu over the street freezes it');
+  Sim.setHold(false);
+  setPot(50); send('raccoon'); tickN(30);
+  ok(curSnatch() === null && cap.of('snatcher:warn').length === 0, 'sam stunt: no Snatcher comes while it runs');
+  ok(Sim.ringBell() && S.trick === null && deq(cap.of('sam:trick')[1], { id: 'mascot', on: false, by: 'bell' }) && S.mood === 'shocked' && cap.of('sam:mood').slice(-1)[0].mood === 'shocked', 'sam stunt: your bell ends it and shocks him: ' + JSON.stringify(cap.of('sam:trick')));
+  tickN(3);
+  ok(curSnatch() !== null, 'sam stunt: the Snatcher comes once the street is free again');
+  S.stunts = [{ at: td.clock, id: 'mascot' }];
+  took = until(() => S.stunts.length === 0, 400);
+  ok(Math.abs(took - SAM.stunts.late) < 0.1 && S.trick === null && cap.of('sam:trick').length === 2 && curSnatch() !== null, 'sam stunt: one that cannot start within ' + SAM.stunts.late + ' s (a Snatcher has the street) is dropped: ' + took);
+  Sim.tapSnatcher(); until(snGone, 200);
+  Sim.setHold(true);
+  S.stunts = [{ at: td.clock, id: 'mascot' }]; tickN(30);
+  ok(S.trick === null && S.stunts.length === 1, 'sam stunt: none starts under a menu');
+  Sim.setHold(false); tickN(2);
+  ok(!!S.trick, 'sam stunt: it starts when the menu closes (inside its ' + SAM.stunts.late + ' s)');
+  took = until(() => !S.trick, 600);
+  ok(Math.abs(took - SAM.tricks.mascot.len) < 0.1 && deq(cap.of('sam:trick').slice(-1)[0], { id: 'mascot', on: false, by: 'time' }), 'sam stunt: left alone it runs its ' + SAM.tricks.mascot.len + ' s: ' + took);
+  S.stunts = [{ at: td.clock, id: 'mascot' }]; tickN(2);
+  const order = capture(['sam:trick', 'tips:bank']);
+  Sim.closeEarly();
+  ok(deq(order.all().map((e) => e[0]), ['sam:trick', 'tips:bank']) && order.of('sam:trick')[0].by === 'close', 'sam stunt: closing ends it, before the pot is banked');
+  order.stop(); cap.stop();
+  // the golden bell takes the street: a running stunt ends, and none starts while it is ready
+  td = samOpen(8211, 8, 'park', 20, { parade: true }); S = td.sam; cap = capture(['sam:trick', 'parade:ready', 'sam:mood']);
+  td.parade.state = 'later'; td.parade.at = td.clock + 3; td.parade.until = td.clock + 3 + PA.ready;
+  S.stunts = [{ at: td.clock + 0.5, id: 'mascot' }, { at: td.clock + 4, id: 'mascot' }];
+  until(() => cap.of('parade:ready').length === 1, 400);
+  ok(deq(cap.of('sam:trick').map((p) => p.by || 'on'), ['on', 'parade']) && S.trick === null, 'sam stunt: a golden bell that turns ready ends it: ' + JSON.stringify(cap.of('sam:trick')));
+  until(() => S.stunts.length === 0, 400);
+  ok(cap.of('sam:trick').length === 2 && td.parade.state === 'ready', 'sam stunt: none starts while the bell is gold');
+  ok(Sim.ringBell() && td.parade.state === 'on' && S.mood === 'shocked', 'sam: a parade starting shocks him');
+  cap.stop(); Sim.closeEarly();
+  // flash sale: his sign drops to 70% for the length of the stunt, and that is what his customers pay
+  td = samOpen(8212, 8, 'beach', 20); S = td.sam; cap = capture(['sam:trick', 'sam:sale', 'sam:price']);
+  const list = S.price, cut = Math.max(0.05, r2(r05(list * SAM.tricks.sale.price)));
+  S.stunts = [{ at: td.clock + 0.5, id: 'sale' }];
+  until(() => !!S.trick, 100);
+  ok(Sim.samInfo().price === cut && Sim.samInfo().list === list && cut < list, 'sam stunt: the flash sale cuts his sign from ' + list + ' to ' + cut);
+  took = until(() => !S.trick, 600);
+  ok(Math.abs(took - SAM.tricks.sale.len) < 0.1 && Sim.samInfo().price === list && cap.of('sam:price').length === 0, 'sam stunt: for ' + SAM.tricks.sale.len + ' s only, and his list price never moved: ' + took);
+  cap.stop(); Sim.closeEarly();
+  td = samOpen(8215, 8, 'carnival', 4.5); cap = capture(['sam:sale']);
+  const cut2 = Math.max(0.05, r2(r05(td.sam.price * SAM.tricks.sale.price)));
+  playOut(holdTrick('sale')); cap.stop();
+  ok(cap.of('sam:sale').length >= 8 && cap.of('sam:sale').every((p) => p.price === cut2), 'sam stunt: while the sale runs his customers pay the sale price: ' + cap.of('sam:sale').length + ' at ' + cut2);
+  // the arrow sign sends him nearly everyone you turn away; the jingle a few who were not thirsty for you (and only while it plays)
+  const waits = (each) => {
+    const c = capture(['sam:queue']);
+    samOpen(8213, 8, 'carnival', 2.5, { setup: (st) => { st.reputation = 5; Object.assign(st.upgrades, { helper: 0, pitcher: 0, juicer: 0 }); } });
+    playOut(each); c.stop();
+    return { spill: whyCount(c, 'spill'), jingle: whyCount(c, 'jingle') };
+  };
+  const quiet = waits(), sign = waits(holdTrick('sign'));
+  ok(quiet.spill > 0 && sign.spill > quiet.spill && quiet.jingle === 0 && sign.jingle === 0, 'sam stunt: the arrow sign fills his line faster: ' + JSON.stringify([quiet, sign]));
+  cap = capture(['sam:queue']);
+  samOpen(8214, 8, 'carnival', 2.5, { setup: (st) => { st.reputation = 1; } });
+  playOut(holdTrick('jingle')); cap.stop();
+  ok(whyCount(cap, 'jingle') >= 3 && cap.of('sam:queue').filter((p) => p.why === 'jingle').every((p) => p.c._cold === true && !(p.c._wtp > 0)), 'sam stunt: the jingle draws people who were not thirsty for you: ' + whyCount(cap, 'jingle'));
+}
+
+/* the Street Showdown: seven trading days, the sum of its days, a tie is yours, a win pays the prize, a loss eases the rematch */
+{
+  let st = samMorning(8300, SAM.firstDay);
+  const cap = capture(['showdown:day', 'showdown:end', 'cash', 'sam:join']);
+  const week = (rows) => rows.map((r) => samNight(r[0], r[1]));
+  const prizeCash = () => cap.of('cash').filter((p) => p.reason === 'showdown');
+  let you = 0, his = 0;
+  const w1 = [[30, 10], [25, 12], [0, 15], [41, 3], [18, 18], [22, 9], [35, 20]];
+  w1.forEach((r, i) => {
+    const cash0 = SS.state.cash + 0, s = samNight(r[0], r[1]);
+    you += r[0]; his += r[1];
+    ok(deq(s.week, { n: 1, day: i + 1, you, sam: his }) && (i < 6) === (s.final === null) && deq(cap.of('showdown:day').slice(-1)[0], s.week), 'showdown: night ' + (i + 1) + ' is the sum of the days so far: ' + JSON.stringify(s));
+    if (i === 2) { Sim.nextDay(); roundTrip('showdown: mid-week'); ok(deq(SS.state.sam.week, { n: 1, days: 3, you, sam: his, top: 0 }), 'showdown: a reload keeps the week: ' + JSON.stringify(SS.state.sam.week)); }
+    if (i < 6) ok(cap.of('showdown:end').length === 0 && prizeCash().length === 0 && SS.state.sam.week.days === i + 1, 'showdown: nothing is settled before night ' + SAM.week);
+    else {
+      const prize = SAM.tiers[0].prize, res = SS.state.lastResult;
+      ok(deq(s.final, { winner: 'you', you, sam: his, wins: 1, losses: 0, joined: false, prize }) && deq(cap.of('showdown:end'), [{ n: 1, winner: 'you', you, sam: his, wins: 1, losses: 0, prize }]), 'showdown: the week is yours: ' + JSON.stringify(s.final));
+      ok(deq(prizeCash(), [{ amount: SS.state.cash, delta: prize, reason: 'showdown' }]) && res.cashAfter === SS.state.cash && isResult(res) === '' && res.profit <= 0, 'showdown: the prize is paid once, in cash, outside the day\'s profit: ' + JSON.stringify([prizeCash(), res.profit]));
+      ok(cash0 > 0 && deq(SS.state.sam, { met: true, joined: false, wins: 1, losses: 0, trophy: 'you', ease: 0, week: { n: 2, days: 0, you: 0, sam: 0, top: 0 } }), 'showdown: you hold the trophy and a new week starts: ' + JSON.stringify(SS.state.sam));
+    }
+  });
+  ok(Sim.samInfo().mood === 'sulking' && Sim.samInfo().trophy === 'you' && Sim.samInfo().wins === 1, 'showdown: at 0-0 the trophy decides his mood (yours: sulking)');
+  roundTrip('showdown: the morning... results after a win');
+  let s = week([[10, 10], [10, 10], [10, 10], [10, 10], [10, 10], [10, 10], [10, 10]])[6];
+  ok(s.final.winner === 'you' && s.final.you === 70 && s.final.sam === 70 && SS.state.sam.wins === 2 && prizeCash().length === 2, 'showdown: a tie is yours');
+  s = week([[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]])[6];
+  ok(s.final.winner === 'sam' && s.final.prize === 0 && prizeCash().length === 2 && deq(plain(SS.state.sam), { met: true, joined: false, wins: 2, losses: 1, trophy: 'sam', ease: 1, week: { n: 4, days: 0, you: 0, sam: 0, top: 0 } }),
+    'showdown: but you have to sell a cup, and a loss eases the rematch: ' + JSON.stringify(SS.state.sam));
+  ok(Sim.samInfo().mood === 'smug', 'showdown: he holds the trophy at 0-0: smug');
+  const lose = [[5, 9], [5, 9], [5, 9], [5, 9], [5, 9], [5, 9], [5, 9]];
+  week(lose); ok(SS.state.sam.ease === 2 && SS.state.sam.losses === 2, 'showdown: a second loss, ease 2');
+  week(lose); ok(SS.state.sam.ease === 3, 'showdown: a third, ease 3');
+  week(lose); ok(SS.state.sam.ease === SAM.easeMax && SS.state.sam.losses === 4, 'showdown: ease never passes ' + SAM.easeMax);
+  Sim.nextDay(); roundTrip('showdown: eased');
+  s = week([[9, 5], [9, 5], [9, 5], [9, 5], [9, 5], [9, 5], [9, 5]])[6];
+  ok(s.final.winner === 'you' && SS.state.sam.ease === 0 && SS.state.sam.trophy === 'you' && deq(cap.of('showdown:end').map((p) => p.winner), ['you', 'you', 'sam', 'sam', 'sam', 'sam', 'you']) && cap.of('sam:join').length === 0,
+    'showdown: a win puts him back at full strength (and nobody joins on Maple Street): ' + JSON.stringify(SS.state.sam));
+  ok(cap.of('showdown:day').length === 49 && SS.state.sam.week.n === 8, 'showdown: seven weeks of seven trading days');
+  // moods from the board, in the morning
+  Sim.nextDay(); st = SS.state;
+  const moodAt = (y, h, trophy) => { st.sam.week.you = y; st.sam.week.sam = h; st.sam.week.days = y || h ? 2 : 0; st.sam.trophy = trophy; return Sim.samInfo().mood; };
+  ok(moodAt(50, 60, 'you') === 'smug' && moodAt(100, 90, 'sam') === 'sour' && moodAt(100, 80, 'sam') === 'sour' && moodAt(100, 79, 'sam') === 'sulking' && moodAt(0, 0, null) === 'sour' && moodAt(0, 0, 'sam') === 'smug' && moodAt(0, 0, 'you') === 'sulking',
+    'sam moods: smug when he leads, sulking when you lead by more than a fifth, sour in between');
+  cap.stop();
+}
+
+/* taking it easy: after easeMax losses in a row he only serves while he is behind you, so a week with one cup sold is yours */
+{
+  const day = (you, his) => {
+    const td = samOpen(8310, 8, 'carnival', 20, { setup: (st) => { st.sam.ease = SAM.easeMax; st.sam.losses = 3; st.sam.trophy = 'sam'; st.sam.week = { n: 4, days: 3, you, sam: his, top: 3 }; } });
+    const cap = capture(['sam:queue']), seen = { resting: 0, ahead: 0 };
+    const res = playOut((t) => { const i = Sim.samInfo(); if (i.resting) { seen.resting++; ok(i.doing === 'resting' || i.doing === 'pouring' || i.doing === 'packing', 'sam: resting shows in what he is doing: ' + i.doing); } if (i.week.sam > i.week.you) seen.ahead++; });
+    cap.stop();
+    return { res, went: cap.of('sam:queue').length, seen, td };
+  };
+  let r = day(0, 0);
+  ok(r.went === 0 && r.res.sam.cups === 0 && r.seen.resting > 1000 && r.res.people.pricey > 50, 'sam easy: level with you at 0-0 he serves nobody, whatever you turn away: ' + JSON.stringify([r.went, r.res.people.pricey]));
+  r = day(12, 4);
+  ok(r.went > 0 && r.res.sam.week.sam <= 12 && r.res.sam.week.sam >= 9 && r.seen.ahead === 0, 'sam easy: he serves while he is behind and stops before he would pass you: ' + JSON.stringify(r.res.sam.week));
+  r = day(3, 40);
+  ok(r.went === 0 && r.res.sam.cups === 0, 'sam easy: already ahead, he takes the day off');
+  // and with one step less he does not hold back
+  const td = samOpen(8310, 8, 'carnival', 20, { setup: (st) => { st.sam.ease = SAM.easeMax - 1; st.sam.week = { n: 3, days: 3, you: 0, sam: 0, top: 3 }; } });
+  const res = playOut();
+  ok(res.sam.cups > 10 && td.sam.cups === res.sam.cups, 'sam easy: one loss fewer and he sells as usual: ' + res.sam.cups);
+}
+
+/* he joins: a won Showdown played all week at the last location; then no rival stand and a faster counter */
+{
+  const top = D.locations[LAST_LOC].id;
+  const lastNight = (seed, loc, wkTop, you, his) => {
+    const st = samMorning(seed, 30, loc);
+    st.sam.wins = 3; st.sam.trophy = 'you'; st.sam.week = { n: 4, days: SAM.week - 1, you: 600, sam: 300, top: wkTop };
+    return samNight(you, his);
+  };
+  const cap = capture(['sam:join', 'showdown:end', 'sam:arrive']);
+  ok(!lastNight(8320, 'street', 0, 50, 10).final.joined && !SS.state.sam.joined, 'sam join: a win on Maple Street is only a win');
+  ok(!lastNight(8321, top, SAM.week - 2, 50, 10).final.joined && SS.state.sam.wins === 4, 'sam join: a week with one day away from the ' + top + ' is only a win');
+  ok(!lastNight(8322, top, SAM.week - 1, 50, 500).final.joined && SS.state.sam.trophy === 'sam', 'sam join: a lost week at the ' + top + ' is a loss');
+  ok(cap.of('sam:join').length === 0, 'sam join: not yet');
+  const s = lastNight(8323, top, SAM.week - 1, 50, 10), st = SS.state;
+  ok(s.final.joined && s.final.winner === 'you' && s.final.prize === SAM.tiers[LAST_LOC].prize && cap.of('sam:join').length === 1 && deq(plain(st.sam), { met: true, joined: true, wins: 4, losses: 0, trophy: 'you', ease: 0, week: { n: 5, days: 0, you: 0, sam: 0, top: 0 } }),
+    'sam join: the whole week at the ' + top + ', and won: he is your partner: ' + JSON.stringify(st.sam));
+  const info = Sim.samInfo(), T = Sim.TUNE;
+  ok(!info.present && info.joined && info.mood === 'happy' && info.doing === 'helping' && info.price === 0, 'sam join: samInfo says so: ' + JSON.stringify(info));
+  ok(Sim.serveTime() === T.serve / (1 + T.helper * st.upgrades.helper + SAM.helper) && st.upgrades.helper > 0 && st.franchise.perks.crew === 0, 'sam join: his hands are added to the helper\'s: ' + Sim.serveTime());
+  roundTrip('sam join: results');
+  Sim.nextDay(); roundTrip('sam join: the morning after');
+  ok(SS.state.sam.joined && !Sim.samInfo().present, 'sam join: saved');
+  const ev = capture(['sam:queue', 'sam:sale', 'sam:mood', 'sam:trick', 'showdown:day', 'showdown:end']);
+  wellRun(SS.state, null, 20);
+  const res = (() => { ok(Sim.startDay().ok && SS.state.today.sam === null, 'sam join: no rival stand the next day'); return playOut(); })();
+  ok(res.sam === null && ev.all().length === 0 && res.people.pricey >= 5, 'sam join: nobody you turn away has a Sam to go to, and there is no more Showdown: ' + JSON.stringify([res.sam, ev.all().map((e) => e[0]), res.people]));
+  ev.stop();
+  ok(cap.of('sam:join').length === 1 && cap.of('sam:arrive').length === 4, 'sam join: once, and he does not arrive again: ' + cap.of('sam:arrive').length);
+  cap.stop();
+  // days at the last location are what the week counts
+  samMorning(8324, 12, top);
+  samNight(5, 1); ok(SS.state.sam.week.top === 1, 'sam join: a day at the ' + top + ' counts');
+  Sim.nextDay(); SS.state.location = 'beach'; SS.state.unlockedLocations.push('beach');
+  samNight(5, 1); ok(SS.state.sam.week.top === 1 && SS.state.sam.week.days === 2 && SS.state.lastResult.sam.tier === 2, 'sam join: a day at the beach does not, and he followed you there');
+}
+
+/* franchising: a fresh rivalry in the new town, whatever the old one was (the dog still comes along) */
+{
+  [false, true].forEach((joined) => {
+    const st = samMorning(8330, 31, 'carnival');
+    st.sam = { met: true, joined, wins: 5, losses: 2, trophy: joined ? 'you' : 'sam', ease: joined ? 0 : 2, week: { n: 8, days: joined ? 0 : 4, you: joined ? 0 : 300, sam: joined ? 0 : 280, top: joined ? 0 : 4 } };
+    st.dog = { name: 'Pip', train: 2, days: 9, saves: 1 };
+    reachMogul();
+    ok(SS.state.milestonesDone.includes('mogul') && (joined ? SS.state.lastResult.sam === null : SS.state.lastResult.sam.week.day === 5), 'sam franchise: the last day of the old town was played ' + (joined ? 'with his help' : 'against him'));
+    const cap = capture(['sam:arrive']), fr = Sim.franchise(8331);
+    ok(fr.ok && deq(SS.state.sam, SAM_FRESH) && SS.state.dog.name === 'Pip' && SS.state.dog.train === 2 && SS.state.day === 1, 'sam franchise: a new town is a fresh rivalry (joined before: ' + joined + '): ' + JSON.stringify(SS.state.sam));
+    const info = Sim.samInfo(), T = Sim.TUNE;
+    ok(!info.present && !info.joined && info.arrives === SAM.firstDay && info.trophy === null && Sim.serveTime() === T.serve / (1 + T.helper * SS.state.upgrades.helper) / (1 + D.byId(D.perks, 'crew').per * SS.state.franchise.perks.crew),
+      'sam franchise: he is away until day ' + SAM.firstDay + ' and no longer at your counter');
+    checkState('sam franchise'); roundTrip('sam franchise');
+    for (let d = 1; d < SAM.firstDay; d++) { samNight(3, 0); ok(SS.state.lastResult.sam === null, 'sam franchise: no rival on day ' + d + ' of the new town'); }
+    Sim.nextDay();
+    ok(cap.of('sam:arrive').length === 1 && SS.state.day === SAM.firstDay && Sim.samInfo().present, 'sam franchise: he turns up again on day ' + SAM.firstDay);
+    cap.stop();
+  });
+}
+
+/* the 'rival' news day is his Big Sale while he is on the street: same id, his title; before him it is the plain event */
+{
+  const find = (day) => { for (let seed = 9000; seed < 9800; seed++) { const st = morningOf(seed, day); if (st.event && st.event.id === 'rival') return seed; } return -1; };
+  const late = find(9), early = find(4), base = D.byId(D.events, 'rival');
+  if (ok(late > 0 && early > 0, 'sam sale: a rival news day exists on day 9 and on day 4 among 800 seeds')) {
+    const cap = capture(['event:trigger']);
+    let st = morningOf(late, 9);
+    ok(deq(st.event, { id: 'rival', title: SAM.sale.title, desc: SAM.sale.desc, icon: base.icon, known: true, sam: true }) && cap.of('event:trigger').slice(-1)[0].title === SAM.sale.title && Sim.samInfo().sale,
+      'sam sale: with Sam on the street the news is his Big Sale: ' + JSON.stringify(st.event));
+    roundTrip('sam sale: morning');
+    ok(SS.state.event.sam === true && SS.state.event.title === SAM.sale.title, 'sam sale: a reload keeps the headline');
+    wellRun(SS.state, null, 1);
+    Sim.startDay();
+    ok(SS.state.today.sam.sale === true && Sim.samInfo().sale, 'sam sale: his stand knows');
+    const res = playOut();
+    ok(res.event.sam === true && res.event.id === 'rival', 'sam sale: the result names it too');
+    Sim.nextDay(); roundTrip('sam sale: the morning after');
+    const keep = SAM.firstDay;
+    SAM.firstDay = Infinity;
+    try { st = morningOf(late, 9); ok(deq(st.event, { id: base.id, title: base.title, desc: base.desc, icon: base.icon, known: base.known }), 'sam sale: the same morning without him is the plain rival stand, so the news pool never moved: ' + JSON.stringify(st.event)); } finally { SAM.firstDay = keep; }
+    st = morningOf(early, 4);
+    ok(st.event.title === base.title && st.event.sam === undefined && !Sim.samInfo().sale, 'sam sale: before he arrives it is the plain rival stand');
+    cap.stop();
+  }
+}
+
+/* moods during a day: on change only, and Mom's bags reopening a sold-out stand startle him */
+{
+  const td = samOpen(8340, 8, 'park', 20), S = td.sam, cap = capture(['sam:mood', 'sam:sale']);
+  ok(S.mood === 'sour', 'sam moods: a level week: sour');
+  until(() => cap.of('sam:sale').length >= 1, 2500);
+  ok(S.mood === 'smug' && deq(cap.of('sam:mood'), [{ mood: 'smug' }]), 'sam moods: his first cup against none of yours and he is smug: ' + JSON.stringify([cap.of('sam:mood'), S.mood, S.cups, td.clock, td.sold]));
+  td.soldOut = 'ice'; SS.state.stock.ice = 0;
+  td.groceries = { at: td.clock + 0.2, eta: 0, done: false, items: { lemons: 0, sugar: 0, ice: 900, cups: 10 } };
+  until(() => td.groceries.done, 100);
+  ok(td.soldOut === null && S.mood === 'shocked', 'sam moods: Mom\'s bags reopen a sold-out stand and he did not see that coming: ' + S.mood + ' ' + td.soldOut);
+  until(() => S.mood !== 'shocked', 400);
+  ok(S.mood === 'smug' && cap.of('sam:mood').every((p, i, a) => !i || a[i - 1].mood !== p.mood), 'sam moods: then back to what the board says');
+  cap.stop(); Sim.closeEarly();
+}
+
 /* every documented event fired at least once somewhere */
 Object.keys(SPEC).forEach((name) => ok(seen[name] > 0, 'event "' + name + '" was never emitted'));
 
@@ -3217,10 +3829,11 @@ function withoutFive(fn) {
   const keep = [PA.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay, D.milestones.map((m) => m.reward)];
   PA.firstDay = Infinity; D.starter.grantDay = -1; D.script.fairDay = -1; D.script.groceriesDay = -1;
   D.milestones.forEach((m) => { if (m.starter) m.reward = 0; });
-  const snatchFrom = SN.firstDay;
+  const snatchFrom = SN.firstDay, samFrom = SAM.firstDay;
+  SAM.firstDay = Infinity;                         // and no Sour Sam: he changes who walks up from day 6
   SN.firstDay = Infinity;                          // no Snatchers: the pot alone must leave every number where it was (tips reach cash at closing instead of coin by coin)
   try { return fn(); } finally {
-    SN.firstDay = snatchFrom;
+    SN.firstDay = snatchFrom; SAM.firstDay = samFrom;
     [PA.firstDay, D.starter.grantDay, D.script.fairDay, D.script.groceriesDay] = keep;
     D.milestones.forEach((m, i) => { m.reward = keep[4][i]; });
   }
@@ -3267,9 +3880,10 @@ withoutFive(() => {
     ok(tot(games.greedy[i], 'warns') === 0, tag + 'no tips, no Snatchers');
     ok(lost > 0 && lost / gross > 0.03 && lost / gross < 0.15 && lost / tot(p, 'profit') < 0.025 && worst <= SN.maxLoss + 1e-9, tag + 'never tapping costs a few percent of the tips, never the game: ' + lost + ' of ' + gross);
     ok(p.log.mogul !== null && Math.abs(p.log.mogul - g.log.mogul) <= 2, tag + 'never tapping moves mogul by at most 2 days: ' + g.log.mogul + ' -> ' + p.log.mogul);
+    // (graduation within 22 days of adoption, was 20: with Sour Sam on the street one seed's cash is a lesson short on one of Dex's visits and it waits for the next)
     // the dog is a companion, not an investment: buying it and all five lessons at once slows the run a little and breaks no target
     const L = o.log.loc;
-    ok(o.log.dog !== null && o.log.dog >= DOG.firstDay && o.log.dog <= DOG.firstDay + 6 && o.log.grad !== null && o.log.grad > o.log.dog && o.log.grad <= o.log.dog + 20, tag + 'the dog is adopted early and graduates: ' + o.log.dog + ' / ' + o.log.grad);
+    ok(o.log.dog !== null && o.log.dog >= DOG.firstDay && o.log.dog <= DOG.firstDay + 6 && o.log.grad !== null && o.log.grad > o.log.dog && o.log.grad <= o.log.dog + 22, tag + 'the dog is adopted early and graduates: ' + o.log.dog + ' / ' + o.log.grad);
     ok(o.log.mogul !== null && o.log.mogul >= 25 && o.log.mogul <= g.log.mogul + 4, tag + 'dog + school as early as possible moves mogul by at most 4 days: ' + g.log.mogul + ' -> ' + o.log.mogul);
     ok(L.park >= 3 && L.park <= 10 && L.beach > L.park && L.downtown > L.beach && L.carnival > L.downtown && o.bestCups >= 120 && o.cash > games.naive[i].cash * 3 &&
       CH1.filter((m) => m.kind !== 'itemKinds').every((m) => o.done.includes(m.id)), tag + 'the dog owner still meets every competent target');
@@ -3356,6 +3970,62 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
   if (Sim.prepInfo().maxCups < 1) Sim.setCart('ice', 1);
   ok(Sim.canStartDay().ok, 'rescue: raising the recipe while broke still lets the stand open: ' + Sim.canStartDay().reason);
 })();
+
+/* ---------------------------------------------------------------- *
+ * Sour Sam: balance. He is a rival to beat, never a wall: the same bots with him and without him, and the Showdown records.
+ * ---------------------------------------------------------------- */
+{
+  const noSam = (fn) => { const keep = SAM.firstDay; SAM.firstDay = Infinity; try { return fn(); } finally { SAM.firstDay = keep; } };
+  const finals = (g) => g.rows.filter((r) => r.sam && r.sam.final).map((r) => r.sam.final);
+  const record = (gs) => {
+    const R = { w: 0, l: 0, worst: 0, prize: 0 };
+    gs.forEach((g) => { let run = 0; finals(g).forEach((f) => { if (f.winner === 'you') { R.w++; run = 0; } else { R.l++; run++; R.worst = Math.max(R.worst, run); } R.prize += f.prize; }); });
+    return R;
+  };
+  const at = (gs, loc) => [].concat(...gs.map((g) => g.rows.filter((r, i) => r.loc === loc && i + 1 >= SAM.firstDay)));
+  const share = (g) => { const rs = g.rows.filter((r) => r.sam), c = rs.reduce((a, r) => a + r.why.choice, 0); return c / Math.max(1, c + rs.reduce((a, r) => a + r.joins, 0)); };
+  const careless = SEEDS.map((seed) => playGame(seed, naiveBot(2.0), DAYS));
+  const calm = noSam(() => ({ naive: SEEDS.map((seed) => playGame(seed, naiveBot(1.0), DAYS)), competent: SEEDS.map((seed) => playGame(seed, competentBot(), DAYS)) }));
+  ok(calm.competent.concat(calm.naive).every((g) => g.rows.every((r) => r.sam === null) && g.joinedOn === null && deq(g.sam, SAM_FRESH)), 'sam balance: the runs without him really had no Sam');
+
+  console.log('\nSour Sam over ' + DAYS + ' days, days ' + SAM.firstDay + '+ (' + SEEDS.length + ' seeds)');
+  console.log('player      spot        days   cups/day without -> with   profit/day without -> with          your price  his price  his cups/day  came by choice');
+  [['competent', games.competent, calm.competent], ['naive $1', games.naive, calm.naive]].forEach(([name, on, off]) => D.locations.forEach((loc) => {
+    const a = at(on, loc.id), b = at(off, loc.id), s = a.filter((r) => r.sam);
+    if (!a.length || !b.length) return;
+    const pa = avg(a.map((r) => r.profit)), pb = avg(b.map((r) => r.profit));
+    console.log(name.padEnd(12) + loc.id.padEnd(10) + col(a.length, 6) + col(avg(b.map((r) => r.cups)).toFixed(1), 14) + ' -> ' + col(avg(a.map((r) => r.cups)).toFixed(1), 6) + col('$' + pb.toFixed(0), 16) + ' -> ' + col('$' + pa.toFixed(0), 6) +
+      col((100 * (pa / pb - 1)).toFixed(1) + '%', 8) + col('$' + avg(a.map((r) => r.price)).toFixed(2), 14) + col(s.length ? '$' + avg(s.map((r) => r.sam.price)).toFixed(2) : '-', 11) +
+      col(s.length ? avg(s.map((r) => r.sam.cups)).toFixed(1) : '-', 14) + col(s.length ? avg(s.map((r) => r.why.choice)).toFixed(1) : '-', 16));
+    // he takes the customers you turn away, so a day with him across the street pays about what it paid before
+    if (a.length >= 8 && b.length >= 8) ok(pa >= pb * 0.9, 'sam balance: ' + name + ' at ' + loc.id + ' earns $' + pa.toFixed(0) + ' a day with Sam against $' + pb.toFixed(0) + ' without');
+  }));
+  const recs = { competent: record(games.competent), naive: record(games.naive), careless: record(careless), greedy: record(games.greedy) };
+  console.log('Showdowns won-lost (longest losing run): competent ' + recs.competent.w + '-' + recs.competent.l + ' (' + recs.competent.worst + '), naive $1.00 ' + recs.naive.w + '-' + recs.naive.l + ' (' + recs.naive.worst +
+    '), careless $2.00 ' + recs.careless.w + '-' + recs.careless.l + ' (' + recs.careless.worst + '), greedy $5.00 ' + recs.greedy.w + '-' + recs.greedy.l + ' (' + recs.greedy.worst + ')');
+  console.log('competent: mogul day with Sam ' + games.competent.map((g) => g.log.mogul).join(' / ') + ', without ' + calm.competent.map((g) => g.log.mogul).join(' / ') + '; he joined on day ' + games.competent.map((g) => g.joinedOn || '-').join(' / ') +
+    '; prizes $' + games.competent.map((g) => finals(g).reduce((a, f) => a + f.prize, 0)).join(' / ') + '; walkers lost by choice ' + games.competent.map((g) => (100 * share(g)).toFixed(1) + '%').join(' / '));
+
+  ok(recs.competent.w >= 0.8 * (recs.competent.w + recs.competent.l) && recs.competent.worst <= 1 && recs.competent.w >= 8, 'sam balance: a careful player wins most Showdowns and never loses two in a row: ' + JSON.stringify(recs.competent));
+  ok(recs.naive.w >= 0.9 * (recs.naive.w + recs.naive.l), 'sam balance: a fair $1.00 on Maple Street wins nearly every week: ' + JSON.stringify(recs.naive));
+  ok(recs.careless.w >= 1 && recs.careless.l >= 1 && recs.careless.worst <= SAM.easeMax, 'sam balance: a careless $2.00 loses weeks, but never more than ' + SAM.easeMax + ' in a row: ' + JSON.stringify(recs.careless));
+  ok(recs.greedy.w === 0 && recs.greedy.prize === 0, 'sam balance: a stand that sells nothing wins nothing: ' + JSON.stringify(recs.greedy));
+  games.naive.forEach((g, i) => {
+    const mine = avg(g.rows.map((r) => r.cups));
+    ok(mine >= 26 && share(g) < 0.18, 'sam balance: naive/' + g.seed + ' still sells ' + mine.toFixed(1) + ' cups a day, and lost ' + (100 * share(g)).toFixed(1) + '% of its walkers by choice');
+    ok(g.cash >= calm.naive[i].cash * 0.9, 'sam balance: naive/' + g.seed + ' ends with $' + g.cash + ' against $' + calm.naive[i].cash + ' without Sam');
+  });
+  games.competent.forEach((g, i) => {
+    const tag = 'sam balance: competent/' + g.seed + ' ', prizes = finals(g).reduce((a, f) => a + f.prize, 0);
+    ok(g.log.mogul <= calm.competent[i].log.mogul + 3, tag + 'reaches mogul on day ' + g.log.mogul + ' with Sam, ' + calm.competent[i].log.mogul + ' without');
+    ok(share(g) < 0.12, tag + 'lost ' + (100 * share(g)).toFixed(1) + '% of its walkers by choice');
+    ok(prizes > 0 && prizes < 0.03 * g.lifetime, tag + 'won $' + prizes + ' in prizes on $' + g.lifetime + ' of sales: a trophy, not an income');
+    ok(g.joinedOn === null ? !g.sam.joined : g.joinedOn >= 26 && g.joinedOn >= g.log.loc.carnival + SAM.week - 1 && g.sam.joined, tag + 'Sam joined on day ' + g.joinedOn + ' (the ' + D.locations[LAST_LOC].id + ' opened on day ' + g.log.loc.carnival + ')');
+    ok(g.bestCups <= 230, tag + 'best day ' + g.bestCups + ' cups with Sam at the counter');
+  });
+  ok(games.competent.some((g) => g.joinedOn !== null), 'sam balance: a careful player gets Sam to join inside ' + DAYS + ' days');
+  careless.concat(games.greedy).forEach((g) => ok(!g.sam.joined && g.sam.met, 'sam balance: he never joins a stand on Maple Street'));
+}
 
 console.log('\n' + checks + ' checks in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
 if (failures.length) {

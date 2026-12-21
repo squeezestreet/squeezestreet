@@ -425,7 +425,7 @@
     kid: ['Milo', 'Ruby', 'Theo', 'Zoe', 'Leo', 'Ivy', 'Finn', 'Nora'],
     teen: ['Jaden', 'Priya', 'Max', 'Luna', 'Kai', 'Ava', 'Rico', 'Sky'],
     parent: ['Dana', 'Marcus', 'Elena', 'Tom', 'Grace', 'Omar', 'Hana', 'Ben'],
-    jogger: ['Speedy Sam', 'Tess', 'Andre', 'Mia', 'Jo', 'Rafael', 'Kim', 'Lars'],
+    jogger: ['Speedy Sal', 'Tess', 'Andre', 'Mia', 'Jo', 'Rafael', 'Kim', 'Lars'],
     elder: ['Mr. Patel', 'Mrs. Rossi', 'Grandpa Joe', 'Miss Ada', 'Mr. Okafor', 'Aunt May', 'Mr. Lin', 'Mrs. Bell'],
     tourist: ['Hiro', 'Ingrid', 'Paolo', 'Amara', 'Sven', 'Lucia', 'Yuki', 'Pierre'],
     office: ['Ms. Grant', 'Raj', 'Chloe', 'Mr. Harris', 'Nadia', 'Victor', 'Jess', 'Mr. Chen'],
@@ -1049,6 +1049,127 @@
   };
 
   /* ------------------------------------------------------------------ *
+   * SOUR SAM, THE RIVAL, AND THE STREET SHOWDOWN (rules contract; sim.js owns all of it; numbers in DATA.sam below)
+   * ------------------------------------------------------------------
+   * WHO HE IS. From the morning of day DATA.sam.firstDay Sour Sam sets up his own stand at SS.W.SAM_X, on whatever spot you
+   *   trade at (his tier = today's location index). An old save already past that day meets him on its next morning.
+   *   He lives off your mistakes: nobody is ever spawned for him. Three kinds of walker end up in his line:
+   *     'spill'   someone you turned away (too pricey, line too long, sold out) who can afford his price
+   *     'choice'  someone who could buy from you, when he is clearly the better offer (never past a small cap, never while your
+   *               bell is ringing)
+   *     'jingle'  someone who was not thirsty for you, only while his 'jingle' stunt plays
+   *   NEVER: regulars, the food critic, parade groups, the two opening customers, anyone after closing time.
+   *   How good he looks to a walker:  edge = w.price * (yours - his) / yours + w.taste * (tier.taste - your taste for them)
+   *                                         + w.rep * (tier.rep - your stars) / 5       (positive = Sam looks better)
+   *     spill chance  = clamp(spill.base + swing * edge, spill.min, spill.max)
+   *     choice chance = clamp(swing * edge, 0, tier.pull), never above shareMax
+   *   His line holds queueMax people (SS.W.SAM_SERVE_X + i * SAM_GAP on SAM_QUEUE_LANE); a full line turns the rest away.
+   *   A place is theirs from the moment they turn to him (today.sam.queue, so they may still be walking over); someone still on
+   *   the way from further off lets a nearer walker in ahead, so draw each customer at its own x, never by queue index.
+   *   He pours tier.cap customers in a full day at most. His customers leave no review, tip, regular or reputation change.
+   *   When you close he closes: his line walks off, the day never waits for him.
+   *
+   * HIS PRICE follows yours: yours x tier.undercut, held between floor x tier.fair and ceil x tier.fair (so an overpriced stand
+   *   leaves him the cheap one, and you only undercut him at his floor). In the morning and after closing it follows the price
+   *   buttons at once (Sim.samInfo().price). During the day he answers a price change after `react` sim seconds, never twice
+   *   within `reactGap`; pricing at or under him shocks him for `shock` seconds.
+   *
+   * STUNTS. Each location past the first teaches him one trick (tier.trick); a day has one stunt per unlocked trick, at most
+   *   stunts.max, newest first, at times fixed by (seed, day). A stunt waits for a free street (no parade, Snatcher, Mom or menu)
+   *   and is dropped if it cannot start within stunts.late seconds.
+   *     mascot  choice cap x2 and +5 points      sale    his price x0.7
+   *     sign    nearly everyone you turn away goes to him      jingle  people who were not thirsty for you may wander to him
+   *   YOUR ANSWER: ring the bell. A running stunt ends at once ('sam:trick' by 'bell') and Sam is shocked. A golden bell that
+   *   turns ready ends it too (by 'parade').
+   *
+   * THE 'rival' NEWS DAY becomes Sam's Big Sale while he is on the street: same id and same numbers for your customers; the
+   *   event carries sam: true with DATA.sam.sale's title and text, today.sam.sale is true and he pours sale.trade times faster.
+   *
+   * THE STREET SHOWDOWN. Every `week` trading days (days your stand opened with Sam on the street; closing early counts)
+   *   the cups are compared: yours against his. You win on yours >= his with at least one cup sold (a tie is yours).
+   *   The winner holds the trophy (state.sam.trophy). A win pays tier.prize of the last day's spot in cash ('cash' reason
+   *   'showdown'; it is in no DayResult profit, like a goal) and puts him back at full strength.
+   *   A LOSS GIVES AN EASIER REMATCH: state.sam.ease goes up one step (at most easeMax). Each step: his capacity -ease.cap,
+   *   his choice cap -ease.pull, his undercut +ease.undercut. At easeMax he also takes it easy: he only serves while he is
+   *   behind you, so any week in which you sell one cup is yours. Nobody can lose more than easeMax weeks in a row.
+   *   Sam never touches cash, stock, stars or regulars: he can never make a run unwinnable.
+   *
+   * HE JOINS. Win a Showdown whose `week` days were all at the last location and Sam becomes your partner (state.sam.joined):
+   *   no rival stand from the next morning, and Sim.serveTime() gains DATA.sam.helper, added to the helper upgrade's speed.
+   *   A new franchise starts a fresh rivalry (state.sam is per run; the dog is not).
+   *
+   * MOODS (Sim.samInfo().mood, today.sam.mood): 'happy' he is your partner; 'shocked' for `shock` seconds (you priced at or
+   *   under him, your bell ended his stunt, a parade started, Mom's bags reopened a sold-out stand); 'smug' he leads the week;
+   *   'sulking' you lead by more than a fifth of your cups; otherwise 'sour'. At 0-0 the trophy decides: his = smug, yours = sulking.
+   *
+   * STATE
+   *   state.sam = { met, joined, wins, losses, trophy: null | 'you' | 'sam', ease: 0..easeMax,
+   *                 week: { n, days, you, sam, top } }      saved; n = Showdown number, days = trading days done (0..week-1),
+   *                                                         you / sam = cups so far, top = days of it at the last location
+   *   state.today.sam = null (no rival today) | {
+   *     tier, price,                    // his list price right now (the sign shows samInfo().price: it includes a running sale)
+   *     yours, want: null | { price, at }, lastChange,       // his answer to your price: what he will switch to, and when (clock)
+   *     queue: [customerId], serving: null | { id, p },      // his line, index 0 at the counter; p = pour progress 0..1
+   *     cups, served,                   // cups and customers today
+   *     mood, shockT,                   // shockT = seconds of 'shocked' left
+   *     stunts: [ { at, id } ],         // still to come today (at = sim seconds)
+   *     trick: null | { id, left },     // the stunt running now
+   *     sale, shut }                    // sale = the 'rival' news day; shut = closing time, he has packed up
+   *   DayResult.sam = null | { tier, price, cups, week: { n, day, you, sam }, final: null | { winner, you, sam, wins, losses, joined, prize } }
+   *   Nothing of today.sam is saved (a reload goes back to that morning); week totals only change at closing.
+   *
+   * Bus events
+   *   'sam:arrive'    {}                       his first morning on the street (once per run): the intro beat
+   *   'sam:price'     {price, from}            his sign changed during the day (in the morning read samInfo() on 'price')
+   *   'sam:mood'      {mood}                   on change only, during the day
+   *   'sam:trick'     {id, on, len?, by?}      a stunt starts (on true, len seconds) or ends (by 'time' | 'bell' | 'parade' | 'close')
+   *   'sam:queue'     {c, why}                 a customer heads for HIS line. why 'spill' | 'choice' | 'jingle'
+   *   'sam:sale'      {c, qty, price}          he sold qty cups to c
+   *   'showdown:day'  {n, day, you, sam}       closing: day 1..week of Showdown n, totals so far (after the phase change)
+   *   'showdown:end'  {n, winner, you, sam, wins, losses, prize}   the week is settled
+   *   'sam:join'      {}                       Sam becomes your partner
+   *   'cash' reasons added: 'showdown' (the prize).
+   *
+   * SS.Sim
+   *   samInfo() -> { present, joined, met, tier, price, list, sale, mood, doing, resting, trick: null | {id, left}, tricks: [ids],
+   *                  queue, serving: null | {id, p}, cups, served, week: {n, day, you, sam, left}, wins, losses, trophy, ease, prize,
+   *                  arrives }
+   *     any phase. present = his stand is on the street now. price = what his sign says (list = without a running sale stunt).
+   *     doing: 'away' | 'waiting' | 'pouring' | 'stunt' | 'resting' | 'packing' | 'helping' (he is your partner).
+   *     week.you / week.sam include today's running cups during the day; week.day = trading days done, left = days to go.
+   *     prize = what winning this week at today's spot pays. arrives = the day he first shows up (0 once he has).
+   */
+  SS.W.SAM_X = 205; SS.W.SAM_LANE = 0.24;          // Sour Sam's stand; his price sign must stand above head height (CHAR_H)
+  SS.W.SAM_SERVE_X = 262; SS.W.SAM_GAP = 40;       // his line runs to the RIGHT of him: 262, 302, 342
+  SS.W.SAM_QUEUE_LANE = 0.28;                      // one lane-step behind your line
+  DATA.sam = {
+    firstDay: 6, week: 7, easeMax: 3, helper: 0.6,
+    queueMax: 3,                                   // people at his stand, counting the one being served
+    react: 5, reactGap: 10, shock: 4,              // sim seconds
+    floor: 0.7, ceil: 1.2,                         // his price limits, x tier.fair
+    w: { price: 0.5, taste: 0.35, rep: 0.15 }, swing: 1.5,
+    shareMax: 0.25,                                // no choice chance ever passes this, stunt or not
+    spill: { min: 0.15, base: 0.5, max: 0.9 },
+    ease: { cap: 0.15, pull: 0.25, undercut: 0.03 },                     // per ease step
+    tiers: [                                       // by today's location index
+      { fair: 1.0, cap: 18, taste: 0.55, rep: 2.4, undercut: 0.95, pull: 0.06, prize: 10 },                     // Maple Street
+      { fair: 1.15, cap: 30, taste: 0.62, rep: 3.0, undercut: 0.92, pull: 0.08, prize: 20, trick: 'mascot' },   // Meadow Park
+      { fair: 1.6, cap: 40, taste: 0.7, rep: 3.5, undercut: 0.9, pull: 0.1, prize: 40, trick: 'sale' },         // Driftwood Beach
+      { fair: 2.6, cap: 46, taste: 0.78, rep: 4.0, undercut: 0.88, pull: 0.12, prize: 90, trick: 'sign' },      // Downtown Plaza
+      { fair: 2.4, cap: 70, taste: 0.86, rep: 4.5, undercut: 0.85, pull: 0.15, prize: 180, trick: 'jingle' }    // Starlight Carnival
+    ],
+    tricks: {
+      mascot: { name: 'Dancing pickle', len: 10, pull: 2, add: 0.05 },
+      sale: { name: 'Flash sale', len: 12, price: 0.7 },
+      sign: { name: 'Giant arrow sign', len: 10, spill: 0.95 },
+      jingle: { name: 'Jingle', len: 8, cold: 0.25 }
+    },
+    stunts: { window: [0.15, 0.85], gap: 0.2, max: 3, late: 6 },
+    sale: { title: 'Sour Sam\'s Big Sale', desc: 'Sam is selling cheap today. People are pickier about price.', trade: 1.25 },
+    moods: ['sour', 'smug', 'sulking', 'shocked', 'happy']
+  };
+
+  /* ------------------------------------------------------------------ *
    * STATE SHAPE (SS.state). Created and owned by sim.js; everyone else reads.
    * ------------------------------------------------------------------
    * SS.state = {
@@ -1080,6 +1201,8 @@
    *   boosts: [boostId],                        // Dex's boosts active for the coming day (prep) or the current day (day); cleared when the day ends
    *   dealer: null | { day, offers: [ { id, kind, sold } ] },  // Dex's stock for state.day (kind 'boost' | 'limited'); null on day 1 and on days he does not visit
    *   boostCost: 0,                             // what the boosts in state.boosts cost (goes on that day's DayResult)
+   *   dog: null | { name, train, days, saves }, // the little guard dog (see THE TIP POT ... above)
+   *   sam: { met, joined, wins, losses, trophy, ease, week: { n, days, you, sam, top } },   // Sour Sam and the Street Showdown (see SOUR SAM above)
    *   nextRegular: 1                            // number for the next regular's id ('r' + n)
    * }
    * stats also holds bestStreak: the longest streak any regular ever reached (for the 'streak' milestone).
@@ -1117,7 +1240,8 @@
    *   id, kind, seed,           // seed drives the look (renderer derives colours/hair/outfit from it)
    *   x, lane, dir,             // dir: 1 walking right, -1 walking left
    *   speed,                    // world units / second right now (0 when standing)
-   *   state: 'walk'|'approach'|'queue'|'order'|'leave',
+   *   state: 'walk'|'approach'|'queue'|'order'|'leave'|'rival',   // 'rival' = walking to, or standing in, Sour Sam's line
+   *   sam, samDrink,            // sam: this customer went to Sour Sam; samDrink: the cup in their hand is his
    *   stateT,                   // seconds in the current state
    *   hasDrink,                 // carrying a cup (after buying)
    *   mood,                     // -1..1
@@ -1192,7 +1316,7 @@
    *   flavorInfo(id) -> { owned, current, canBuy, reason }
    *   buyFlavor(id) -> { ok, reason }
    *   milestoneProgress(id) -> { value, target, pct, done }
-   *   cupsPerPitcher()  brewTime()  serveTime()  rent()
+   *   cupsPerPitcher()  brewTime()  serveTime()  rent()      (serveTime: the helper upgrade, plus Sour Sam once he is your partner)
    *   -- regulars --
    *   regularsInfo() -> [ { id, name, kind, seed, streak, best, visits, mult, since, lastDay } ]   best streaks first
    *   -- Dex the Dealer: he visits SOME days only (never day 1, always day 2, then about 45% of days and never more than

@@ -47,11 +47,25 @@
  *   dog              own the little guard dog: dog:Biscuit names it, dog:3 sets the training level (0..5), dog:Pip=3 does both
  *   train:3          the dog's training level (owning one if needed)       lesson   Dex can teach again today
  *   squeezer:male    switch the Squeezer: male | female (or m | f); sends 'settings'
- *   hold  hold:off   what a menu over the street does (SS.Sim.setHold): no Snatcher starts, a running one freezes
+ *   hold  hold:off   what a menu over the street does (SS.Sim.setHold): no Snatcher or stunt starts, running ones freeze
+ *   sam              Sour Sam is on the street now, whatever the day (put it before 'start' for a real day with him; after 'start' or
+ *                    with 'scene' his stand is put up at once). sam:off = he has not arrived yet
+ *   sam:smug         hold a mood for the art: sour | smug | sulking | shocked | happy (sam:mood=smug is the same). In the morning and
+ *                    after closing the week's score and trophy are set to give that mood instead (shocked needs a running day)
+ *   trick:mascot     he starts a stunt now: mascot | sale | sign | jingle (trick:off ends it); put it after 'start' or 'scene'
+ *   samq:3           put 3 walkers in his line (0..3); with 'scene' they are already standing there
+ *   samsale          today is his Big Sale (the 'rival' news day, retitled)
+ *   week:6           the Street Showdown is on day 6 of 7      score:120-90   the week's cups, you-Sam      ease:2   rematch ease 0..3
+ *   trophy:you       who holds the trophy: you | sam | none
+ *   showdown         tonight is the last night of the Showdown (week:7). samwin / samlose (or showdown:win / showdown:lose) also
+ *                    fix who wins it; at the carnival samwin counts the whole week as played there, so he joins that night
+ *   samjoin          Sam is your partner now (no rival stand, faster counter); sends 'sam:join'
  * e.g. index.html#debug=new,truck,city:neon,stock,start,groceries   or   #debug=new,ownall,look:stand.paint=squeezy
  *      #debug=new,franchise,franchise,zest:40,open:franchise   or   #debug=new,ch2,stock,start,perfect
  *      #debug=new,day:6,stock,start,pot:8,snatch:gull   or   #debug=new,day:6,stock,start,dog:Pip=2,snatch:fox=left@flee,pause
  *      #debug=new,cash:300,day:6,dog:Pip=2,dealer,open:dealer   or   #debug=scene,dog:5,pot:6,snatch:raccoon=right@warn,squeezer:m
+ *      #debug=new,cash:500,sam,loc:beach,stock,start,samq:3,trick:sale,pause   or   #debug=new,sam,score:120-90,week:7,samwin,stock,start,finish
+ *      #debug=scene,sam:smug,trick:mascot   or   #debug=new,cash:999,loc:carnival,sam,samwin,stock,start,finish   or   #debug=new,samjoin,stock,start
  *      #debug=new,stock,start,parade   or   #debug=new,items:all=1,rings:all=3,stock,start,rain:15   or   #debug=new,away:20,daily:3,greet
  */
 (function () {
@@ -158,6 +172,101 @@
     if (lvl != null) st.dog.train = Math.max(0, Math.min(Q.train.length, Math.floor(Number(lvl)) || 0));
   }
 
+  /* Sour Sam. Same shapes as sim.js: state.sam = { met, joined, wins, losses, trophy, ease, week: { n, days, you, sam, top } } (freshSam),
+     today.sam = { tier, price, yours, want, lastChange, queue, serving, cups, served, mood, shockT, stunts, trick, sale, shut } (rollSam). */
+  var SAM_MOODS = ['sour', 'smug', 'sulking', 'shocked', 'happy'];
+  function samState(st) {
+    return st.sam || (st.sam = { met: false, joined: false, wins: 0, losses: 0, trophy: null, ease: 0, week: { n: 1, days: 0, you: 0, sam: 0, top: 0 } });
+  }
+  function samTier(st) { var i, L = SS.DATA.locations; for (i = 0; i < L.length; i++) if (L[i].id === st.location) return Math.min(i, SS.DATA.sam.tiers.length - 1); return 0; }
+  /** his stand for the running day, as rollSam would build it (no stunts planned: use trick:<id>) */
+  function samDay(st) {
+    var td = st.today, Q = SS.DATA.sam, tier = samTier(st), T = Q.tiers[tier], Z = samState(st);
+    if (st.phase !== 'day' || !td) return null;
+    if (!td.sam) {
+      td.sam = { tier: tier, price: Math.round(Math.max(Q.floor * T.fair, Math.min(Q.ceil * T.fair, st.price * Math.min(1, T.undercut + Q.ease.undercut * Z.ease))) * 20) / 20,
+        yours: st.price, want: null, lastChange: td.clock || 0, queue: [], serving: null, cups: 0, served: 0, mood: 'sour', shockT: 0, stunts: [], trick: null,
+        sale: !!(st.event && st.event.id === 'rival'), shut: false };
+    }
+    return td.sam;
+  }
+  function samOnStreet(st) {
+    var Z = samState(st);
+    SS.DATA.sam.firstDay = 1;
+    Z.met = true; Z.joined = false;
+    samDay(st);
+  }
+  /** hold a mood: during the day it is pinned (today.sam.force); otherwise the week's score and trophy are set to give it */
+  function samMood(st, mood) {
+    var Z = samState(st), S, wk = Z.week;
+    if (SAM_MOODS.indexOf(mood) < 0) { console.warn('[SS.Debug] sam: unknown mood', mood, '(' + SAM_MOODS.join(' ') + ')'); return; }
+    if (mood === 'happy') { samJoin(st); return; }
+    samOnStreet(st);
+    S = st.today && st.today.sam;
+    if (S) { S.force = S.mood = mood; if (mood === 'shocked') S.shockT = 99; SS.emit('sam:mood', { mood: mood }); return; }
+    if (mood === 'shocked') { console.warn('[SS.Debug] sam:shocked needs a running day (start)'); return; }
+    wk.days = Math.max(1, wk.days);
+    if (mood === 'smug') { wk.you = 80; wk.sam = 95; } else if (mood === 'sulking') { wk.you = 120; wk.sam = 60; } else { wk.you = 100; wk.sam = 95; }
+  }
+  function samTrick(st, id) {
+    var S, Q = SS.DATA.sam.tricks, was;
+    samOnStreet(st);
+    S = samDay(st);
+    if (!S) { console.warn('[SS.Debug] trick: open the stand first (start)'); return; }
+    was = S.trick;
+    if (id === 'off' || id === '') { S.trick = null; if (was) SS.emit('sam:trick', { id: was.id, on: false, by: 'time' }); return; }
+    if (!Q[id]) { console.warn('[SS.Debug] trick: unknown stunt', id, '(' + Object.keys(Q).join(' ') + ')'); return; }
+    if (was) SS.emit('sam:trick', { id: was.id, on: false, by: 'time' });
+    S.trick = { id: id, left: SS.debugNoSim ? 99 : Q[id].len };
+    SS.emit('sam:trick', { id: id, on: true, len: S.trick.left });
+  }
+  /** n walkers in his line. With the sim running, plain passers-by are sent over (they walk to their place); with 'scene' they stand there. */
+  /** his line is cut to n people; the others walk off */
+  function samLeave(td, n) {
+    var S = td.sam, i, c;
+    if (!S) return;
+    S.queue.splice(n).forEach(function (id) { for (i = 0; i < td.customers.length; i++) { c = td.customers[i]; if (c.id === id) { c.state = 'leave'; c.stateT = 0; c.dir = 1; c.speed = 40; } } });
+    if (S.serving && S.queue[0] !== S.serving.id) S.serving = null;
+  }
+  function samQueue(st, n) {
+    var S, td = st.today, i, c, id;
+    samOnStreet(st);
+    S = samDay(st);
+    if (!S) { console.warn('[SS.Debug] samq: open the stand first (start)'); return; }
+    n = Math.max(0, Math.min(SS.DATA.sam.queueMax, Math.floor(Number(n)) || 0));
+    samLeave(td, n);
+    for (i = 0; i < td.customers.length && S.queue.length < n; i++) {
+      c = td.customers[i];
+      if (c.state !== 'walk' || c.regularId || c.group || c.kind === 'vip' || c.sam || SS.debugNoSim) continue;
+      c.state = 'rival'; c.stateT = 0; c.sam = true; c._hover = false;
+      S.queue.push(c.id);
+      SS.emit('sam:queue', { c: c, why: 'spill' });
+    }
+    if (!SS.debugNoSim) { if (S.queue.length < n) console.warn('[SS.Debug] samq: only ' + S.queue.length + ' walkers on the street to send'); return; }
+    for (i = S.queue.length; i < n; i++) {
+      id = 800 + i;
+      c = { id: id, kind: ['teen', 'parent', 'kid'][i % 3], seed: id * 7919, x: W.SAM_SERVE_X + i * W.SAM_GAP, lane: W.SAM_QUEUE_LANE, dir: -1, speed: 0, state: 'rival', stateT: 1,
+        hasDrink: false, mood: 0.1, patience: 1, bubble: null, qty: 1, group: false, regularId: null, streak: 0, mult: 1, sam: true, samDrink: false };
+      td.customers.push(c);
+      S.queue.push(id);
+    }
+    if (S.queue.length && !S.serving) S.serving = { id: S.queue[0], p: 0.4 };
+  }
+  /** tonight settles the Showdown; who = 'you' | 'sam' fixes the winner whatever today sells */
+  function samFinal(st, who) {
+    var Z = samState(st), wk = Z.week, Q = SS.DATA.sam;
+    samOnStreet(st);
+    wk.days = Q.week - 1;
+    if (who === 'you') { wk.you = Math.max(wk.you, wk.sam + 500); if (samTier(st) >= SS.DATA.locations.length - 1) wk.top = wk.days; }
+    else if (who === 'sam') wk.sam = Math.max(wk.sam, wk.you + 5000);
+  }
+  function samJoin(st) {
+    var Z = samState(st);
+    Z.met = true; Z.joined = true; Z.trophy = 'you'; Z.wins = Math.max(1, Z.wins);
+    if (st.today) { samLeave(st.today, 0); st.today.sam = null; }
+    setTimeout(function () { SS.emit('sam:join', {}); }, 60);
+  }
+
   function rainNow(t) {
     var td = SS.state.today;
     if (!td) return;
@@ -200,7 +309,8 @@
       forecast: { type: 'sunny', temp: 27, confidence: 0.8 }, weather: { type: 'sunny', temp: 27 }, event: null,
       milestonesDone: ['first'], stats: { days: 2, bestProfit: 14, bestCups: 22, tips: 2, served: 40 }, history: [],
       lastResult: null, settings: { sfx: false, music: false, speed: 1, reducedMotion: false, squeezer: (st.settings && st.settings.squeezer) || 'female' }, tutorial: { done: true }, won: false,
-      regulars: [], boosts: [], dealer: null, dog: st.dog || null
+      regulars: [], boosts: [], dealer: null, dog: st.dog || null,
+      sam: st.sam && st.sam.met ? st.sam : { met: true, joined: false, wins: 1, losses: 1, trophy: 'you', ease: 0, week: { n: 3, days: 3, you: 96, sam: 71, top: 0 } }
     });
     fakeRegulars(4);
     fakeDealer();
@@ -234,6 +344,7 @@
       missed: { pricey: 2, wait: 1, soldout: 0, quit: 0 }, hourly: [1, 2, 3, 4, 2, 1, 1, 0, 0], loyalty: 2.4
     };
     SS.debugNoSim = true;
+    if (st.sam.met && !st.sam.joined) { samDay(st).cups = 9; st.today.sam.served = 8; st.today.sam.mood = 'sour'; samQueue(st, 2); }
   }
 
   function run(k, a) {
@@ -323,6 +434,32 @@
         SS.emit('settings', { key: 'squeezer', value: kv });
         break;
       case 'hold': Sim.setHold(a !== 'off'); break;
+      case 'sam':
+        kv = a.indexOf('mood=') === 0 ? a.slice(5) : a;
+        if (kv === '' || kv === 'on') samOnStreet(st);
+        else if (kv === 'off') { i = samState(st); i.met = false; i.joined = false; if (st.today) { samLeave(st.today, 0); st.today.sam = null; } }
+        else samMood(st, kv);
+        break;
+      case 'trick': samTrick(st, a); break;
+      case 'samq': samQueue(st, a); break;
+      case 'samsale':
+        samOnStreet(st);
+        kv = SS.DATA.byId(SS.DATA.events, 'rival');
+        st.event = { id: kv.id, title: SS.DATA.sam.sale.title, desc: SS.DATA.sam.sale.desc, icon: kv.icon, known: kv.known, sam: true };
+        if (st.today && st.today.sam) st.today.sam.sale = true;
+        break;
+      case 'week': samOnStreet(st); samState(st).week.days = Math.max(0, Math.min(SS.DATA.sam.week, Math.floor(Number(a)) || 1) - 1); break;
+      case 'score':
+        kv = a.split('-');
+        samOnStreet(st); i = samState(st).week;
+        i.you = Math.max(0, Math.floor(Number(kv[0])) || 0); i.sam = Math.max(0, Math.floor(Number(kv[1])) || 0); i.days = Math.max(1, i.days);
+        break;
+      case 'ease': samState(st).ease = Math.max(0, Math.min(SS.DATA.sam.easeMax, Math.floor(Number(a)) || 0)); break;
+      case 'trophy': samState(st).trophy = a === 'you' || a === 'sam' ? a : null; break;
+      case 'showdown': samFinal(st, a === 'win' ? 'you' : a === 'lose' ? 'sam' : ''); break;
+      case 'samwin': samFinal(st, 'you'); break;
+      case 'samlose': samFinal(st, 'sam'); break;
+      case 'samjoin': samJoin(st); break;
       case 'rep': st.reputation = Number(a); break;
       case 'day': st.day = Number(a); break;
       case 'loc':

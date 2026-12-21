@@ -164,7 +164,8 @@
 
   function cupsPerPitcher() { return upVal('pitcher') || 8; }
   function brewTime() { return (upVal('juicer') || 6) * (boostOn('turbo') ? 0.5 : 1) / (1 + perkVal('crew')); }
-  function serveTime() { return TUNE.serve / (1 + TUNE.helper * upLevel('helper')) / (1 + perkVal('crew')); }
+  /** Sour Sam, once he is your partner, adds his hands to the helper's (DATA.sam.helper, additive). */
+  function serveTime() { var st = SS.state; return TUNE.serve / (1 + TUNE.helper * upLevel('helper') + (st && st.sam && st.sam.joined ? D.sam.helper : 0)) / (1 + perkVal('crew')); }
   function rent() { var st = SS.state; return st ? locDef(st.location).rent : 0; }
 
   /* ------------------------------------------------------------------ *
@@ -203,7 +204,7 @@
       settings: cleanSettings(settings), tutorial: { done: false }, won: false,
       regulars: [], nextRegular: 1, boosts: [], boostCost: 0, dealer: null,
       truck: null, custom: D.customDefaults(), groceriesLast: 0, franchise: freshFranchise(),
-      seen: 0, daily: { last: '', streak: 0 }, rescues: 0, items: zeroItems(), rings: zeroItems(), dog: null
+      seen: 0, daily: { last: '', streak: 0 }, rescues: 0, items: zeroItems(), rings: zeroItems(), dog: null, sam: freshSam()
     };
   }
   function zeroItems() { var o = {}; ITEM5.forEach(function (id) { o[id] = 0; }); return o; }
@@ -273,7 +274,9 @@
   }
   function cleanEvent(raw) {
     var e = raw && typeof raw === 'object' ? D.byId(D.events, raw.id) : null;
-    return e ? { id: e.id, title: e.title, desc: e.desc, icon: e.icon, known: e.known } : null;
+    if (!e) return null;
+    if (e.id === 'rival' && raw.sam === true) return samSale(e);          // saved on a day it was Sour Sam's big sale
+    return { id: e.id, title: e.title, desc: e.desc, icon: e.icon, known: e.known };
   }
   function cleanResult(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -301,7 +304,7 @@
       recipe: raw.recipe && typeof raw.recipe === 'object' ? { lemons: fin(raw.recipe.lemons, 0), sugar: fin(raw.recipe.sugar, 0), ice: fin(raw.recipe.ice, 0) } : null,
       standProfit: fin(raw.standProfit, fin(raw.profit, 0)), truck: cleanTruckDay(raw.truck), groceries: cleanBags(raw.groceries),
       loyalty: Math.max(0, fin(raw.loyalty, 0)), boostCost: Math.max(0, fin(raw.boostCost, 0)),
-      parade: cleanParade(raw.parade),
+      parade: cleanParade(raw.parade), sam: cleanSamDay(raw.sam),
       boosts: (Array.isArray(raw.boosts) ? raw.boosts : []).filter(function (id, i, a) { return !!boostDef(id) && a.indexOf(id) === i; }),
       regulars: (Array.isArray(raw.regulars) ? raw.regulars : []).filter(function (r) {
         return r && typeof r === 'object' && typeof r.id === 'string' && !!D.regularNames[r.kind] && OUTCOMES.indexOf(r.outcome) >= 0;
@@ -357,6 +360,35 @@
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     return { name: cleanDogName(raw.name, seed), train: cnt(raw.train, D.dog.train.length), days: cnt(raw.days, 1e6), saves: cnt(raw.saves, 1e6) };
   }
+
+  /* Sour Sam, as saved: the rivalry so far and the Showdown week in progress. */
+  function freshSam() { return { met: false, joined: false, wins: 0, losses: 0, trophy: null, ease: 0, week: { n: 1, days: 0, you: 0, sam: 0, top: 0 } }; }
+  function cleanSam(raw) {
+    var s = freshSam(), w;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return s;        // an old save: he moves in on its next morning
+    w = raw.week && typeof raw.week === 'object' ? raw.week : {};
+    s.joined = raw.joined === true; s.met = s.joined || raw.met === true;
+    s.wins = cnt(raw.wins, 1e6); s.losses = cnt(raw.losses, 1e6);
+    s.trophy = s.joined ? 'you' : raw.trophy === 'you' || raw.trophy === 'sam' ? raw.trophy : null;
+    s.ease = cnt(raw.ease, D.sam.easeMax);
+    s.week.n = Math.max(1, cnt(w.n, 1e6)); s.week.days = cnt(w.days, D.sam.week - 1);
+    s.week.you = cnt(w.you, 1e7); s.week.sam = cnt(w.sam, 1e7); s.week.top = Math.min(s.week.days, cnt(w.top, D.sam.week));
+    return s;
+  }
+  function cleanSamDay(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var w = raw.week && typeof raw.week === 'object' ? raw.week : {}, f = raw.final && typeof raw.final === 'object' ? raw.final : null;
+    return { tier: cnt(raw.tier, D.sam.tiers.length - 1), price: r2(Math.max(0, fin(raw.price, 0))), cups: cnt(raw.cups, 1e6),
+      week: { n: Math.max(1, cnt(w.n, 1e6)), day: Math.max(1, cnt(w.day, D.sam.week)), you: cnt(w.you, 1e7), sam: cnt(w.sam, 1e7) },
+      final: f ? { winner: f.winner === 'sam' ? 'sam' : 'you', you: cnt(f.you, 1e7), sam: cnt(f.sam, 1e7), wins: cnt(f.wins, 1e6), losses: cnt(f.losses, 1e6),
+        joined: f.joined === true, prize: r2(Math.max(0, fin(f.prize, 0))) } : null };
+  }
+  function samOf(st) { return st.sam || (st.sam = freshSam()); }             // hand-built states (debug tools) may lack it
+  /** Is his stand on the street? From the morning he arrives until the night he joins you. */
+  function samOn(st) { var Z = samOf(st); return Z.met && !Z.joined; }
+  /** The 'rival' news day, told as his big sale (same id, same numbers). */
+  function samSale(e) { return { id: e.id, title: D.sam.sale.title, desc: D.sam.sale.desc, icon: e.icon, known: e.known, sam: true }; }
+  function samEvent(st, e) { return e && e.id === 'rival' && !e.sam && samOn(st) ? samSale(e) : e; }
 
   /* Food truck, customisation and Mom's bags, as saved. */
   var TRUCK_STATUS = ['trading', 'travelling', 'arrived', 'parked'];
@@ -496,6 +528,7 @@
     st.boostCost = st.boosts.length ? r2(Math.max(0, fin(raw.boostCost, 0))) : 0;
     st.dealer = cleanDealer(raw.dealer);
     st.dog = cleanDog(raw.dog, st.seed);
+    st.sam = cleanSam(raw.sam);
     st.truck = cleanTruck(raw.truck);
     st.custom = cleanCustom(raw.custom);
     st.groceriesLast = clamp(Math.floor(fin(raw.groceriesLast, 0)), 0, st.day);
@@ -699,18 +732,20 @@
   function startPrep() {
     var st = SS.state;
     if (!st || st.phase === 'day') return;
-    var from = st.phase, m = rollMorning(st);
+    var from = st.phase, m = rollMorning(st), Z = samOf(st), arrive = !Z.met && !Z.joined && st.day >= D.sam.firstDay;
+    if (arrive) Z.met = true;                                          // Sour Sam moves in this morning (an old save: on its next one)
     rt = null;
     st.today = null;
     st.market = m.market;
     st.forecast = m.forecast;
     st.weather = { type: m.forecast.type, temp: m.forecast.temp };   // placeholder until the day starts
-    st.event = m.event && m.event.known ? m.event : null;
+    st.event = samEvent(st, m.event && m.event.known ? m.event : null);
     st.cart = zeros();
     prefillCart(st);                // the player can still change it; a saved cart (continueGame) is kept as it was
     rollDealer(st);
     st.phase = 'prep';
     emit('phase', { from: from, to: 'prep' });
+    if (arrive) emit('sam:arrive', {});
     if (st.event) emit('event:trigger', { id: st.event.id, title: st.event.title, desc: st.event.desc, icon: st.event.icon });
     var cash0 = st.cash;
     grandma(st, true);
@@ -861,7 +896,7 @@
       soldOut: null, weatherNow: { type: st.weather.type, temp: st.weather.temp },
       missed: { pricey: 0, wait: 0, soldout: 0, quit: 0 },
       hourly: [0, 0, 0, 0, 0, 0, 0, 0, 0], loyalty: 0, groceries: rollGroceries(st), squeeze: null, parade: rollParade(st),
-      snatch: rollSnatch(st, locIndex(loc.id))        /* SAM: today.sam is rolled here too (salt 95), never from `rng` below */
+      snatch: rollSnatch(st, locIndex(loc.id)), sam: rollSam(st, locIndex(loc.id))     // both on their own streams, never from `rng` below
     };
     hold = false;
     var rng = dayRng(st.seed, st.day, 777), ev = eventMods(st.event ? st.event.id : null);
@@ -879,7 +914,8 @@
       vipAt: ev.critic ? 0.3 + 0.3 * rng() : -1, vipSeen: false, vipServed: false,
       sched: [], regRows: [], newRegs: 0, shieldUsed: false, truck: null, bagsWarned: null, combo: 0,
       fx: { megaphone: 0, chime: 0, rainbow: 0, golden: 0 }, friendLeft: 0, goldSqueeze: false,    // special rings: seconds left, and what is still owed
-      snRng: dayRng(st.seed, st.day, 73), snId: 1                                                // Snatchers roll on their own stream, so the customers' day never moves
+      snRng: dayRng(st.seed, st.day, 73), snId: 1,                                               // Snatchers roll on their own stream, so the customers' day never moves
+      samRng: dayRng(st.seed, st.day, 97)                                                        // and so do the people who weigh up Sour Sam's stand
     };
     // which regulars come by today, and when: fixed by (seed, day, regular)
     var wxId = st.weather.type, come = boostOn('hype') ? 1 : wxId === 'storm' ? TUNE.visitStorm : wxId === 'rainy' ? TUNE.visitWet : TUNE.visit;
@@ -945,7 +981,7 @@
     var c = {
       id: rt.nextId++, kind: kind, seed: Math.floor(rng() * 2147483647), x: x, lane: lane, dir: dir, speed: walk,
       state: 'walk', stateT: 0, hasDrink: false, mood: 0, patience: 1, bubble: null, qty: qty, group: !!size,
-      regularId: null, streak: 0, mult: 1,
+      regularId: null, streak: 0, mult: 1, sam: false, samDrink: false,
       _walk: walk, _lane0: lane, _laneT: lane, _dir0: dir, _decided: false, _cold: false, _retry: false, _hover: false,
       _wtp: 0, _pat: TUNE.patience * k.patience, _warned: false, _rev: null, _bonus: 0
     };
@@ -978,6 +1014,7 @@
     if (c.kind === 'vip') rt.vipSeen = true;
     emit('customer:balk', { c: c, reason: reason });
     if (c.regularId) regularBad(c, reason);
+    else samSpill(c);                                  // lost to you anyway: they may try Sour Sam's stand
   }
 
   function linePerPerson() { return serveTime() * 1.15 + brewTime() / cupsPerPitcher(); }
@@ -988,7 +1025,7 @@
     var p = TUNE.interest * wx.thirst * k.thirst * (1 + upVal('stand')) * (1 + upVal('sign')) *
       (0.75 + 0.1 * st.reputation) * (1 + 0.4 * fl.wtp) * rt.ev.interest * (belled ? TUNE.bellBoost : 1) * (rt.fx.rainbow > 0 ? IR.rainbow.interest : 1);
     // regulars came for you, and the opening-time crowd was already on its way: they skip the "am I thirsty" roll
-    if (c.kind !== 'vip' && !c.regularId && !c._eager && rng() >= Math.min(0.95, p)) { c._cold = true; return; }   // not thirsty: walks on
+    if (c.kind !== 'vip' && !c.regularId && !c._eager && rng() >= Math.min(0.95, p)) { c._cold = true; samJingle(c); return; }   // not thirsty: walks on (unless Sam's jingle is playing)
     c._cold = false;
     if (td.soldOut) { balk(c, 'soldout'); return; }
     var wxWtp = wx.thirst >= 1 ? 1 + 0.4 * (wx.thirst - 1) : 1 - 0.3 * (1 - wx.thirst);
@@ -996,6 +1033,7 @@
       (boostOn('golden') ? TUNE.golden : 1) * (1 + TUNE.appealWtp * customAppeal('stand')) * (1 + perkVal('premium'));
     if (st.price > c._wtp) { balk(c, 'pricey'); return; }
     if (!c.group && !roomFor(c)) { c._hover = true; return; }          // long line: they eye it as they walk up (a parade group queues anyway)
+    if (!belled && samChoice(c)) return;                               // Sam looked like the better offer (never while your bell rings)
     c.state = 'approach'; c.stateT = 0; c.mood = 0.2;
     rt.approaching++;
     if (rng() < 0.45) setBubble(c, 'thirsty', 1.6);
@@ -1327,7 +1365,7 @@
       td.bell.cd = 0;                                 // the gold bell can always be rung at once
       emit('parade:ready', { until: P.until });
       chaseSnatcher(td, 'parade');                    // the street is the parade's: one still sneaking up leaves (one already fleeing keeps fleeing)
-      /* SAM: a running stunt ends here too (by 'parade') */
+      endTrick(td, 'parade');                         // and so is one of Sam's stunts
     }
     if (P.state === 'ready' && (rt.closing || td.clock >= P.until)) { P.state = 'missed'; emit('parade:missed', {}); }
     if (P.state !== 'on') return;
@@ -1495,6 +1533,226 @@
     return amount;
   }
 
+  /* ------------------------------------------------------------------ *
+   * Sour Sam, the rival (DATA.sam; the contract is in core.js). He lives off your mistakes: nobody is spawned for him. People you
+   * turn away may try his stand ('spill'), a few who could buy from you pick him when he is clearly the better offer ('choice'),
+   * and his stunts bend those odds for a few seconds. He pours tier.cap customers a day at most, his line holds queueMax, and
+   * every week of trading days the cups are compared (the Street Showdown). His rolls use their own streams (salts 95 and 97)
+   * and nothing here runs before his first morning, so the days before it never move.
+   * ------------------------------------------------------------------ */
+  /** His list price for yours: a little under it, held between his floor and ceiling for the spot. */
+  function samPriceFor(st, tier, yours) {
+    var Q = D.sam, T = Q.tiers[tier] || Q.tiers[0];
+    return r2(r05(clamp(yours * Math.min(1, T.undercut + Q.ease.undercut * samOf(st).ease), Q.floor * T.fair, Q.ceil * T.fair)));
+  }
+  /** What his sign says right now (his flash sale is on top of the list price). */
+  function samEff(S) { return S.trick && S.trick.id === 'sale' ? Math.max(0.05, r2(r05(S.price * D.sam.tricks.sale.price))) : S.price; }
+  /** Seconds he needs for one customer: tier.cap of them fit in a full day (fewer after each lost Showdown, more on his sale day). */
+  function samPour(st, S) {
+    var Q = D.sam, T = Q.tiers[S.tier] || Q.tiers[0];
+    return SS.DAY_LENGTH / Math.max(1, T.cap * (1 - Q.ease.cap * samOf(st).ease) * (S.sale ? Q.sale.trade : 1));
+  }
+  function samTricks(tier) {
+    var out = [], i;
+    for (i = 1; i <= tier && i < D.sam.tiers.length; i++) if (D.sam.tiers[i].trick) out.push(D.sam.tiers[i].trick);
+    return out;
+  }
+  /** S = today.sam (null in the morning and after closing), sold = your cups today */
+  function samMood(st, S, sold) {
+    var Z = samOf(st), you = Z.week.you + (S ? sold : 0), his = Z.week.sam + (S ? S.cups : 0);
+    if (S && S.force) return S.force;                                  // debug tools hold a mood for the art
+    if (Z.joined) return 'happy';
+    if (S && S.shockT > 0) return 'shocked';
+    if (!you && !his) return Z.trophy === 'sam' ? 'smug' : Z.trophy === 'you' ? 'sulking' : 'sour';   // a new week: the trophy decides
+    return his > you ? 'smug' : his - you < -0.2 * Math.max(1, you) ? 'sulking' : 'sour';
+  }
+  function samMoodCheck(st, td) {
+    var S = td.sam, m = samMood(st, S, td.sold);
+    if (m !== S.mood) { S.mood = m; emit('sam:mood', { mood: m }); }
+  }
+  function samShock(st, td) { if (td.sam) { td.sam.shockT = D.sam.shock; samMoodCheck(st, td); } }
+  /** Today's Sam: his opening price, and one stunt per trick he knows (newest first, at most stunts.max) at seeded times. */
+  function rollSam(st, locIdx) {
+    var Q = D.sam, r, ids, us = [], stunts = [], i, n, span, S;
+    if (!samOn(st)) return null;
+    r = dayRng(st.seed, st.day, 95);
+    ids = samTricks(locIdx).reverse().slice(0, Q.stunts.max);
+    n = ids.length; span = Q.stunts.window[1] - Q.stunts.window[0] - Q.stunts.gap * Math.max(0, n - 1);
+    for (i = 0; i < n; i++) us.push(r());
+    us.sort(function (a, b) { return a - b; });
+    for (i = 0; i < n; i++) stunts.push({ at: Math.round((Q.stunts.window[0] + us[i] * span + i * Q.stunts.gap) * SS.DAY_LENGTH * 10) / 10, id: ids[i] });
+    S = { tier: Math.min(locIdx, Q.tiers.length - 1), price: samPriceFor(st, locIdx, st.price), yours: st.price, want: null, lastChange: -Q.reactGap,
+      queue: [], serving: null, cups: 0, served: 0, mood: '', shockT: 0, stunts: stunts, trick: null,
+      sale: !!(st.event && st.event.id === 'rival'), shut: false };
+    S.mood = samMood(st, S, 0);
+    return S;
+  }
+  function endTrick(td, by) {
+    var S = td.sam, id = S && S.trick ? S.trick.id : null;
+    if (!id) return false;
+    S.trick = null;
+    emit('sam:trick', { id: id, on: false, by: by });
+    return true;
+  }
+  /** His price answer, his stunts and his mood. */
+  function samStep(st, td, dt) {
+    var S = td.sam, Q = D.sam, target, row, from;
+    if (!S) return;
+    if (st.price !== S.yours) { S.yours = st.price; if (st.price <= samEff(S)) samShock(st, td); }    // you priced at or under him
+    target = samPriceFor(st, S.tier, st.price);
+    if (target === S.price) S.want = null;
+    else if (!S.want) S.want = { price: target, at: Math.max(td.clock + Q.react, S.lastChange + Q.reactGap) };
+    else S.want.price = target;                                        // you moved again before he answered: same moment, newest price
+    if (S.want && td.clock >= S.want.at && !rt.closing) {
+      from = S.price; S.price = S.want.price; S.lastChange = td.clock; S.want = null;
+      emit('sam:price', { price: S.price, from: from });
+    }
+    if (S.shockT > 0) S.shockT = Math.max(0, S.shockT - dt);
+    if (rt.closing) endTrick(td, 'close');
+    else if (!hold) {
+      if (S.trick) { S.trick.left = Math.max(0, S.trick.left - dt); if (S.trick.left <= 0) endTrick(td, 'time'); }
+      else if ((row = S.stunts[0]) && td.clock >= row.at) {
+        if (td.clock > row.at + Q.stunts.late) S.stunts.shift();       // the street stayed busy: the stunt is off
+        else if (stageFree(td)) {
+          S.stunts.shift();
+          S.trick = { id: row.id, left: Q.tricks[row.id].len };
+          emit('sam:trick', { id: row.id, on: true, len: S.trick.left });
+        }
+      }
+    }
+    samMoodCheck(st, td);
+  }
+  /** What this walker can pay: the budget they weighed your price with, or (never thirsty for you, or sold out before they
+   *  looked) a plain one rolled on Sam's own stream. */
+  function samBudget(c) {
+    var td = rt.today, k = D.kinds[c.kind] || D.kinds.parent, wx = D.weather[td.weatherNow.type] || D.weather.sunny;
+    if (c._wtp > 0) return c._wtp;
+    if (!c._samWtp) {
+      c._samWtp = TUNE.wtp * rt.loc.wtp * k.wtp * (wx.thirst >= 1 ? 1 + 0.4 * (wx.thirst - 1) : 1 - 0.3 * (1 - wx.thirst)) * rt.ev.wtp * (0.62 + 0.45 * (rt.samRng() + rt.samRng()));
+    }
+    return c._samWtp;
+  }
+  /** Could this walker end up at Sam's at all? Never regulars, the critic, parade groups, the opening pair or anyone after closing;
+   *  his line must have room and his price must fit their budget. Taking it easy (ease at its top), he only serves while behind you. */
+  function samTakes(st, td, c) {
+    var S = td.sam, Q = D.sam, Z = st.sam, held, i, o;
+    if (!S || S.shut || rt.closing || c.sam || c.regularId || c.group || c._eager || c.kind === 'vip' || S.queue.length >= Q.queueMax) return false;
+    if (samEff(S) > samBudget(c)) return false;
+    if (Z.ease >= Q.easeMax) {
+      held = S.cups + c.qty;
+      for (i = 0; i < S.queue.length; i++) { o = rt.map.get(S.queue[i]); if (o) held += o.qty; }
+      if (Z.week.sam + held > Z.week.you + td.sold) return false;
+    }
+    return true;
+  }
+  /** How much better Sam looks to this walker than you do (positive = Sam): price, taste for their sweet tooth, stars. */
+  function samEdge(st, td, c) {
+    var S = td.sam, Q = D.sam, T = Q.tiers[S.tier], k = D.kinds[c.kind] || D.kinds.parent, mine = taste(k.sweet, td.weatherNow.temp).score;
+    return Q.w.price * clamp((st.price - samEff(S)) / st.price, -1, 1) + Q.w.taste * (T.taste - mine) + Q.w.rep * (T.rep - st.reputation) / 5;
+  }
+  function toSam(c, why) {
+    var td = rt.today, S = td.sam, qi = td.queue.indexOf(c.id), d = Math.abs(c.x - W.SAM_SERVE_X), j = S.queue.length, o;
+    if (qi >= 0) td.queue.splice(qi, 1);
+    if (td.serving && td.serving.id === c.id) td.serving = null;
+    c.state = 'rival'; c.stateT = 0; c.sam = true; c._hover = false;
+    // a place in his line is theirs from this moment; whoever is still on the way from further off lets a nearer walker in ahead
+    while (j > 0 && (o = rt.map.get(S.queue[j - 1])) && Math.abs(o.x - (W.SAM_SERVE_X + (j - 1) * W.SAM_GAP)) > 1 && Math.abs(o.x - W.SAM_SERVE_X) > d) j--;
+    S.queue.splice(j, 0, c.id);
+    emit('sam:queue', { c: c, why: why });
+  }
+  /** You turned them away (price, line, sold out): they may try Sam. Every number of the balk itself is already counted. */
+  function samSpill(c) {
+    var st = SS.state, td = rt.today, S = td.sam, Q = D.sam;
+    if (!S || !samTakes(st, td, c)) return;
+    if (rt.samRng() < (S.trick && S.trick.id === 'sign' ? Q.tricks.sign.spill : clamp(Q.spill.base + Q.swing * samEdge(st, td, c), Q.spill.min, Q.spill.max))) toSam(c, 'spill');
+  }
+  /** They could buy from you and the line has room: a few still pick Sam when he is clearly the better offer. -> true if they went */
+  function samChoice(c) {
+    var st = SS.state, td = rt.today, S = td.sam, Q = D.sam, M, cap, ch;
+    if (!S || !samTakes(st, td, c)) return false;
+    M = S.trick && S.trick.id === 'mascot' ? Q.tricks.mascot : null;
+    cap = Q.tiers[S.tier].pull * (1 - Q.ease.pull * st.sam.ease) * (M ? M.pull : 1);
+    ch = Math.min(Q.shareMax, clamp(Q.swing * samEdge(st, td, c) + (M ? M.add : 0), 0, cap));
+    if (!(ch > 0) || rt.samRng() >= ch) return false;
+    toSam(c, 'choice');
+    return true;
+  }
+  /** Not thirsty for you: while his jingle plays, some wander over to him. */
+  function samJingle(c) {
+    var st = SS.state, td = rt.today, S = td.sam;
+    if (S && S.trick && S.trick.id === 'jingle' && samTakes(st, td, c) && rt.samRng() < D.sam.tricks.jingle.cold) toSam(c, 'jingle');
+  }
+  /** One customer of his, walking to their place in his line (to the right of him, facing him once there). */
+  function samWalk(td, c, dt, laneStep) {
+    var S = td.sam, j = S ? S.queue.indexOf(c.id) : -1, tx, dx, adx, mv;
+    if (j < 0) { sendAway(c); return; }
+    tx = W.SAM_SERVE_X + j * W.SAM_GAP; dx = tx - c.x; adx = Math.abs(dx);
+    if (adx > 1) {
+      mv = Math.min(adx, Math.min(c._walk * 1.15, adx * 5 + 14) * dt);
+      c.dir = dx > 0 ? 1 : -1; c.x += c.dir * mv; c.speed = mv / dt;
+    } else { c.x = tx; c.speed = 0; c.dir = -1; }
+    c.lane += clamp(W.SAM_QUEUE_LANE - c.lane, -laneStep, laneStep);
+  }
+  /** His counter: one customer at a time. When you close he closes, and his line walks off. */
+  function samCounter(st, td, dt) {
+    var S = td.sam, c;
+    if (!S) return;
+    if (rt.closing) {
+      if (!S.shut) { S.shut = true; S.serving = null; while (S.queue.length) { c = rt.map.get(S.queue.pop()); if (c) sendAway(c); } }
+      return;
+    }
+    if (!S.serving && S.queue.length) {
+      c = rt.map.get(S.queue[0]);
+      if (!c) S.queue.shift();
+      else if (c.speed === 0 && c.x === W.SAM_SERVE_X) S.serving = { id: c.id, p: 0 };
+    }
+    if (!S.serving) return;
+    c = rt.map.get(S.serving.id);
+    if (!c) { S.serving = null; S.queue.shift(); return; }
+    S.serving.p = Math.min(1, S.serving.p + dt / samPour(st, S));
+    if (S.serving.p < 1) return;
+    S.serving = null; S.queue.shift();
+    S.cups += c.qty; S.served++;
+    c.hasDrink = true; c.samDrink = true;
+    emit('sam:sale', { c: c, qty: c.qty, price: samEff(S) });
+    sendAway(c);
+    samMoodCheck(st, td);                                              // the board just moved
+  }
+  /** Closing: today's cups join the week; on the last trading day the Showdown is settled. -> DayResult.sam (null without a rival) */
+  function samNight(st, td) {
+    var S = td.sam, Q = D.sam, Z = st.sam, wk, out, win, prize;
+    if (!S) return null;
+    wk = Z.week;
+    wk.you += td.sold; wk.sam += S.cups; wk.days++;
+    if (rt.locIdx >= D.locations.length - 1) wk.top++;
+    out = { tier: S.tier, price: S.price, cups: S.cups, week: { n: wk.n, day: wk.days, you: wk.you, sam: wk.sam }, final: null };
+    if (wk.days < Q.week) return out;
+    win = wk.you >= wk.sam && wk.you > 0;                              // a tie is yours, but you have to sell a cup
+    prize = win ? (Q.tiers[rt.locIdx] || Q.tiers[0]).prize : 0;
+    if (win) { Z.wins++; Z.ease = 0; } else { Z.losses++; Z.ease = Math.min(Q.easeMax, Z.ease + 1); }   // a lost Showdown gives an easier rematch
+    Z.trophy = win ? 'you' : 'sam';
+    if (win && wk.top >= Q.week) Z.joined = true;                      // the whole week at the last spot: he gives in and joins you
+    if (prize) st.cash = r2(st.cash + prize);
+    out.final = { winner: Z.trophy, you: wk.you, sam: wk.sam, wins: Z.wins, losses: Z.losses, joined: Z.joined, prize: prize };
+    Z.week = { n: wk.n + 1, days: 0, you: 0, sam: 0, top: 0 };
+    return out;
+  }
+  function samInfo() {
+    var st = SS.state, Q = D.sam, Z = st && st.sam ? st.sam : freshSam(), td = st && st.phase === 'day' ? st.today : null, S = td && td.sam ? td.sam : null;
+    var game = !!st && st.phase !== 'title', present = td ? !!S : game && Z.met && !Z.joined;
+    var tier = S ? S.tier : st ? Math.min(locIndex(st.location), Q.tiers.length - 1) : 0, list = S ? S.price : present ? samPriceFor(st, tier, st.price) : 0;
+    var you = Z.week.you + (S ? td.sold : 0), his = Z.week.sam + (S ? S.cups : 0), resting = present && Z.ease >= Q.easeMax && his >= you;
+    return {
+      present: present, joined: Z.joined, met: Z.met, tier: tier, price: S ? samEff(S) : list, list: list, sale: S ? S.sale : present && !!st.event && st.event.id === 'rival',
+      mood: S ? S.mood : samMood(st || {}, null, 0),
+      doing: Z.joined ? 'helping' : !present ? 'away' : !S ? (st.phase === 'results' ? 'packing' : 'waiting') : S.shut ? 'packing' : S.trick ? 'stunt' : S.serving ? 'pouring' : resting ? 'resting' : 'waiting',
+      resting: resting, trick: S && S.trick ? { id: S.trick.id, left: r2(S.trick.left) } : null, tricks: present ? samTricks(tier) : [],
+      queue: S ? S.queue.length : 0, serving: S && S.serving ? { id: S.serving.id, p: S.serving.p } : null, cups: S ? S.cups : 0, served: S ? S.served : 0,
+      week: { n: Z.week.n, day: Z.week.days, you: you, sam: his, left: Q.week - Z.week.days }, wins: Z.wins, losses: Z.losses, trophy: Z.trophy, ease: Z.ease,
+      prize: present ? Q.tiers[tier].prize : 0, arrives: Z.met ? 0 : Math.max(Q.firstDay, (st ? st.day : 0) + 1)   // an old save past his first day: tomorrow
+    };
+  }
+
   /* Special rings: one item traded in at the bell gives `charges` rings; ringing one adds its effect to a normal ring. */
   function special(st, td, id) {
     var len = 0, i, c;
@@ -1573,7 +1831,7 @@
       if (td.clock >= bags.at) deliverGroceries(st, td, bags);
     }
     snatchStep(st, td, dt);
-    /* SAM: samStep(st, td, dt) goes here (his price answer, stunts, mood); samCounter(td, dt) after "the counter" below */
+    samStep(st, td, dt);
     var wxId = td.weatherNow.type, temp = td.weatherNow.temp;
     if (st.stock.ice > 0 && !boostOn('frost')) {
       var melt = clamp(TUNE.meltBase + (temp - 22) * 0.012, 0.06, 0.45) * (1 - clamp(upVal('cooler'), 0, 1));
@@ -1641,6 +1899,8 @@
           td.queue.push(c.id);
           emit('customer:join', { c: c });
         }
+      } else if (c.state === 'rival') {
+        samWalk(td, c, dt, laneStep);
       } else if (c.state === 'leave') {
         c.speed = c._walk * lerp(0.2, 1, SS.smooth(c.stateT / 0.5));
         c.x += c.dir * c.speed * dt;
@@ -1708,6 +1968,7 @@
         if (td.serving.p >= 1) completeSale(c);
       }
     }
+    samCounter(st, td, dt);
 
     /* closing time: the day ends once nobody is left to serve and the last reviews are in -- */
     if (rt.closing && !rt.wantClose) {
@@ -1910,7 +2171,7 @@
     }
     while (td.tips.length) collect(td.tips.pop(), true, true);
     chaseSnatcher(td, 'close');                                // the day never waits for a Snatcher: loot in flight comes back
-    /* SAM: a running stunt ends here (by 'close'), before the pot is banked */
+    endTrick(td, 'close');
     var tips = bankTips(st, td), stolen = r2(td.tipsStolen);   // before truckEnd, which buys the truck's supplies from cash
     hold = false;
     flushRep();
@@ -1946,7 +2207,7 @@
       hourly: td.hourly.slice(), spoiled: spoilage(st), milestones: [],
       bestDay: st.stats.days > 0 && standProfit > 0 && standProfit > st.stats.bestProfit, cashAfter: 0, open: r2(td.t), recipe: { lemons: st.recipe.lemons, sugar: st.recipe.sugar, ice: st.recipe.ice },
       standProfit: standProfit, truck: truckRes, groceries: bags,
-      loyalty: loyalty, boostCost: boostCost, parade: parade, boosts: st.boosts.slice(), regulars: rt.regRows
+      loyalty: loyalty, boostCost: boostCost, parade: parade, boosts: st.boosts.slice(), regulars: rt.regRows, sam: null
     };
     res.advice = adviceFor(top, st, td, res);
     st.boosts = [];
@@ -1958,7 +2219,7 @@
     st.stats.tips = r2(st.stats.tips + tips);
     st.stats.served += rt.served;
     if (st.dog) st.dog.days++;                                 // business days at your side
-    /* SAM: the Showdown's week totals and the join are settled here; DayResult.sam is added to `res` above */
+    var samDay = res.sam = samNight(st, td), fin7 = samDay && samDay.final;   // the week's cups, and on its last day the Showdown (its prize is no part of the day's profit)
     var done = payMilestones(null);
     res.milestones = pendingMilestones.concat(done.map(function (x) { return x.id; }));
     pendingMilestones = [];
@@ -1976,7 +2237,12 @@
       emit('truck:day', { result: truckRes });
     }
     announceMilestones(done);        // after the phase change, so banners land on the results screen
-    /* SAM: 'showdown:day', 'showdown:end' and 'sam:join' are emitted here */
+    if (samDay) emit('showdown:day', { n: samDay.week.n, day: samDay.week.day, you: samDay.week.you, sam: samDay.week.sam });
+    if (fin7) {
+      emit('showdown:end', { n: samDay.week.n, winner: fin7.winner, you: fin7.you, sam: fin7.sam, wins: fin7.wins, losses: fin7.losses, prize: fin7.prize });
+      if (fin7.prize) emit('cash', { amount: st.cash, delta: fin7.prize, reason: 'showdown' });
+      if (fin7.joined) emit('sam:join', {});
+    }
     persist(true);
   }
 
@@ -1998,10 +2264,12 @@
     st.stats.bells = (st.stats.bells || 0) + 1;
     emit('bell', {});
     if (ringId) special(st, td, ringId);
+    var startled = endTrick(td, 'bell');               // your bell cuts Sam's stunt short
     if (P && P.state === 'ready') {
-      P.state = 'on'; P.start = td.clock;
+      P.state = 'on'; P.start = td.clock; startled = true;
       emit('parade:start', { len: D.parade.len, groups: P.sizes.length });
     }
+    if (startled) samShock(st, td);
     liveMilestones(['bells']);
     return true;
   }
@@ -2754,7 +3022,7 @@
     bags.done = true;
     ITEMS.forEach(function (it) { st.stock[it] += bags.items[it] || 0; });
     st.groceriesLast = st.day;
-    if (td.soldOut && cupsFrom(st, st.stock).cups >= 1) { td.soldOut = null; rt.soldOutAt = null; }   // back in business
+    if (td.soldOut && cupsFrom(st, st.stock).cups >= 1) { td.soldOut = null; rt.soldOutAt = null; samShock(st, td); }   // back in business (Sam did not see that coming)
     emit('groceries', { items: cleanBags(bags.items) });
   }
 
@@ -2795,7 +3063,7 @@
     F.level++; F.zest += z; F.zestTotal += z;
     var ns = freshState(typeof seed === 'number' && isFinite(seed) ? seed : newSeed(), st.settings);
     ns.franchise = F; ns.custom = st.custom; ns.daily = st.daily; ns.seen = st.seen; ns.items = bag(st, 'items'); ns.rings = bag(st, 'rings');
-    ns.dog = st.dog || null;                            // the dog comes along: name, training, days and saves (SAM: state.sam starts fresh, see rules-spec 5.3)
+    ns.dog = st.dog || null;                            // the dog comes along: name, training, days and saves (Sour Sam does not: each new town is a fresh rivalry)
     ns.tutorial = st.tutorial; ns.tutorial.done = true;
     // chapter 2 is kept, and so is the Full set: the items it counts come along too
     ns.milestonesDone = st.milestonesDone.filter(function (id) { var m = D.byId(D.milestones, id); return !!m && (m.chapter === 2 || m.kind === 'itemKinds'); });
@@ -2933,7 +3201,7 @@
     if (!st.market || !st.forecast) {                       // older save: the morning is rolled again, identically
       var m = rollMorning(st);
       st.market = m.market; st.forecast = m.forecast;
-      st.event = m.event && m.event.known ? m.event : null;
+      st.event = samEvent(st, m.event && m.event.known ? m.event : null);
       if (st.phase === 'prep') st.weather = { type: m.forecast.type, temp: m.forecast.temp };
     }
     if (st.phase === 'prep') {
@@ -2990,6 +3258,7 @@
     dailyInfo: dailyInfo, claimDaily: claimDaily,
     itemInfo: itemInfo, buyItem: buyItem, swapInfo: swapInfo, swapItems: swapItems, exchangeItem: exchangeItem, ringInfo: ringInfo, paradeInfo: paradeInfo,
     setHold: setHold, tapSnatcher: tapSnatcher, snatcherInfo: snatcherInfo, dogInfo: dogInfo, buyDog: buyDog, nameDog: nameDog, trainDog: trainDog,
+    samInfo: samInfo,
     TUNE: TUNE
   };
 })();
