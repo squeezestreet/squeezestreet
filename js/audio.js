@@ -59,9 +59,11 @@
   function gn(c, v) { var g = c.createGain(); g.gain.value = v; return g; }
   function bq(c, type, f, q) { var b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; return b; }
   function os(c, type, f) { var o = c.createOscillator(); o.type = type; o.frequency.value = f; return o; }
-  function nz(m) { var s = m.ctx.createBufferSource(); s.buffer = m.noise; s.loop = true; return s; }
+  function nz(m, kind) { var s = m.ctx.createBufferSource(); s.buffer = kind ? noiseBuf(m, kind) : m.noise; s.loop = true; return s; }
   function pan(c, v) { if (!c.createStereoPanner) return gn(c, 1); var p = c.createStereoPanner(); p.pan.value = v; return p; }
   function chain() { for (var i = 0; i < arguments.length - 1; i++) arguments[i].connect(arguments[i + 1]); }
+  function ms() { return root.performance && performance.now ? performance.now() : Date.now(); }
+  function ftom(f) { return 69 + 12 * Math.log(f / 440) / Math.LN2; }
   function echo(c, time, fb, wet, out) {
     var inp = gn(c, wet), d = c.createDelay(1), f = gn(c, fb), lp = bq(c, 'lowpass', 2600);
     d.delayTime.value = time;
@@ -69,29 +71,169 @@
     inp.time = d.delayTime;
     return inp;
   }
+  /** 'pink' or 'brown' noise for nz(m, kind) and hiss(): 4 s, peak 1, made on first use, its loop seam cross-faded (white is m.noise).
+   *  Two sources started at different offsets give a wide bed that still sums to mono. */
+  function noiseBuf(m, kind) {
+    if (m[kind]) return m[kind];
+    var c = m.ctx, n = c.sampleRate * 4, K = Math.round(c.sampleRate * 0.03), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0), pre = new Float32Array(K), b0 = 0, b1 = 0, b2 = 0, pk = 0, i, w, v;
+    for (i = -K; i < n; i++) {
+      w = rnd() * 2 - 1;
+      if (kind === 'brown') v = b0 = (b0 + 0.02 * w) / 1.02;
+      else { b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; v = b0 + b1 + b2 + w * 0.1848; }
+      if (i < 0) pre[i + K] = v; else d[i] = v;
+    }
+    for (i = 0; i < K; i++) d[n - K + i] += (pre[i] - d[n - K + i]) * i / K;       // the end runs into what came just before the start
+    for (i = 0; i < n; i++) if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]);
+    for (i = 0; i < n; i++) d[i] /= pk;
+    return (m[kind] = buf);
+  }
 
-  /** The whole mixer for one context (live or offline). */
+  /* The room, shared by effects, music and far-off ambience: one reverb, built by room() below as a delay network or, if asked,
+     as a convolver. The convolver's impulse is made at the context's own rate: 12 ms of nothing, seven sparse early taps inside
+     55 ms, then left and right noise (decorrelated) falling 60 dB in 1.5 s while a low-pass closes, so the top dies first as in a
+     small wooden room. Always the same room (its own generator) and the same level on every browser (the convolver's own
+     normalising is off). Either kind: pink noise sent at 1 comes back as loud as it went in, and since the room is dark, bright
+     sounds come back quieter. lite: 0.9 s, mono. */
+  var IR = {};
+  function impulse(sr, lite) {
+    var id = sr + (lite ? 'l' : ''), t60 = lite ? 0.9 : 1.5, n = Math.round(sr * t60 * 1.05), F = Math.round(sr * 0.05), k32 = 32000 / sr, s = 20240607, out = [], ch, b, lp, hp, i, k, t, e;
+    function r() { s = (s * 1664525 + 1013904223) | 0; return (s >>> 0) / 4294967296; }
+    if (IR[id]) return IR[id];
+    for (ch = 0; ch < (lite ? 1 : 2); ch++) {
+      b = new Float32Array(n); lp = hp = e = 0;
+      for (k = 0; k < 7; k++) b[Math.floor(sr * (0.016 + 0.039 * r()))] += (r() < 0.5 ? -1 : 1) * (0.5 - 0.05 * k);
+      for (i = Math.round(sr * 0.032); i < n; i++) {
+        t = i / sr;
+        lp += Math.min(1, (0.5 * Math.exp(-t * 2.2 / t60) + 0.06) * k32) * (r() * 2 - 1 - lp); hp += 0.02 * k32 * (lp - hp);
+        b[i] += (lp - hp) * Math.pow(10, -3 * t / t60) * 0.6 * (i > n - F ? (n - i) / F : 1);
+      }
+      for (i = 0; i < n; i++) e += b[i] * b[i];
+      for (e = 0.58 / Math.sqrt(e), i = 0; i < n; i++) b[i] *= e;
+      out.push(b);
+    }
+    return (IR[id] = out);
+  }
+  function setRoom(m) {                                 // (called again if lite mode switches on)
+    var c = m.ctx, ir = impulse(c.sampleRate, BAKE.lite), buf = c.createBuffer(ir.length, ir[0].length, c.sampleRate), i;
+    for (i = 0; i < ir.length; i++) buf.getChannelData(i).set(ir[i]);
+    if (BAKE.lite) { m.conv.channelCountMode = 'explicit'; m.conv.channelCount = 1; }
+    m.conv.buffer = buf;
+  }
+  /* The same room as a delay network, at a small part of the convolver's cost: delay lines (the shortest 12.5 ms, so nothing sounds
+     for the first 12 ms, then a handful of sparse echoes inside 55 ms) feed each other through a lossless mix. On every pass each
+     line loses a little level and, through a one-pole low-pass, more of its top: the echoes thicken into a tail that falls 60 dB in
+     1.5 s, the top first. The lines sound left and right in turn. The input filter cuts below 250 Hz and sets the level.
+     All lines travel as one many-channel bus, and that bus is the only way round: a browser that works a loop out one block late
+     (Chrome: 128 frames, counted into each line's length below) is then late at the same place every time. Wired line to line,
+     the lateness fell on different paths from one context to the next and no two renders of the room measured alike. */
+  var NET = { lv: 0.53, T: [0.0125, 0.0163, 0.0217, 0.0289, 0.0383] };
+  function network(m) {
+    var c = m.ctx, T = NET.T, N = T.length, q = 128 / c.sampleRate, a = Math.exp(-6.2832 * 5000 / c.sampleRate), w = 6.2832 * 250 / c.sampleRate, cs = Math.cos(w), a0 = 1 + Math.sin(w) / 1.4142, k = NET.lv * (1 + cs) / 2 / a0,
+      inp = c.createIIRFilter([k, -2 * k, k], [1, -2 * cs / a0, (2 - a0) / a0]), bus = c.createChannelMerger(N), split = c.createChannelSplitter(N), all = gn(c, -2 / N), out = c.createChannelMerger(2), i, d, lp;
+    inp.channelCount = 1; inp.channelCountMode = 'explicit';
+    bus.connect(split);
+    for (i = 0; i < N; i++) {
+      d = c.createDelay(0.1); d.delayTime.value = T[i];
+      lp = c.createIIRFilter([Math.pow(10, -3 * (T[i] + q) / 1.6) * (1 - a)], [1, -a]);   // 1.6 s before the low-pass: 1.5 s at 500 Hz
+      inp.connect(d); split.connect(d, i); split.connect(all, i); all.connect(d);   // each line hears the input, itself, and minus 2/N of them all: energy moves between the lines, none is added
+      d.connect(lp); lp.connect(bus, 0, i);
+      if (2 * i + 1 !== N) split.connect(out, i, (i > N / 2 ? i + 1 : i) & 1);   // left, right, (the middle line of an odd count only feeds the others,) left, right
+    }
+    out.connect(m.master);
+    return inp;
+  }
+  /* ROOM.ir = true builds the convolver the audio plan drew instead. Measured on the 60 s busy day it makes the whole engine cost
+     2.5 times today's (1.6 times with the lite impulse; the limit is 1.3), where the network stays inside. The network is also what
+     a browser without a working ConvolverNode gets. */
+  var ROOM = { ir: false };
+  function room(m) {
+    var c = m.ctx, inp;
+    m.conv = null;
+    if (ROOM.ir) {
+      try {
+        inp = gn(c, 1); m.conv = c.createConvolver(); m.conv.normalize = false; setRoom(m);
+        chain(inp, m.conv, bq(c, 'highpass', 250, 0.7), bq(c, 'lowpass', 7000, 0.7), m.master);
+        return inp;
+      } catch (e) { m.conv = null; }
+    }
+    try { return network(m); } catch (e2) { inp = gn(c, 1); inp.connect(echo(c, 0.23, 0.3, 0.5, m.master)); return inp; }   // neither kind of room on this browser: the old slap echo stands in
+  }
+  /* Tape tone, music only: a slow wow on a short delay (+-0.6 ms at 0.45 Hz, about +-3 cents, with a trace of flutter at its 13th
+     harmonic, 5.85 Hz), a gentle tanh saturator that the band reaches at -3 dB whatever the music fader says (the drive and the
+     make-up are in the curve: quiet passages pass at unity), and the top shelved down 3 dB. No hiss, no crackle. */
+  function tape(m) {
+    var c = m.ctx, d = c.createDelay(0.05), sat = c.createWaveShaper(), sh = bq(c, 'highshelf', 6000), cv = new Float32Array(2049), lfo = c.createOscillator(), im = new Float32Array(14),
+      k = 1.5 * 0.708 / LV.music, i;
+    for (i = 0; i < 2049; i++) cv[i] = Math.tanh(k * (i / 1024 - 1)) / k;
+    im[1] = 1; im[13] = 0.05;
+    lfo.setPeriodicWave(c.createPeriodicWave(new Float32Array(14), im)); lfo.frequency.value = 0.45;
+    sat.curve = cv; sh.gain.value = -3; d.delayTime.value = 0.008;
+    chain(lfo, gn(c, 0.0006), d.delayTime); lfo.start();
+    chain(m.music, d, sat, sh, m.tone);
+  }
+  /* A family's reverb send has to follow its fader (settings and pause write m.sfx / m.music / m.amb .gain), or a muted family would
+     go on ringing in the room. The fader's .gain is shadowed by a pair that writes both, so one writer keeps moving two gains. */
+  function twin(c, node) {
+    var a = node.gain, w = gn(c, a.value), b = w.gain, fan = { get value() { return a.value; }, set value(v) { a.value = v; b.value = v; } };
+    ['setValueAtTime', 'setTargetAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'cancelScheduledValues'].forEach(function (k) {
+      fan[k] = function (x, t, tc) { a[k](x, t, tc); b[k](x, t, tc); return fan; };
+    });
+    try { Object.defineProperty(node, 'gain', { value: fan }); } catch (e) { /* the send then stays open: a muted family rings out once (new sounds are refused anyway) */ }
+    return w;
+  }
+  /** Send a node into the room: wet(m, node, 'sfx' | 'mus' | 'amb', amount 0..0.35). Returns the send's gain node (its .gain can be moved: more room at night or in rain). */
+  function wet(m, node, fam, amt) { var s = gn(m.ctx, amt); chain(node, s, m[fam + 'Send']); return s; }
+
+  /** The whole mixer for one context (live or offline).
+   *    music parts -> m.music (fader) -> tape -> m.tone (closes at night) -> m.duck --+
+   *    effect -> its own gain (-> pan) -> m.sfx (fader) -----------------------------+-> m.master -> high-pass 45 Hz -> compressor -> soft clip -> out
+   *    ambience -> m.amb (fader) -----------------------------------------------------+
+   *    sends -> m.sfxSend | m.musSend | m.ambSend (each follows its fader) -> m.rev -> the room (above) ------+ */
   function makeMix(c) {
-    var m = { ctx: c, live: 0, fx: 0, hard: HARD, grp: null, lastAt: {}, crowdT: -9, crowdN: 0 }, len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0), i, x;
+    var m = { ctx: c, live: 0, fx: 0, hard: HARD, grp: null, lastAt: {}, crowdT: -9, crowdN: 0, key: KEY, chord: TRIAD, minor: false, keyEnd: 0, bufs: {} }, len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0), i, x;
     for (i = 0; i < len; i++) d[i] = rnd() * 2 - 1;
     m.noise = buf;
     var comp = c.createDynamicsCompressor(), clip = c.createWaveShaper(), curve = new Float32Array(1025);
-    comp.threshold.value = -12; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.22;
-    for (i = 0; i < 1025; i++) {       // straight up to 0.7, then eases toward 0.93: the output can never clip
+    comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 2.5; comp.attack.value = 0.01; comp.release.value = 0.25;
+    for (i = 0; i < 1025; i++) {       // straight up to 0.66, then eases toward 0.89 (-1 dBFS): the output can never clip
       x = Math.abs(i / 512 - 1);
-      curve[i] = (i < 512 ? -1 : 1) * (x < 0.7 ? x : 0.7 + 0.3 * Math.tanh((x - 0.7) / 0.3));
+      curve[i] = (i < 512 ? -1 : 1) * (x < 0.66 ? x : 0.66 + 0.23 * Math.tanh((x - 0.66) / 0.23));
     }
     clip.curve = curve;
     m.master = gn(c, LV.master);
-    chain(m.master, comp, clip, c.destination);
+    chain(m.master, bq(c, 'highpass', 45, 0.7), comp, clip, c.destination);
     m.sfx = gn(c, 1); m.music = gn(c, LV.music); m.tone = bq(c, 'lowpass', 16000, 0.4); m.duck = gn(c, 1); m.amb = gn(c, LV.amb);
-    m.sfx.connect(m.master); chain(m.music, m.tone, m.duck, m.master); m.amb.connect(m.master);
-    m.sfxEcho = echo(c, 0.23, 0.3, 0.22, m.sfx);
+    m.sfx.connect(m.master); tape(m); chain(m.tone, m.duck, m.master); m.amb.connect(m.master);
+    m.rev = room(m);
+    m.sfxSend = twin(c, m.sfx); m.musSend = twin(c, m.music); m.ambSend = twin(c, m.amb);
+    m.sfxSend.connect(m.rev); m.musSend.connect(m.rev); m.ambSend.connect(m.rev);
+    m.sfxEcho = echo(c, 0.23, 0.3, 0.22, m.sfx);        // the audible repeat, for the few cues in REPEAT
     m.musEcho = echo(c, 0.31, 0.32, 0.3, m.music);
+    BAKE.on = true; pump();                             // a mixer exists, so there has been a gesture: baking may start
     return m;
   }
 
-  /* Voices: every one ramps in and out (no clicks) and unhooks itself when it ends. */
+  /* The key the band is in. The sequencer calls setKey at each bar; effects read m.key (the tonic as MIDI, C3..B3: F3 = 53 when
+     nothing plays) and m.chord (the bar's pitch classes, C = 0). For a minor theme m.key is its relative major, so the major
+     pentatonic on m.key always fits, and m.minor says so. A few seconds after the music stops saying, the key lapses back to F. */
+  var TRIAD = [5, 9, 0];
+  function setKey(m, tonic, chord, t, minor) {
+    m.minor = !!minor;
+    m.key = 48 + ((tonic + (minor ? 3 : 0)) % 12 + 12) % 12;
+    m.chord = chord || [m.key % 12, (m.key + 4) % 12, (m.key + 7) % 12];
+    m.keyEnd = t + 6;
+  }
+  /** The note nearest to midi that belongs to the bar's chord (a tie goes down). */
+  function chordNote(m, midi) {
+    for (var n = Math.round(midi), k = 0; k < 7; k++) {
+      if (m.chord.indexOf(((n - k) % 12 + 12) % 12) >= 0) return n - k;
+      if (m.chord.indexOf((n + k) % 12) >= 0) return n + k;
+    }
+    return n;
+  }
+
+  /* Voices: every one ramps in and out (no clicks) and unhooks itself when it ends. A voice's gain starts at 0: left at 1, one
+     sample goes out at full level whenever the start falls a hair past a sample frame (the gain's first event lands a frame late). */
   function shape(p, t, a, g, dur, hold) {
     p.setValueAtTime(0, t);
     p.linearRampToValueAtTime(g, t + a);
@@ -105,13 +247,13 @@
     if (grp) { grp.n++; m.fx++; }
     src.onended = function () {
       amp.disconnect(); m.live--;
-      if (grp) { m.fx--; if (--grp.n === 0) grp.out.disconnect(); }
+      if (grp) { m.fx--; if (--grp.n === 0) { grp.out.disconnect(); if (grp.wet) grp.wet.disconnect(); } }
     };
   }
   /** o: { to, glide, a, hold, flt: [type, f, q], vib: [hz, depth] } */
   function tone(m, d, type, f, t, dur, g, o) {
     if (m.live > m.hard || !(g > 0)) return;
-    var c = m.ctx, osc = c.createOscillator(), amp = c.createGain(), end = t + dur + 0.03, node = osc, lfo, lg;
+    var c = m.ctx, osc = c.createOscillator(), amp = gn(c, 0), end = t + dur + 0.03, node = osc, lfo, lg;
     o = o || NONE;
     osc.type = type;
     osc.frequency.setValueAtTime(f, t);
@@ -126,16 +268,124 @@
     osc.start(t); osc.stop(end);
     track(m, osc, amp);
   }
-  /** filtered noise burst. o: { to, q, a, hold } */
+  /** filtered noise burst. o: { to, q, a, hold, noise: 'pink' | 'brown' (white if left out) } */
   function hiss(m, d, ftype, f, t, dur, g, o) {
     if (m.live > m.hard || !(g > 0)) return;
     o = o || NONE;
-    var src = nz(m), flt = bq(m.ctx, ftype, f, o.q || 0.7), amp = m.ctx.createGain();
+    var src = nz(m, o.noise), flt = bq(m.ctx, ftype, f, o.q || 0.7), amp = gn(m.ctx, 0);
     if (o.to) { flt.frequency.setValueAtTime(f, t); flt.frequency.exponentialRampToValueAtTime(o.to, t + dur); }
     shape(amp.gain, t, o.a || 0.004, g, dur, o.hold);
     chain(src, flt, amp, d);
     src.start(t, rnd() * 1.9); src.stop(t + dur + 0.03);
     track(m, src, amp);
+  }
+  /** n short noise grains scattered over span seconds: rattles, patters, crunches, claps. One voice (a source, a filter, a gain)
+   *  plays them all, so grains never overlap; each takes its own pitch and level.
+   *  o: { f: [lowest, highest Hz], len: seconds a grain, q, type, noise, bias (over 1 crowds them to the start, under 1 to the end) } */
+  function grain(m, d, t, span, n, g, o) {
+    if (m.live > m.hard || !(g > 0) || !(n > 0)) return;
+    o = o || NONE;
+    var f = o.f || [1200, 2600], len = o.len || 0.012, src = nz(m, o.noise), flt = bq(m.ctx, o.type || 'bandpass', f[0], o.q || 2), amp = gn(m.ctx, 0), p = amp.gain, at = [], i, a = t - len;
+    for (i = 0; i < n; i++) at.push(t + span * Math.pow(rnd(), o.bias || 1));
+    at.sort(function (x, y) { return x - y; });
+    for (i = 0; i < n; i++) {
+      a = Math.max(at[i], a + len);
+      flt.frequency.setValueAtTime(f[0] * Math.pow(f[1] / f[0], rnd()), a);      // steps while the gain is shut
+      p.setValueAtTime(0, a);
+      p.linearRampToValueAtTime(g * (0.4 + 0.6 * rnd()), a + Math.min(0.0015, len * 0.2));
+      p.exponentialRampToValueAtTime(g * 0.001, a + len * 0.9);
+      p.linearRampToValueAtTime(0, a + len);
+    }
+    chain(src, flt, amp, d);
+    src.start(t, rnd() * 1.9); src.stop(a + len + 0.01);
+    track(m, src, amp);
+  }
+
+  /* Baked instruments. Samples are plain Float32Arrays made in JS a little at a time (so no frame pays for them) and kept in BANK
+     for every context. Until an instrument is ready smp() returns false and the caller plays its oscillator voice: never silence.
+       bake(name, make)   define a set. make(lite) is called when the set is first needed and returns its jobs: functions that each
+                          do a small piece of work (about 1 ms on a desktop, so about 6 on a phone), call bank() with what they
+                          finish, and may return true to be called again.
+       need(name)         queue a set (again is free); true once it is baked.
+       bakeAll()          bake every set now, in one go (offline renders and tests); returns the milliseconds it took.
+     Slices are at most 6 ms unless one job alone is longer, 18 ms apart, and wait while a screen change is animating. If the first
+     set costs over 400 ms the device is slow: BAKE.lite goes true (later sets get make(true)) and a convolver room becomes short and
+     mono (the delay network is cheap enough to stay as it is). */
+  var BANK = {}, BAKE = { sets: {}, q: [], on: false, timer: 0, hold: 0, lite: false, first: -1, worst: 0, slices: 0 };
+  function bake(name, make) { if (!BAKE.sets[name]) BAKE.sets[name] = { make: make, st: 0, ms: 0, inst: {} }; }
+  function need(name) {
+    var s = BAKE.sets[name];
+    if (!s || s.st) return !!s && s.st === 2;
+    s.st = 1; s.jobs = s.make(BAKE.lite).slice(); BAKE.q.push(s); pump();
+    return false;
+  }
+  /** bank('guitar', 52, float32, 32000): store one baked note. Several on one pitch are takes, played in turn. */
+  function bank(inst, midi, data, sr) {
+    var B = BANK[inst] = BANK[inst] || [], s = BAKE.q[0];
+    B.push({ n: midi, d: data, sr: sr || 32000, id: inst + ':' + B.length });
+    if (s && s.st === 1) s.inst[inst] = 1; else B.ok = true;                     // inside a set: playable once the whole set is in
+  }
+  function slice(limit) {                               // run jobs for about limit ms; true while work is left
+    var t0 = ms(), s, t1, t, k;
+    while ((s = BAKE.q[0])) {
+      if (!s.jobs.length) {
+        s.st = 2; BAKE.q.shift();
+        for (k in s.inst) BANK[k].ok = true;
+        if (BAKE.first < 0) { BAKE.first = s.ms; if (s.ms > 400) { BAKE.lite = true; if (mix && mix.conv) setRoom(mix); } }
+        continue;
+      }
+      t1 = ms();
+      if (s.jobs[0](BAKE.lite) !== true) s.jobs.shift();
+      t = ms() - t1; s.ms += t;
+      if (t > BAKE.worst) BAKE.worst = t;
+      if (ms() - t0 + t >= limit) break;
+    }
+    return BAKE.q.length > 0;
+  }
+  function pump() {
+    if (!BAKE.on || BAKE.timer || !BAKE.q.length) return;
+    BAKE.timer = setTimeout(function () {
+      BAKE.timer = 0;
+      if (ms() < BAKE.hold || (BAKE.slices++, slice(6))) pump();
+    }, 18);
+  }
+  function bakeAll() {
+    var t0 = ms(), k;
+    if (BAKE.first < 0) BAKE.first = 0;                 // a forced bake says nothing about the device: it never switches lite on
+    for (k in BAKE.sets) need(k);
+    while (slice(1e9)) { /* until the queue is empty */ }
+    return ms() - t0;
+  }
+  if (SS.on) SS.on('phase', function () { BAKE.hold = ms() + 700; });   // screens change on a phase: leave those frames alone
+  /** Play a baked note with one buffer source and one gain. midi may be fractional (the nearest baked pitch is re-tuned). dur is
+   *  when the note is damped; 0 lets it ring out. Returns false when the instrument is not baked yet, so:
+   *  smp(m, d, 'kalimba', 72, t, 0.4, 0.2) || pluck(m, d, mtof(72), t, 0.4, 0.2).   o: { a: attack s, rel: release s, rate, off: start s } */
+  function smp(m, d, inst, midi, t, dur, g, o) {
+    var B = BANK[inst], c = m.ctx, best = [], bd = 99, i, x, e, buf, src, amp, a, rel, rate;
+    if (!B || !B.ok) return false;
+    if (m.live > m.hard || !(g > 0)) return true;
+    o = o || NONE;
+    for (i = 0; i < B.length; i++) {
+      x = Math.abs(B[i].n - midi);
+      if (x < bd - 1e-6) { bd = x; best = [i]; } else if (x < bd + 1e-6) best.push(i);
+    }
+    e = B[best[(B.turn = (B.turn || 0) + 1) % best.length]];
+    buf = m.bufs[e.id];
+    if (!buf) { buf = m.bufs[e.id] = c.createBuffer(1, e.d.length, e.sr); buf.getChannelData(0).set(e.d); }
+    rate = Math.pow(2, (midi - e.n) / 12) * (o.rate || 1); a = o.a || 0.002; rel = o.rel || 0.06;
+    src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+    amp = gn(c, 0);
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(g, t + a);
+    chain(src, amp, d);
+    src.start(t, o.off || 0);
+    if (dur > 0 && dur + rel < e.d.length / e.sr / rate - (o.off || 0)) {
+      amp.gain.setValueAtTime(g, t + Math.max(a, dur));
+      amp.gain.linearRampToValueAtTime(0, t + Math.max(a, dur) + rel);
+      src.stop(t + Math.max(a, dur) + rel + 0.01);
+    }
+    track(m, src, amp);
+    return true;
   }
   var CHIME = [[1, 1, 1], [2, 0.4, 0.6], [3, 0.15, 0.35]];                        // [ratio, gain, decay]
   var METAL = [[1, 1, 1], [2.76, 0.45, 0.7], [5.4, 0.2, 0.45], [8.93, 0.08, 0.25]];   // struck-bell partials
@@ -148,6 +398,13 @@
     tone(m, d, 'triangle', f, t, dur, g);
     tone(m, d, 'sine', f * 2, t, dur * 0.5, g * 0.3);
   }
+  /* How much of each effect goes to the room (0..0.35), by name; fire() reads it. An effect not listed takes 0.2 if the old ECHO
+     table names it and 0.06 otherwise. REPEAT: the only cues that still get the audible slap echo. */
+  var SEND = {}, REPEAT = { megaphone: 1, whistle: 1 };
+  LV.fx = 0.77;                                         // every effect's level: the one number that moves all 86 against the music (a busy day at -18 LUFS)
+  /* What the music file and the tests build on (SS.Audio._.kit). */
+  var KIT = { LV: LV, BANK: BANK, BAKE: BAKE, SEND: SEND, REPEAT: REPEAT, gn: gn, bq: bq, os: os, nz: nz, pan: pan, chain: chain, echo: echo, mtof: mtof, ftom: ftom, noiseBuf: noiseBuf, impulse: impulse,
+    ROOM: ROOM, NET: NET, wet: wet, setKey: setKey, chordNote: chordNote, shape: shape, track: track, tone: tone, hiss: hiss, grain: grain, smp: smp, bell: bell, pluck: pluck, bake: bake, need: need, bank: bank, bakeAll: bakeAll };
   function brass(m, d, f, t, dur, g) {
     tone(m, d, 'sawtooth', f, t, dur, g * 0.6, { a: 0.02, hold: dur * 0.45, flt: ['lowpass', 2100, 0.8] });
     tone(m, d, 'triangle', f, t, dur, g, { a: 0.015, hold: dur * 0.45 });
@@ -642,14 +899,19 @@
   ECHO.clink = 1; ECHO.news = 1; ECHO.ready = 1; ECHO.yum = 1; ECHO.hi = 1;
   DUCK.ready = 0.6;
 
-  /** Build one effect at time t. Shared by play() and the offline tests. */
+  /** Build one effect at time t. Shared by play() and the offline tests.
+   *  o.pan (-1..1, held inside +-0.45) or o.x (a world x: the screen's edges are +-0.35) places it; SEND[name] sends it to the room. */
   function fire(m, name, t, o, k) {
-    var out = gn(m.ctx, (LEVEL[name] || 1) * (o.gain || 1) * (k || 1)), vr = VAR[name] == null ? 0.05 : VAR[name];
-    out.connect(m.sfx);
-    if (ECHO[name]) out.connect(m.sfxEcho);
-    var grp = m.grp = { out: out, n: 0 };
+    var c = m.ctx, out = gn(c, (LEVEL[name] || 1) * (o.gain || 1) * (k || 1) * LV.fx), last = out, vr = VAR[name] == null ? 0.05 : VAR[name], s = SEND[name], p = o.pan, grp;
+    if (s == null) s = ECHO[name] ? 0.2 : 0.06;
+    if (p == null && o.x != null && SS.view && SS.view.w) p = (SS.view.toX(o.x) / SS.view.w - 0.5) * 0.7;
+    if (p) { last = pan(c, clamp(p, -0.45, 0.45)); out.connect(last); }
+    last.connect(m.sfx);
+    if (REPEAT[name]) last.connect(m.sfxEcho);
+    if (m.keyEnd && t > m.keyEnd) { m.key = KEY; m.chord = TRIAD; m.minor = false; m.keyEnd = 0; }   // the band has stopped: back to F
+    grp = m.grp = { out: last, wet: s > 0 ? wet(m, last, 'sfx', s) : null, n: 0 };
     try { SFX[name](m, out, t, (o.pitch || 1) * (1 + (rnd() - 0.5) * vr), o); } finally { m.grp = null; }
-    if (!grp.n) out.disconnect();                     // refused by the voice cap: nothing will ever unhook it
+    if (!grp.n) { last.disconnect(); if (grp.wet) grp.wet.disconnect(); }   // refused by the voice cap: nothing will ever unhook it
     if (DUCK[name]) {                                 // overlapping cues (cha-ching, then a milestone fanfare) keep the music down until the last one ends
       m.duckEnd = Math.max(m.duckEnd || 0, t + DUCK[name]);
       m.duck.gain.cancelScheduledValues(t);
@@ -1199,6 +1461,7 @@
     play: play,
     /* test hooks: render any of this through an OfflineAudioContext */
     _: { makeMix: makeMix, fire: fire, cue: cue, names: Object.keys(SFX), moods: Object.keys(MOODS), musicCreate: musicCreate, musicMood: musicMood, musicTint: musicTint, parade: function (on) { paradeOn = !!on; },
-      musicRun: musicRun, ambCreate: ambCreate, ambSet: ambSet, ambRun: ambRun, layers: Object.keys(LAYER), state: function () { return { ctx: ctx, mix: mix, mus: mus, amb: amb }; } }
+      musicRun: musicRun, ambCreate: ambCreate, ambSet: ambSet, ambRun: ambRun, layers: Object.keys(LAYER), state: function () { return { ctx: ctx, mix: mix, mus: mus, amb: amb }; },
+      kit: KIT, bakeAll: bakeAll }
   };
 })();
