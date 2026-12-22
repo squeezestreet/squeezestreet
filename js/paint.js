@@ -1,0 +1,782 @@
+/* Squeeze Street — paint.js
+ * The art rules and the painter's kit, in one file with one owner:
+ *   SS.light   the lighting curve          SS.ART    the palette and colour helpers (the art direction contract is above it)
+ *   SS.spring  a damped spring             SS.Paint  how paint is laid: every art module paints through it
+ * Loads right after core.js. Classic script; it also loads in node (the brand build), so nothing here touches `document`
+ * until a function that draws is called. sim.js never reads anything in this file.
+ */
+(function () {
+  'use strict';
+  var root = typeof window !== 'undefined' ? window : globalThis;
+  var SS = root.SS;
+
+  /** Shared lighting curve so every art layer agrees on when it is dark.
+   *  dayT is cyclic 0..1.6 (0 sunrise, 0.5 noon, 1.0 sunset, 1.3 deep night).
+   *  -> { night: 0..1 (lamps and windows switch on above ~0.3),
+   *       warm: 0..1 (golden-hour glow, peaks at sunrise and sunset),
+   *       sun: 0..1 (sun height, 0 below the horizon) } */
+  SS.light = function (dayT) {
+    var d = ((dayT % 1.6) + 1.6) % 1.6, night, warm;
+    if (d < 0.06) night = SS.lerp(0.35, 0, SS.smooth(d / 0.06));
+    else if (d < 0.96) night = 0;
+    else if (d < 1.3) night = SS.smooth((d - 0.96) / 0.34);
+    else if (d < 1.5) night = 1;
+    else night = SS.lerp(1, 0.35, SS.smooth((d - 1.5) / 0.1));
+    var set = Math.max(0, 1 - Math.abs(d - 1.0) / 0.24), rise = Math.max(0, 1 - Math.min(d, 1.6 - d) / 0.13);
+    warm = Math.max(SS.smooth(set), 0.8 * SS.smooth(rise));
+    return { night: night, warm: warm, sun: d <= 1 ? Math.sin(Math.PI * d) : 0 };
+  };
+
+  /* ------------------------------------------------------------------ *
+   * (Moved here from core.js word for word, with today's values, so that no pixel changed with the move. The palette commit
+   *  rewrites it for the painted look; how paint is laid from then on is in the header of SS.Paint below.)
+   * ART DIRECTION CONTRACT: one look for the whole game. Every art, UI and sound module follows it.
+   * The identity (keep it, level it up): a sunny sticker-book cartoon. Chunky navy ink outlines, flat bright fills with ONE soft
+   * highlight and ONE soft shade per form, rounded friendly shapes, lemon yellow as the hero colour, Squeezy the lemon mascot
+   * as the brand's face. Nothing photoreal, no thin grey lines, no pure black, no unoutlined floating shapes.
+   *
+   * COLOUR: SS.ART.pal is the palette (the same values as the CSS tokens in css/base.css). New colours are tints or shades of
+   *   these made with SS.ART.tint / shade / mix, so every screen and scene stays in one family. Skin and hair tables stay varied.
+   * LINE: SS.ART.ink for every outline. Weight at scale 1: 3 px for characters, props and UI cards, 2.5 px for small details,
+   *   4 px for hero objects (the stand, the truck, the mascot). Round caps and joins. Outlines scale with the object.
+   * LIGHT: by day the sun is up and to the LEFT: highlights sit top-left, shades bottom-right, on every object and character.
+   *   SS.light(dayT) says how dark it is; at night (night > 0.3) lamps, windows, the stand and vehicles glow warm and the
+   *   scene takes a cool blue grade. Golden hour (warm > 0.4) warms highlights. All layers use SS.light, never their own clock.
+   * SHADOW: everything that stands on the ground has a contact shadow: SS.ART.shadow(ctx, x, y, w, env) (a soft flat ellipse,
+   *   stretched and faded by the sun's height, gone in rain's flat light, replaced by lamp pools at night). No hard black blobs.
+   * MATERIALS: wood shows grain lines, glass a diagonal glint, metal a bright rim, fabric a fold or two, liquid a meniscus and
+   *   bubbles, wet ground (rain) mirrors lights and colours as soft vertical smears. Each material is drawn the same way
+   *   everywhere (the stand's wood = a bench's wood = a cart's wood).
+   * MOTION: nothing snaps and nothing slides stiffly. Use SS.ease and SS.damp. Characters: weight shift, arm swing opposite the
+   *   legs, a head bob, hair and props that follow through a beat late, an anticipation before a jump or a pour, squash and
+   *   stretch up to ~12%. Idle things breathe (2-4 s loops, offset by SS.hash so a crowd never moves in sync).
+   *   SS.ART.time: ui 0.12 s (press), base 0.22 s (most transitions), slow 0.42 s (screens, big reveals), with ease-out entrances
+   *   and ease-in exits. #game.reduced / env.reduced: no loops, shakes or parallax; state changes cross-fade or cut.
+   * FEEDBACK: every tap answers within one frame (press squash + sound). Rewards build: anticipation, a burst, coins or stars
+   *   flying to where they count, then a settle. Small wins small, big wins big; never two full-screen celebrations at once.
+   * SOUND: one family too: soft mallets, plucks, pops and whistles, no harsh noise; every UI action and every reward has a sound,
+   *   scaled like the visuals; nothing clips or stacks into a wall when many things happen in one frame.
+   * UI: sticker cards (paper fill, 3 px ink border, hard ink drop shadow, 12-16 px radius), one primary action per card in
+   *   green or lemon, generous touch targets (44 px+), text never under 12 px, numbers in the tabular face, and the same
+   *   component for the same job on every screen. On a phone only one banner or toast shows at a time.
+   * PERFORMANCE BUDGET (measure with the probe in tools/play.js: N x { SS.Sim.update(1/60); SS.Render.frame(1/60) } in headless
+   *   Chrome, software rendering): a busy sunny day stays under 4 ms a frame at 1280x720@1x and 6 ms at 390x844@2x; rain, the
+   *   parade, the carnival at night and any celebration stay under 8 ms and 12 ms. Baseline before this overhaul: sunny 2.7 / 3.6,
+   *   rain on a phone 55 (!), parade 22 / 35 (!). Rules: paint static or slow-changing art once into offscreen canvases (keyed by
+   *   look, size bucket and light bucket) and blit; no createLinearGradient/createRadialGradient, shadowBlur, getImageData or
+   *   text measuring inside per-frame loops; pool particles with hard caps; skip what is off screen or covered.
+   * SAVES: looks are seeded. A saved regular must keep their face, hair and clothes: the meaning of every existing SS.hash index
+   *   in a look never changes; new variety comes from new indices. No save field changes for art.
+   * ------------------------------------------------------------------ */
+  SS.ART = (function () {
+    function rgb(hex) { var n = parseInt(String(hex).slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+    function hex(r, g, b) { return '#' + ((1 << 24) + (Math.round(r) << 16) + (Math.round(g) << 8) + Math.round(b)).toString(16).slice(1); }
+    var memo = {}, deep = {}, rims = {};
+    /** a blend of two #rrggbb colours, t 0..1 (memoised: safe to call per frame) */
+    function mix(a, b, t) {
+      var k = a + b + (Math.round(SS.clamp(t, 0, 1) * 64) / 64), v = memo[k];
+      if (v) return v;
+      var x = rgb(a), y = rgb(b); t = Math.round(SS.clamp(t, 0, 1) * 64) / 64;
+      return (memo[k] = hex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t));
+    }
+    var pal = {
+      ink: '#1b1f3b', inkSoft: '#5a5f85', inkFaint: '#c9cde6', paper: '#ffffff', paper2: '#f1f4ff',
+      lemon: '#ffd83d', lemonDeep: '#f2ae00', lemonPale: '#fff4b8', leaf: '#35c977', leafDeep: '#1c9655',
+      coral: '#ff6257', coralDeep: '#d83a30', berry: '#ff5d8f', sky: '#4cc3f0', skyDeep: '#2487d1', grape: '#7a5cff',
+      night: '#131a3a', gold: '#f2c230', goldDeep: '#b07a00', goldPale: '#fff3c4', royal: '#4b2378',
+      wood: '#c98f55', woodDeep: '#96633a', stone: '#cfd6c4', asphalt: '#4a4f66', warmLight: '#ffd27a', coolShade: '#2a3566'
+    };
+    return {
+      pal: pal, ink: pal.ink,
+      line: { detail: 2.5, base: 3, hero: 4 },
+      time: { ui: 0.12, base: 0.22, slow: 0.42 },
+      mix: mix,
+      /** lighter (toward paper) / darker (the same hue, deepened a touch cool: yellow shades to amber, never to olive), amt 0..1 */
+      tint: function (c, amt) { return mix(c, pal.paper, amt); },
+      shade: function (c, amt) { var d = deep[c]; if (!d) { var x = rgb(c); d = deep[c] = hex(x[0] * 0.5, x[1] * 0.46, x[2] * 0.6); } return mix(c, d, amt); },
+      /** 'rgba(r,g,b,a)' of a #rrggbb colour */
+      alpha: function (c, a) { var x = rgb(c); return 'rgba(' + x[0] + ',' + x[1] + ',' + x[2] + ',' + a + ')'; },
+      /** the rim of a painted form: its fill deepened 45% and mixed 25% toward umber (the shade side of a figure, the
+       *  under-stroke of a live limb). Memoised: safe every frame */
+      rim: function (c) { return rims[c] || (rims[c] = mix(this.shade(c, 0.45), '#5b3a2e', 0.25)); },
+      /** the town's pigments: c = the lit tone, d = its dark; the shade tone is mix(c, d, 0.5). Start values, tuned on the key frame */
+      pig: {
+        lemon: { c: '#f8e272', d: '#d2941b' }, cream: { c: '#fbeccb', d: '#c9a05c' }, ochre: { c: '#f0d28c', d: '#b98a34' },
+        sienna: { c: '#e3a27a', d: '#9a5026' }, coral: { c: '#f2ab98', d: '#a63d2a' }, rose: { c: '#f0b3bd', d: '#b9506c' },
+        sap: { c: '#d3e5a2', d: '#557f36' }, viridian: { c: '#9cc8ac', d: '#2c6c57' }, cerulean: { c: '#d6ecf2', d: '#4f97b6' },
+        cobalt: { c: '#a8c4ea', d: '#4a6fb0' }, stone: { c: '#ebe2d8', d: '#6f6684' }, wood: { c: '#dfbd98', d: '#80543a' },
+        shade: { c: '#c2b8e6', d: '#4d4790' }
+      },
+      /** font stacks for text drawn on a canvas (today's faces; the same stacks as --font-display and --font-body in css/base.css).
+       *  There is no hand face yet: it reads as the body face until one ships */
+      font: { display: '"Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif', body: 'Figtree, system-ui, sans-serif', hand: 'Figtree, system-ui, sans-serif' },
+      /** the contact shadow under anything standing on the ground: SS.Paint.shadow(ctx, x, y, w, env) */
+      shadow: function (ctx, x, y, w, env) { SS.Paint.shadow(ctx, x, y, w, env); }
+    };
+  })();
+
+  /** a damped spring: s {p, v} chases `to` and overshoots a little (suspension, hair, a tail, things bolted to a roof).
+   *  k = stiffness, c = damping; safe every frame */
+  SS.spring = function (s, to, k, c, dt) {
+    dt = Math.min(dt, 0.05);
+    s.v += ((to - s.p) * k - s.v * c) * dt; s.p += s.v * dt;
+    return s.p;
+  };
+
+  /* ------------------------------------------------------------------ *
+   * SS.Paint: THE PAINTER'S KIT ("Gouache in Lemon Light").
+   * Opaque matte shapes laid like cut paper, each with a bristle-dragged edge and brush tracks in its own colour; a warm key
+   * light from the upper left, one violet shade; no outline anywhere. Every effect is a path filled or stroked with a 256 px
+   * pattern tile: no per-pixel work, no ctx.filter, no shadowBlur, no getImageData, no measureText.
+   *
+   * TWO KINDS OF FUNCTION
+   *   BAKE ONLY  paint into an offscreen canvas between Paint.begin() and Paint.end(), then blit that canvas every frame.
+   *              Called outside a bake they still work, and say so once in the console.
+   *   FRAME      safe every frame: dab, shadow, limb, light, glyphs (and the pure helpers wob, trace, rectPts, blobPts, textW).
+   *
+   * UNITS  A painter draws in its own units under g.setTransform(ppu, ...). begin(g, ppu, ox, dpr) sets
+   *   Paint.u   one CSS pixel in those units (dpr / ppu): wobble, bristle and line weights are given in CSS px times u,
+   *             so the hand is the same size on a 1x laptop and a 2x phone
+   *   Paint.px  device pixels per CSS pixel (dpr)         Paint.ppu  device pixels per unit
+   *   ox        the unit x of the canvas's left edge: the grain stays on the art when a strip is cut somewhere else
+   *
+   * RULES  Seeded only: the same call paints the same picture (no Math.random). Solid things are opaque by construction
+   *   (the engine reads alpha as the silhouette). Light is never baked into a sprite except through Paint.light(env).q in
+   *   its cache key. Colour tiles live for one bake (24 at most, 6 MB) and are freed by end(); what stays is 8 tiles (2 MB)
+   *   for each pixel density used, the dabs (64 at most, 1 MB) and the glyph sprites (200 at most).
+   * ------------------------------------------------------------------ */
+  var Paint = (SS.Paint = (function () {
+    var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, sqrt = Math.sqrt, min = Math.min, max = Math.max, floor = Math.floor, round = Math.round, atan2 = Math.atan2;
+    var T = 256;                                             // tile size, device px
+    /* the anchors of the look (art bible 2.1). SS.ART.pal takes these values in the palette commit; until then the kit keeps its own */
+    var A = { paper: '#fbf4e6', ink: '#3b2c35', umber: '#5b3a2e', sepia: '#6b5548', teal: '#1d5f66', shade: '#c2b8e6', shadeDeep: '#4d4790',
+      rim: '#fdeec2', veil: '#fde9b9', lift: '#2e2a5e', amber: '#cf8f1c' };
+    var P = { u: 1, px: 1, ppu: 1, ox: 0, T: T, anchor: A };
+
+    /* ---- small maths (the kit's own hash: the try-out pictures were tuned on it) ---- */
+    function hash(n) { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); n ^= n >>> 15; return (n >>> 0) / 4294967296; }
+    function H(i, k) { return hash(Math.imul(i | 0, 73856093) ^ Math.imul((k | 0) + 11, 19349663)); }
+    function stream(seed) { var i = 0; return function () { return H(i++, seed); }; }
+    function mk(w, h) { var c = document.createElement('canvas'); c.width = max(1, Math.ceil(w)); c.height = max(1, Math.ceil(h)); return c; }
+    function rgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+    function hex(r, g, b) { return '#' + (0x1000000 + (round(r) << 16) + (round(g) << 8) + round(b)).toString(16).slice(1); }
+    var memo = {};
+    function mix(a, b, t) { var k = a + b + t, m = memo[k], x, y; if (m) return m; x = rgb(a); y = rgb(b); return (memo[k] = hex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t)); }
+    function mul(a, b) { var x = rgb(a), y = rgb(b); return hex(x[0] * y[0] / 255, x[1] * y[1] / 255, x[2] * y[2] / 255); }
+    /** the painted shade of a colour: one violet glaze mixed into the paint; yellows go amber, never khaki. k 0..2 */
+    function shaded(c, k) {
+      var x = rgb(c), s; k = k == null ? 1 : k;
+      if (x[0] > 205 && x[1] > 150 && x[2] < 150 && x[0] - x[2] > 80) return mix(c, A.amber, min(1, 0.55 * k));
+      s = mul(c, A.shade);
+      return k <= 1 ? mix(c, s, k) : mix(s, mul(s, A.shade), min(1, k - 1));
+    }
+    /** a colour let down toward paper, k 0..1 */
+    function tinted(c, k) { return mix(c, A.paper, k); }
+    P.H = H; P.shaded = shaded; P.tinted = tinted;
+
+    /* ---- the bake guard ---- */
+    var baking = false, warned = {};
+    function bk(name) {
+      if (!baking && !warned[name]) { warned[name] = 1; console.warn('[SS.Paint] ' + name + '() is bake-only: call it between Paint.begin() and Paint.end(), never every frame'); }
+      if (!tileTs) useTiles(P.px >= 1.5 ? 2 : 1);
+    }
+
+    /* ---- tiles: one set per pixel density, made on its first use (25 to 60 ms), every tile 256 x 256 device px ---- */
+    var sets = {}, tileTs = 0, tLight, tDark, tToothMul, tToothA, masks = {}, tiles = {}, tileKeys = [], TILE_CAP = 24, shift = 0;
+    /** tileable value noise, S x S floats 0..1, with its own cell size on each axis: long cells along x are bristle tracks */
+    function n2(S, cx, cy, seed) {
+      var nx = S / cx, ny = S / cy, out = new Float32Array(S * S), x, y, gx, gy, fx, fy, a, b, c, d, o = 0;
+      for (y = 0; y < S; y++) {
+        gy = floor(y / cy); fy = y / cy - gy; fy = fy * fy * (3 - 2 * fy);
+        for (x = 0; x < S; x++) {
+          gx = floor(x / cx); fx = x / cx - gx; fx = fx * fx * (3 - 2 * fx);
+          a = H(gx % nx + (gy % ny) * 977, seed); b = H((gx + 1) % nx + (gy % ny) * 977, seed);
+          c = H(gx % nx + ((gy + 1) % ny) * 977, seed); d = H((gx + 1) % nx + ((gy + 1) % ny) * 977, seed);
+          out[o++] = a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+        }
+      }
+      return out;
+    }
+    function tile(S, fn) {                                   // fn(i) -> [r, g, b, a]
+      var c = mk(S, S), g = c.getContext('2d'), im = g.createImageData(S, S), d = im.data, i, p;
+      for (i = 0; i < S * S; i++) { p = fn(i); d[i * 4] = p[0]; d[i * 4 + 1] = p[1]; d[i * 4 + 2] = p[2]; d[i * 4 + 3] = p[3]; }
+      g.putImageData(im, 0, 0);
+      return c;
+    }
+    function cl(v) { return v < 0 ? 0 : v > 1 ? 255 : v * 255; }
+    /** paper height -0.5..0.5: fine cold-press bumps over slow mottling. ts = noise cell multiplier (the grain keeps its CSS size) */
+    function toothField(S, ts) {
+      var t1 = n2(S, 2 * ts, 2 * ts, 21), t2 = n2(S, 4 * ts, 4 * ts, 22), t3 = n2(S, 16 * ts, 16 * ts, 23), out = new Float32Array(S * S), i;
+      for (i = 0; i < S * S; i++) out[i] = t1[i] * 0.5 + t2[i] * 0.32 + t3[i] * 0.18 - 0.5;
+      return out;
+    }
+    function buildTiles(ts) {
+      var F = new Float32Array(T * T), G = new Float32Array(T * T), M = new Float32Array(T * T), i, tt, pp = rgb(A.paper);
+      var f1 = n2(T, 128, 4 * ts, 1), f2 = n2(T, 64, 2 * ts, 2), f3 = n2(T, 32 * ts, 8 * ts, 3), f4 = n2(T, 64 * ts, ts, 4);
+      var g1 = n2(T, 128, 4 * ts, 11), g2 = n2(T, 64, 2 * ts, 12), g3 = n2(T, 64 * ts, 8 * ts, 13), g4 = n2(T, 32 * ts, ts, 14);
+      var m1 = n2(T, 64, 64, 5), m2 = n2(T, 32, 32, 6), m3 = n2(T, 128, 128, 7), th = toothField(T, ts);
+      for (i = 0; i < T * T; i++) {
+        F[i] = f1[i] * 0.36 + f2[i] * 0.3 + f3[i] * 0.2 + f4[i] * 0.14;
+        G[i] = g1[i] * 0.34 + g2[i] * 0.28 + g3[i] * 0.16 + g4[i] * 0.1 + m1[i] * 0.12;
+        M[i] = m1[i] * 0.45 + m2[i] * 0.3 + m3[i] * 0.25;
+      }
+      var s = { masks: {} };
+      s.light = tile(T, function (i) { return [pp[0], pp[1], pp[2], cl((M[i] - 0.52) * 2.6)]; });   // gouache never dries quite even: a slow mottle, lighter ...
+      s.dark = tile(T, function (i) { return [96, 78, 110, cl((0.48 - M[i]) * 2.6)]; });           // ... and heavier
+      s.masks.thin = tile(T, function (i) { return [0, 0, 0, cl((G[i] - 0.575) * 12)]; });         // a nearly dry brush: a quarter of the hairs touch
+      s.masks.dry = tile(T, function (i) { return [0, 0, 0, cl((G[i] - 0.5) * 12)]; });            // half
+      s.masks.full = tile(T, function (i) { return [0, 0, 0, cl((G[i] - 0.4) * 12)]; });           // loaded, a few skips
+      s.masks.trk = tile(T, function (i) { return [0, 0, 0, cl((F[i] - 0.56) * 9)]; });            // brush tracks inside a flat (a different hand from the edge)
+      s.toothMul = tile(T, function (i) { tt = 238 + th[i] * 44; return [min(255, tt + 4), min(255, tt + 1), min(255, tt - 5), 255]; });
+      s.toothA = tile(T, function (i) { tt = th[i] * 2.2; return tt > 0 ? [251, 246, 234, min(255, tt * 62)] : [92, 70, 62, min(255, -tt * 56)]; });
+      return s;
+    }
+    function useTiles(ts) {
+      var s = sets[ts] || (sets[ts] = buildTiles(ts));
+      if (ts !== tileTs) freeTiles();                        // colour tiles are cut from the other set's masks
+      tLight = s.light; tDark = s.dark; tToothMul = s.toothMul; tToothA = s.toothA; masks = s.masks; tileTs = ts;
+    }
+    function pat(g, t) { return t._p || (t._p = g.createPattern(t, 'repeat')); }
+    /** a dry-brush tile in one paint colour: one fill and one blit to make, cached for the length of a bake */
+    function ctile(col, den) {
+      var k = col + den, c = tiles[k], g, old;
+      if (c) return c;
+      if (tileKeys.length >= TILE_CAP) { old = tileKeys.shift(); tiles[old].width = 0; delete tiles[old]; }
+      c = tiles[k] = mk(T, T); g = c.getContext('2d'); tileKeys.push(k);
+      g.fillStyle = col; g.fillRect(0, 0, T, T); g.globalCompositeOperation = 'destination-in'; g.drawImage(masks[den], 0, 0);
+      return c;
+    }
+    function freeTiles() { var k; for (k in tiles) tiles[k].width = 0; tiles = {}; tileKeys = []; }
+    /** fill, or with lw stroke, the CURRENT path with a tile laid along the brush direction `ang`, anchored to the art
+     *  (the path keeps its place; only the paint is turned) */
+    function patPaint(g, t, ang, a, lw) {
+      var m = g.getTransform(), c = cos(ang), s = sin(ang);
+      g.setTransform(c, s, -s, c, shift, 0); g.globalAlpha = a;
+      if (lw) { g.strokeStyle = pat(g, t); g.lineWidth = lw; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); } else { g.fillStyle = pat(g, t); g.fill(); }
+      g.setTransform(m); g.globalAlpha = 1;
+    }
+
+    /* ---- the hand: wobbled outlines (pure, safe anywhere) ---- */
+    /** a closed outline [x,y,...] redrawn by an unsteady hand: midpoint displacement along the normal, halving each round;
+     *  short edges bow less, so small shapes keep their form. amp in the painter's units (CSS px * Paint.u) */
+    function wob(p, amp, seed, rounds) {
+      var r, i, n, out, x0, y0, x1, y1, dx, dy, l, d;
+      if (!amp) return p;
+      for (r = 0; r < (rounds == null ? 2 : rounds); r++) {
+        out = []; n = p.length;
+        for (i = 0; i < n; i += 2) {
+          x0 = p[i]; y0 = p[i + 1]; x1 = p[(i + 2) % n]; y1 = p[(i + 3) % n]; dx = x1 - x0; dy = y1 - y0; l = sqrt(dx * dx + dy * dy) || 1;
+          d = (H(seed + r * 977, i) - 0.5) * 2 * amp * min(1, l / (24 * amp + 1e-6));
+          out.push(x0, y0, (x0 + x1) / 2 - dy / l * d, (y0 + y1) / 2 + dx / l * d);
+        }
+        p = out; amp *= 0.55;
+      }
+      return p;
+    }
+    function wobL(p, amp, seed) {                            // the same for an open line
+      var out = [p[0], p[1]], i, n = p.length, dx, dy, l, d;
+      for (i = 0; i < n - 2; i += 2) {
+        dx = p[i + 2] - p[i]; dy = p[i + 3] - p[i + 1]; l = sqrt(dx * dx + dy * dy) || 1; d = (H(seed, i) - 0.5) * 2 * amp * min(1, l / (24 * amp + 1e-6));
+        out.push((p[i] + p[i + 2]) / 2 - dy / l * d, (p[i + 1] + p[i + 3]) / 2 + dx / l * d, p[i + 2], p[i + 3]);
+      }
+      return out;
+    }
+    /** path only. soft = brush-round corners (a curve through the midpoints: foliage, cloth, blobs), else corners stay (walls, roofs) */
+    function trace(g, p, soft) {
+      var n = p.length, i;
+      g.beginPath();
+      if (!soft) { g.moveTo(p[0], p[1]); for (i = 2; i < n; i += 2) g.lineTo(p[i], p[i + 1]); }
+      else { g.moveTo((p[n - 2] + p[0]) / 2, (p[n - 1] + p[1]) / 2); for (i = 0; i < n; i += 2) g.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[(i + 2) % n]) / 2, (p[i + 1] + p[(i + 3) % n]) / 2); }
+      g.closePath();
+    }
+    function traceL(g, p) {
+      var n = p.length, i;
+      g.beginPath(); g.moveTo(p[0], p[1]);
+      if (n < 6) { g.lineTo(p[2], p[3]); return; }
+      for (i = 2; i < n - 2; i += 2) g.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+      g.lineTo(p[n - 2], p[n - 1]);
+    }
+    function box(p, pad) {
+      var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, i; pad = pad || 0;
+      for (i = 0; i < p.length; i += 2) { x0 = min(x0, p[i]); x1 = max(x1, p[i]); y0 = min(y0, p[i + 1]); y1 = max(y1, p[i + 1]); }
+      return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+    }
+    P.wob = wob; P.trace = trace;
+    P.rectPts = function (x, y, w, h) { return [x, y, x + w, y, x + w, y + h, x, y + h]; };
+    P.blobPts = function (cx, cy, rx, ry, seed, n, rough) {
+      var p = [], i, a, r;
+      n = n || 14; rough = rough == null ? 0.22 : rough;
+      for (i = 0; i < n; i++) { a = i / n * TAU + (H(seed, i + 50) - 0.5) * 0.3; r = 1 - rough + 2 * rough * H(seed, i); p.push(cx + cos(a) * rx * r, cy + sin(a) * ry * r); }
+      return p;
+    };
+
+    /* ---- BAKE: start and end ---- */
+    /** start a bake. g already has its transform; ppu = device px per unit; ox = unit x of the canvas's left edge; dpr = view.dpr */
+    P.begin = function (g, ppu, ox, dpr) {
+      P.px = dpr || 1; P.ppu = ppu || 1; P.u = P.px / P.ppu; P.ox = ox || 0;
+      useTiles(P.px >= 1.5 ? 2 : 1);
+      shift = -((((P.ox * P.ppu) % T) + T) % T);
+      baking = true;
+    };
+    /** end the bake: the colour tiles and the scratch canvases are given back */
+    P.end = function () { baking = false; freeTiles(); if (SCc) { SCc.width = 0; TCc.width = 0; } };
+
+    /* ---- BAKE: paint ---- */
+    var RAG = [1, 2.2, 4];                                   // CSS px of bristle past the edge: 0 crisp (stand, signs), 1 medium (buildings), 2 loose (foliage, ground)
+    /** ONE OPAQUE SHAPE OF PAINT: flat colour, a ragged brushed edge, brush tracks inside.
+     *  o = { seed, rag: 0 crisp | 1 medium | 2 loose (default 1; ragPx: exact CSS px, 0 = a clean cut),
+     *        under: the layer beneath showing at the edge: one colour (the bristles miss), or [warm, cool] (warm peeks out
+     *               upper-left, cool lower-right), tracks: 0..1 brush tracks and mottle inside (default 0.4; 0 for skin),
+     *        dir: brush direction in radians, turn: 0..1 form shade (the lower-right part of the form goes to its shade
+     *             behind a curved edge; default 0 = flat), shade: that shade's colour (default shaded(hex, 1.15)),
+     *        amp: hand wobble in CSS px (default 1.2), soft: round the corners, rounds, peek: 0..1 the under colour also
+     *        shows across the middle, in: function (g) painted inside the shape }
+     *  Returns the wobbled outline, for a second shape that must share the edge. */
+    P.paint = function (g, pts, col, o) {
+      bk('paint'); o = o || {};
+      var seed = o.seed || 1, p = wob(pts, (o.amp == null ? 1.2 : o.amp) * P.u, seed, o.rounds), dir = o.dir || 0, un = o.under, b, d, e;
+      var rag = o.ragPx != null ? o.ragPx : RAG[o.rag == null ? 1 : o.rag < 0 ? 0 : o.rag > 2 ? 2 : round(o.rag)], tex = o.tracks == null ? 0.4 : o.tracks;
+      if (un && typeof un !== 'string' && rag > 0) {         // the underpainting was laid a hair wider than the paint over it
+        e = rag * 0.5 * P.u;
+        g.save(); g.translate(-e, -e); trace(g, p, o.soft); g.fillStyle = un[0]; g.fill(); patPaint(g, ctile(un[0], 'thin'), dir + 0.05, 1, rag * 1.5 * P.px); g.restore();
+        g.save(); g.translate(e, e); trace(g, p, o.soft); g.fillStyle = un[1]; g.fill(); patPaint(g, ctile(un[1], 'thin'), dir + 0.05, 1, rag * 1.5 * P.px); g.restore();
+        un = null;
+      }
+      trace(g, p, o.soft);
+      if (o.turn > 0) {                                      // the whole form in its shade, then the lit colour laid over it up-left: the shade is a crescent lower-right
+        b = box(p); d = o.turn * min(b[2] - b[0], b[3] - b[1]) * 0.5;
+        g.fillStyle = o.shade || shaded(col, 1.15); g.fill();
+        g.save(); g.clip(); g.translate(-d, -d * 0.75); trace(g, wob(pts, 0.8 * P.u, seed + 17, 1), o.soft); g.fillStyle = col; g.fill(); g.restore();
+        trace(g, p, o.soft);
+      } else { g.fillStyle = col; g.fill(); }
+      if (rag > 0) patPaint(g, ctile(col, 'thin'), dir, 1, rag * 2 * P.px);                       // the bristles run past the edge
+      if (un && rag > 0) patPaint(g, ctile(un, 'thin'), dir + 0.05, o.ua == null ? 0.85 : o.ua, rag * 1.5 * P.px);   // and miss it: the layer beneath shows
+      if (tex > 0 || o.peek || o['in']) {
+        g.save(); g.clip();
+        if (o.peek && typeof o.under === 'string') patPaint(g, ctile(o.under, 'thin'), dir - 0.04, o.peek);
+        if (tex > 0) { patPaint(g, tLight, 0.3, 0.16 + tex * 0.12); patPaint(g, tDark, 0.3, 0.07 + tex * 0.06); patPaint(g, ctile(tinted(col, 0.3), 'trk'), dir, tex * 0.8); patPaint(g, ctile(shaded(col, 0.55), 'thin'), dir + 0.03, tex * 0.5); }
+        if (o['in']) o['in'](g);
+        g.restore();
+      }
+      return p;
+    };
+    /** A CAST SHADOW: one flat violet shape with a dry-dragged edge. Paint it into ITS OWN canvas at k = 1 and fade that
+     *  canvas at blit time (globalAlpha about 0.3 x sun), so overcast and night need no repaint and overlapping shadows
+     *  never double. o = { seed, amp (1.6), soft, dir, rag: CSS px (3), mul: true = glaze it into the paint already on g instead } */
+    P.cast = function (g, pts, k, o) {
+      bk('cast'); o = o || {};
+      var col = o.mul ? A.shade : A.shadeDeep;
+      if (o.mul) g.globalCompositeOperation = 'multiply';
+      trace(g, wob(pts, (o.amp == null ? 1.6 : o.amp) * P.u, o.seed || 1, o.rounds), o.soft); g.globalAlpha = k == null ? 1 : k; g.fillStyle = col; g.fill();
+      patPaint(g, ctile(col, 'thin'), o.dir || 0, k == null ? 1 : k, (o.rag == null ? 3 : o.rag) * 2 * P.px);
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    };
+    /** a patch of dry brush: colour dragged over what is there, the hairs skipping. o = { seed, amp (2), soft (true), dir, a, den: 'thin' | 'dry' | 'full' } */
+    P.scum = function (g, pts, col, o) {
+      bk('scum'); o = o || {};
+      trace(g, wob(pts, (o.amp == null ? 2 : o.amp) * P.u, o.seed || 1, o.rounds), o.soft !== false);
+      patPaint(g, ctile(col, o.den || 'dry'), o.dir || 0, o.a == null ? 1 : o.a);
+    };
+    /** one dry-brush stroke along an open line [x,y,...], `w` units wide. o = { seed, amp (1), dir (default: along the stroke), a, den } */
+    P.dry = function (g, line, w, col, o) {
+      bk('dry'); o = o || {};
+      var p = wobL(line, (o.amp == null ? 1 : o.amp) * P.u, o.seed || 1), n = p.length;
+      traceL(g, p);
+      patPaint(g, ctile(col, o.den || 'dry'), o.dir != null ? o.dir : atan2(p[n - 1] - p[1], p[n - 2] - p[0]), o.a == null ? 1 : o.a, max(1, w * P.ppu));
+    };
+    /** coloured pencil: a thin grainy line that wanders. w in CSS px (1.2). Texture only, never a contour */
+    P.line = function (g, line, col, w, a, seed) {
+      bk('line');
+      traceL(g, wobL(line, 0.7 * P.u, seed || 1));
+      patPaint(g, ctile(col, 'full'), 0.9, a == null ? 0.8 : a, max(1, (w || 1.2) * P.px));
+    };
+    /** coloured-pencil hatching inside a shape: line as texture. box = an outline [x,y,...] or [x, y, w, h].
+     *  o = { ang (-0.9), gap: CSS px (4), a (0.5), seed, shade: true = the area is in shade (teal pencil; sepia in sun), hex: any other pencil } */
+    P.hatch = function (g, pts, o) {
+      bk('hatch'); o = o || {};
+      if (pts.length === 4) pts = P.rectPts(pts[0], pts[1], pts[2], pts[3]);
+      var b = box(pts), ang = o.ang == null ? -0.9 : o.ang, c = cos(ang), s = sin(ang), seed = o.seed || 1, col = o.hex || (o.shade ? A.teal : A.sepia), i, d, j;
+      var cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, r = sqrt((b[2] - b[0]) * (b[2] - b[0]) + (b[3] - b[1]) * (b[3] - b[1])) / 2, gap = (o.gap || 4) * P.u, n = floor(r * 2 / gap);
+      g.save(); trace(g, pts, false); g.clip();
+      for (i = 0; i < n; i++) {
+        if (H(seed, i) < 0.22) continue;
+        d = -r + i * gap + (H(seed, i + 50) - 0.5) * gap * 0.5; j = r * (0.5 + 0.5 * H(seed, i + 90));
+        P.line(g, [cx - s * d - c * j, cy + c * d - s * j, cx - s * d + c * j * (0.6 + 0.4 * H(seed, i + 130)), cy + c * d + s * j], col, 1.1, o.a == null ? 0.5 : o.a, seed + i);
+      }
+      g.restore();
+    };
+    /** one loaded touch of the brush: a leaf-shaped mark `len` long, `wid` wide, at angle `ang` (cheap: one fill) */
+    function mark(g, x, y, len, wid, ang, col) {
+      var c = cos(ang) * len / 2, s = sin(ang) * len / 2, nx = -sin(ang) * wid, ny = cos(ang) * wid;
+      if (col) g.fillStyle = col;
+      g.beginPath(); g.moveTo(x - c, y - s); g.quadraticCurveTo(x + nx, y + ny, x + c, y + s); g.quadraticCurveTo(x - nx * 0.7, y - ny * 0.7, x - c, y - s); g.fill();
+    }
+    P.mark = function (g, x, y, len, wid, ang, col) { bk('mark'); mark(g, x, y, len, wid, ang, col); };
+
+    /* ---- BAKE: the scratch pass (paint plain, cut by a bristle mask, lay down) ---- */
+    var SCc = null, SC = null, TCc = null, TC = null;
+    function scratch(w, h) {
+      if (!SCc) { SCc = mk(4, 4); SC = SCc.getContext('2d'); TCc = mk(4, 4); TC = TCc.getContext('2d'); }
+      if (SCc.width < w || SCc.height < h) { SCc.width = max(SCc.width, w); SCc.height = max(SCc.height, h); }
+      if (TCc.width < w || TCc.height < h) { TCc.width = max(TCc.width, w); TCc.height = max(TCc.height, h); }
+    }
+    function clean(s) { s.setTransform(1, 0, 0, 1, 0, 0); s.globalAlpha = 1; s.globalCompositeOperation = 'source-over'; }
+    function pass(g, den, fn, bb) {
+      var c = g.canvas, m = g.getTransform(), x = floor(bb[0] * m.a + m.e) - 2, y = floor(bb[1] * m.d + m.f) - 2, w = Math.ceil((bb[2] - bb[0]) * m.a) + 4, h = Math.ceil((bb[3] - bb[1]) * m.d) + 4;
+      if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
+      w = min(w, c.width - x); h = min(h, c.height - y); if (w <= 0 || h <= 0) return;
+      scratch(c.width, c.height);
+      clean(SC); SC.clearRect(x, y, w, h);
+      SC.save(); SC.beginPath(); SC.rect(x, y, w, h); SC.clip(); SC.setTransform(m.a, m.b, m.c, m.d, m.e, m.f); fn(SC); SC.restore();
+      clean(SC); SC.globalCompositeOperation = 'destination-in'; SC.fillStyle = pat(SC, masks[den]); SC.fillRect(x, y, w, h); SC.globalCompositeOperation = 'source-over';
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(SCc, x, y, w, h, x, y, w, h); g.restore();
+    }
+    /** short marks scattered in an ellipse: leaves, grass, petals. o.col(x, y, q, d) picks the colour */
+    function marks(s, cx, cy, rx, ry, n, o) {
+      var r = stream(o.seed || 1), i, a, d, x, y, an;
+      for (i = 0; i < n; i++) {
+        a = r() * TAU; d = sqrt(r()); x = cx + cos(a) * d * rx; y = cy + sin(a) * d * ry;
+        an = (o.ang == null ? a + PI / 2 : o.ang) + (r() - 0.5) * (o.spread == null ? 1.3 : o.spread);
+        s.fillStyle = o.col(x, y, r(), d); s.globalAlpha = 0.78 + 0.22 * r();
+        mark(s, x, y, o.len * (0.6 + 0.8 * r()), o.w * (0.7 + 0.6 * r()), an);
+      }
+      s.globalAlpha = 1;
+    }
+    /** FOLIAGE: a torn dark mass, leaf marks picked by where the sun reaches (dry, then loaded), loaded lights on the sunny shoulder.
+     *  clumps = [[cx, cy, rx, ry], ...]; pal = { under, mid, mid2, lit, rim, cool };
+     *  o = { gl: [cx, cy, rx, ry] the centre and radii of the WHOLE crown: one light for all of it (without it every clump
+     *        lights itself and the tree reads as popcorn), len (10) and w (5.6): leaf mark size in units, d (30): units^2 per leaf, rd (90): per light, rim: 0 = no lights } */
+    P.foliage = function (g, cl, pal, seed, o) {
+      bk('foliage'); o = o || {};
+      var i, c, bb = [1e9, 1e9, -1e9, -1e9], len = o.len || 10, wd = o.w || 5.6, k = 1, G = o.gl;
+      for (i = 0; i < cl.length; i++) { c = cl[i]; bb = [min(bb[0], c[0] - c[2] * 1.5), min(bb[1], c[1] - c[3] * 1.5), max(bb[2], c[0] + c[2] * 1.5), max(bb[3], c[1] + c[3] * 1.5)]; }
+      function glob(x, y) { return G ? (G[0] - x) / G[2] * 0.58 + (G[1] - y) / G[3] * 0.81 : 0; }
+      function lit(c, x, y, q) { return ((c[0] - x) / c[2] * 0.58 + (c[1] - y) / c[3] * 0.81) * (G ? 0.6 : 1) + glob(x, y) * 0.62 + (q - 0.5) * 0.36; }
+      function body(s) {
+        var j;
+        for (j = 0; j < cl.length; j++) (function (c, n) {
+          marks(s, c[0], c[1], c[2] * 0.98, c[3] * 0.98, c[2] * c[3] / (o.d || 30), { len: len * k, w: wd * k, seed: seed + n * 7 + 1, spread: 0.7,
+            col: function (x, y, q) { var l = lit(c, x, y, q); return l > 0.42 ? pal.lit : l > 0 ? pal.mid : l > -0.42 ? pal.mid2 : q < 0.45 ? pal.cool : pal.under; } });
+        })(cl[j], j);
+      }
+      for (i = 0; i < cl.length; i++) {                     // 1. the dark mass with a torn leafy edge: no clump keeps a clean contour
+        c = cl[i]; var r = stream(seed + i * 7 + 5), j, a, n = (c[2] + c[3]) * 0.6;
+        g.fillStyle = i % 3 === 1 ? pal.mid2 : pal.under; trace(g, P.blobPts(c[0], c[1], c[2] * 0.93, c[3] * 0.93, seed + i * 7, 17, 0.2), true); g.fill();
+        for (j = 0; j < n; j++) { a = r() * TAU; mark(g, c[0] + cos(a) * c[2] * (0.86 + r() * 0.24), c[1] + sin(a) * c[3] * (0.86 + r() * 0.24), len * (0.9 + r() * 0.7), wd * (0.8 + r() * 0.6), a + PI / 2 + (r() - 0.5) * 1.1); }
+      }
+      k = 1.35; pass(g, 'dry', body, bb);                    // 2. every leaf twice: wide and dry ...
+      k = 0.9; body(g);                                      //    ... then its loaded core
+      if (o.rim !== 0) for (i = 0; i < cl.length; i++) {     // 3. the lights, crowded on the sunny shoulder
+        c = cl[i];
+        marks(g, c[0] - c[2] * 0.42, c[1] - c[3] * 0.56, c[2] * 0.52, c[3] * 0.36, c[2] * c[3] / (o.rd || 90) * SS.clamp(0.55 + glob(c[0], c[1]) * 1.1, 0.12, 1.5), { len: len * 0.95, w: wd * 0.8, seed: seed + i * 7 + 2, spread: 0.7, ang: -0.6,
+          col: function (x, y, q) { return q < 0.62 ? pal.rim : pal.lit; } });
+      }
+    };
+
+    /* ---- FRAME: the soft dab (air, haze, lamp pools, steam). One cached 64 px sprite per colour ---- */
+    var dabC = {}, dabKeys = [], DAB_CAP = 64;
+    function dabSpr(col) {
+      var c = dabC[col], g, gr, q, old;
+      if (c) return c;
+      if (dabKeys.length >= DAB_CAP) { old = dabKeys.shift(); dabC[old].width = 0; delete dabC[old]; }
+      c = dabC[col] = mk(64, 64); dabKeys.push(col); g = c.getContext('2d'); gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); q = rgb(col).join(',');
+      gr.addColorStop(0, 'rgba(' + q + ',1)'); gr.addColorStop(0.3, 'rgba(' + q + ',.8)'); gr.addColorStop(0.62, 'rgba(' + q + ',.32)');
+      gr.addColorStop(0.85, 'rgba(' + q + ',.07)'); gr.addColorStop(1, 'rgba(' + q + ',0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      return c;
+    }
+    /** FRAME. one soft blob of colour, radii rx, ry, strength a (one drawImage; the sprite is made on a colour's first use) */
+    function dab(g, col, x, y, rx, ry, a) { ry = ry || rx; g.globalAlpha = a == null ? 1 : a; g.drawImage(dabSpr(col), x - rx, y - ry, rx * 2, ry * 2); g.globalAlpha = 1; }
+    P.dab = dab;
+    /** BAKE (sky and far plane only). an edgeless wet passage: n soft multiply dabs in the box, denser toward the top if `top` */
+    P.wet = function (g, x, y, w, h, col, a, n, seed, top) {
+      bk('wet');
+      var i, t, r = max(w, h);
+      g.globalCompositeOperation = 'multiply';
+      for (i = 0; i < n; i++) {
+        t = H(seed, i + 40); if (top) t *= t;
+        dab(g, col, x + w * H(seed, i), y + h * t, r * (0.12 + 0.14 * H(seed, i + 80)), h * (0.3 + 0.4 * H(seed, i + 120)), a * (0.5 + 0.5 * H(seed, i + 160)));
+      }
+      g.globalCompositeOperation = 'source-over';
+    };
+    /** BAKE (sky and far plane only). lifts a wash back toward paper with a soft edge: cloud tops, a sheen */
+    P.lift = function (g, x, y, rx, ry, a) { bk('lift'); dab(g, A.paper, x, y, rx, ry, a == null ? 0.6 : a); };
+    /** BAKE. the warm air of the sunny corner: soft cream dabs thickest toward the upper left of the box. Bake it small
+     *  (a quarter-size canvas loses nothing), blit it as its own pass and fade it with the sun. a = strength (1; keep the
+     *  blit at 15% or less of the picture) */
+    P.veil = function (g, x, y, w, h, seed, a) {
+      bk('veil');
+      var r = stream(seed || 300), i; a = a == null ? 1 : a;
+      for (i = 0; i < 26; i++) dab(g, A.veil, x - w * 0.05 + r() * w * 0.55 * r(), y - h * 0.06 + r() * h * 0.7 * r(), w * (0.17 + r() * 0.19), h * (0.24 + r() * 0.26), 0.075 * a);
+      for (i = 0; i < 5; i++) dab(g, A.veil, x + i * w * 0.18, y + h * (0.06 + i * 0.11), w * 0.08, h * 0.48, 0.05 * a);
+    };
+    /** BAKE. paper tooth over a finished picture, last, as plain tile copies (ten times cheaper than a pattern fill).
+     *  mul: true for opaque pictures (a multiply), else a two-tone grain kept inside the paint's alpha. a default 0.3 / 0.35 */
+    P.tooth = P.toothBlit = function (g, a, mulp) {
+      bk('tooth');
+      var m = g.getTransform(), x, y, w = g.canvas.width, h = g.canvas.height, t = mulp ? tToothMul : tToothA;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = mulp ? 'multiply' : 'source-atop'; g.globalAlpha = a == null ? (mulp ? 0.35 : 0.3) : a;
+      for (y = 0; y < h; y += T) for (x = shift; x < w; x += T) g.drawImage(t, x, y);
+      g.setTransform(m); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    };
+
+    /* ---- BAKE: sign-writer's letters. Brush strokes from a table, not a font: [advance, stroke, stroke...] in a box 1 tall ---- */
+    var GLYPH = {
+      A: [0.72, [0, 1, 0.36, 0, 0.72, 1], [0.16, 0.64, 0.56, 0.64]],
+      B: [0.64, [0, 1, 0, 0, 0.34, 0, 0.52, 0.12, 0.52, 0.36, 0.34, 0.48, 0, 0.48], [0.34, 0.48, 0.58, 0.62, 0.6, 0.86, 0.38, 1, 0, 1]],
+      C: [0.62, [0.58, 0.16, 0.36, 0, 0.12, 0.12, 0, 0.5, 0.12, 0.88, 0.36, 1, 0.6, 0.84]],
+      D: [0.66, [0, 0, 0, 1], [0, 0, 0.3, 0.02, 0.58, 0.22, 0.64, 0.5, 0.58, 0.8, 0.3, 0.98, 0, 1]],
+      E: [0.58, [0.5, 0, 0, 0, 0, 1, 0.52, 1], [0, 0.5, 0.4, 0.5]],
+      F: [0.54, [0.5, 0, 0, 0, 0, 1], [0, 0.5, 0.38, 0.5]],
+      G: [0.68, [0.6, 0.16, 0.36, 0, 0.12, 0.12, 0, 0.5, 0.12, 0.88, 0.36, 1, 0.62, 0.86, 0.62, 0.54, 0.36, 0.54]],
+      H: [0.68, [0, 0, 0, 1], [0.64, 0, 0.64, 1], [0, 0.5, 0.64, 0.5]],
+      I: [0.14, [0.07, 0, 0.07, 1]],
+      J: [0.5, [0.44, 0, 0.44, 0.74, 0.34, 0.94, 0.18, 1, 0.02, 0.88]],
+      K: [0.64, [0, 0, 0, 1], [0.58, 0, 0.02, 0.56], [0.2, 0.4, 0.62, 1]],
+      L: [0.56, [0, 0, 0, 1, 0.5, 1]],
+      M: [0.86, [0, 1, 0.04, 0, 0.42, 0.62, 0.8, 0, 0.84, 1]],
+      N: [0.7, [0, 1, 0, 0, 0.66, 1, 0.66, 0]],
+      O: [0.72, [0.36, 0, 0.1, 0.14, 0, 0.5, 0.1, 0.86, 0.36, 1, 0.62, 0.86, 0.72, 0.5, 0.62, 0.14, 0.36, 0]],
+      P: [0.6, [0, 1, 0, 0, 0.36, 0, 0.56, 0.14, 0.56, 0.38, 0.36, 0.52, 0, 0.52]],
+      Q: [0.72, [0.36, 0, 0.1, 0.14, 0, 0.5, 0.1, 0.86, 0.36, 1, 0.62, 0.86, 0.72, 0.5, 0.62, 0.14, 0.36, 0], [0.44, 0.72, 0.74, 1.04]],
+      R: [0.64, [0, 1, 0, 0, 0.36, 0, 0.56, 0.14, 0.56, 0.36, 0.36, 0.5, 0, 0.5], [0.3, 0.5, 0.6, 1]],
+      S: [0.6, [0.54, 0.14, 0.32, 0, 0.08, 0.1, 0.04, 0.32, 0.28, 0.48, 0.52, 0.64, 0.56, 0.86, 0.32, 1, 0.02, 0.86]],
+      T: [0.62, [0, 0, 0.62, 0], [0.31, 0, 0.31, 1]],
+      U: [0.66, [0, 0, 0, 0.72, 0.12, 0.94, 0.32, 1, 0.52, 0.94, 0.64, 0.72, 0.64, 0]],
+      V: [0.68, [0, 0, 0.34, 1, 0.68, 0]],
+      W: [0.94, [0, 0, 0.22, 1, 0.47, 0.3, 0.72, 1, 0.94, 0]],
+      X: [0.64, [0, 0, 0.64, 1], [0.62, 0, 0.02, 1]],
+      Y: [0.64, [0, 0, 0.32, 0.5, 0.64, 0], [0.32, 0.5, 0.32, 1]],
+      Z: [0.62, [0.02, 0, 0.6, 0, 0, 1, 0.62, 1]],
+      '0': [0.6, [0.3, 0, 0.08, 0.14, 0, 0.5, 0.08, 0.86, 0.3, 1, 0.5, 0.86, 0.58, 0.5, 0.5, 0.14, 0.3, 0]],
+      '1': [0.36, [0.02, 0.2, 0.26, 0, 0.26, 1]],
+      '2': [0.6, [0.04, 0.2, 0.22, 0.02, 0.42, 0.02, 0.56, 0.2, 0.52, 0.42, 0.02, 1, 0.6, 1]],
+      '3': [0.58, [0.04, 0.12, 0.28, 0, 0.5, 0.1, 0.52, 0.32, 0.3, 0.47, 0.54, 0.62, 0.56, 0.86, 0.32, 1, 0.02, 0.88]],
+      '4': [0.62, [0.44, 1, 0.44, 0, 0, 0.66, 0.6, 0.66]],
+      '5': [0.6, [0.52, 0, 0.1, 0, 0.04, 0.44, 0.3, 0.38, 0.54, 0.52, 0.56, 0.78, 0.34, 1, 0.02, 0.9]],
+      '6': [0.6, [0.5, 0.06, 0.28, 0, 0.1, 0.16, 0.02, 0.5, 0.06, 0.84, 0.28, 1, 0.5, 0.88, 0.56, 0.68, 0.46, 0.5, 0.26, 0.44, 0.06, 0.58]],
+      '7': [0.56, [0, 0, 0.56, 0, 0.2, 1]],
+      '8': [0.6, [0.3, 0.47, 0.1, 0.36, 0.08, 0.14, 0.3, 0, 0.52, 0.14, 0.5, 0.36, 0.3, 0.47, 0.06, 0.62, 0.04, 0.86, 0.3, 1, 0.56, 0.86, 0.54, 0.62, 0.3, 0.47]],
+      '9': [0.6, [0.54, 0.42, 0.34, 0.56, 0.14, 0.5, 0.04, 0.32, 0.1, 0.12, 0.32, 0, 0.54, 0.16, 0.58, 0.5, 0.5, 0.84, 0.32, 1, 0.1, 0.94]],
+      '$': [0.6, [0.54, 0.14, 0.32, 0, 0.08, 0.1, 0.04, 0.32, 0.28, 0.48, 0.52, 0.64, 0.56, 0.86, 0.32, 1, 0.02, 0.86], [0.3, -0.1, 0.3, 1.1]],
+      '\u00a2': [0.5, [0.46, 0.36, 0.26, 0.26, 0.06, 0.42, 0.04, 0.68, 0.24, 0.86, 0.46, 0.78], [0.26, 0.1, 0.24, 1.02]],
+      '.': [0.16, [0.06, 0.96, 0.07, 1]], ',': [0.18, [0.1, 0.9, 0.04, 1.14]], ':': [0.16, [0.06, 0.36, 0.07, 0.4], [0.06, 0.96, 0.07, 1]],
+      '!': [0.18, [0.08, 0, 0.08, 0.68], [0.08, 0.96, 0.09, 1]], "'": [0.2, [0.1, 0, 0.04, 0.26]],
+      '?': [0.54, [0.04, 0.2, 0.2, 0.02, 0.4, 0.04, 0.5, 0.22, 0.42, 0.42, 0.26, 0.54, 0.26, 0.7], [0.26, 0.96, 0.27, 1]],
+      '&': [0.74, [0.7, 1, 0.2, 0.3, 0.2, 0.12, 0.34, 0, 0.48, 0.12, 0.46, 0.3, 0.06, 0.66, 0.06, 0.86, 0.26, 1, 0.48, 0.92, 0.7, 0.56]],
+      '-': [0.4, [0.02, 0.56, 0.38, 0.56]], '+': [0.5, [0, 0.54, 0.5, 0.54], [0.25, 0.3, 0.25, 0.78]], '/': [0.46, [0.44, 0, 0.02, 1]],
+      '%': [0.74, [0.62, 0, 0.1, 1], [0.14, 0.04, 0.04, 0.16, 0.14, 0.3, 0.26, 0.18, 0.14, 0.04], [0.6, 0.7, 0.5, 0.82, 0.6, 0.96, 0.72, 0.84, 0.6, 0.7]],
+      ' ': [0.36]
+    };
+    function glyph(ch) {
+      var gl = GLYPH[ch] || GLYPH[ch.toUpperCase()];
+      if (!gl) { if (!warned['glyph' + ch]) { warned['glyph' + ch] = 1; console.warn('[SS.Paint] no brush letter for "' + ch + '": add it to GLYPH in js/paint.js'); } gl = GLYPH[' ']; }
+      return gl;
+    }
+    /** the width text() will take, in the units of `size` (pure: no canvas, no measureText) */
+    P.textW = function (str, size) { var i, w = 0; str = String(str); for (i = 0; i < str.length; i++) w += (glyph(str.charAt(i))[0] + 0.2) * size; return w - 0.2 * size; };
+    function letters(g, str, x, y, size, col, lw, seed, jit, ox, oy) {
+      var i, k, j, gl, st, c, s, sx, dy, rot, px, py;
+      g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = col; g.lineWidth = lw;
+      for (i = 0; i < str.length; i++) {
+        gl = glyph(str.charAt(i)); dy = (H(seed, i) - 0.5) * 0.09 * size * jit; rot = (H(seed, i + 40) - 0.5) * 0.09 * jit; sx = 1 + (H(seed, i + 80) - 0.5) * 0.12 * jit; c = cos(rot); s = sin(rot);
+        for (k = 1; k < gl.length; k++) {
+          st = gl[k]; g.beginPath();
+          for (j = 0; j < st.length; j += 2) {
+            px = st[j] * size * sx; py = (st[j + 1] - 1) * size;
+            if (j) g.lineTo(x + px * c - py * s + ox, y + dy + px * s + py * c + oy); else g.moveTo(x + px * c - py * s + ox, y + dy + px * s + py * c + oy);
+          }
+          g.stroke();
+        }
+        x += (gl[0] * sx + 0.2) * size;
+      }
+    }
+    /** LETTERING for signs, stamps and badges: every letter is brush strokes, with a block shade behind. (x, y) = left end of
+     *  the baseline. Lower case is drawn as capitals. Returns the width.
+     *  o = { size (units, 12), fill (ink), block: the shade's colour (default shaded(fill, 1.3); 0 = none), bold: stroke
+     *        weight as a part of size (0.17), jitter: 0..1 the hand (1), seed, align: 'left' | 'center' | 'right' } */
+    P.text = function (g, str, x, y, o) {
+      bk('text'); o = o || {}; str = String(str);
+      var size = o.size || 12, fill = o.fill || A.ink, w = P.textW(str, size), seed = o.seed || 3, jit = o.jitter == null ? 1 : o.jitter, lw = size * (o.bold || 0.17);
+      if (o.align === 'center') x -= w / 2; else if (o.align === 'right') x -= w;
+      if (o.block !== 0 && o.block !== false) letters(g, str, x, y, size, o.block || shaded(fill, 1.3), lw, seed, jit, size * 0.07, size * 0.085);
+      letters(g, str, x, y, size, fill, lw, seed, jit, 0, 0);
+      return w;
+    };
+    /* FRAME. live numbers (the price, a count, the clock) in the same brush letters, from cached glyph sprites */
+    var glyC = {}, glyKeys = [], GLY_CAP = 200;
+    function glyphSpr(ch, px, fill, block, bold) {
+      var k = ch + px + fill + block + bold, s = glyC[k], gl, g, c, pad, old;
+      if (s) return s;
+      if (glyKeys.length >= GLY_CAP) { old = glyKeys.shift(); glyC[old].c.width = 0; delete glyC[old]; }
+      gl = glyph(ch); pad = Math.ceil(px * (bold + 0.1)) + 1;
+      c = mk(gl[0] * px + pad * 2, px * 1.3 + pad * 2); g = c.getContext('2d');
+      if (block) letters(g, ch, pad, pad + px * 1.1, px, block, px * bold, ch.charCodeAt(0), 0.6, px * 0.07, px * 0.085);
+      letters(g, ch, pad, pad + px * 1.1, px, fill, px * bold, ch.charCodeAt(0), 0.6, 0, 0);
+      glyKeys.push(k);
+      return (glyC[k] = { c: c, pad: pad / px, w: c.width / px, h: c.height / px });
+    }
+    /** FRAME. draws `str` with its baseline's left end at (x, y), `size` units tall; returns the width. One drawImage per
+     *  character; a sprite is painted the first time a character is seen at a size and colour.
+     *  style = { fill (ink), block: shade colour (none), bold (0.17), align: 'left' | 'center' | 'right',
+     *            z: device px per unit of ctx (default SS.view.dpr): pass the scale you draw at, or the letters blur } */
+    P.glyphs = function (ctx, str, x, y, size, style) {
+      style = style || {}; str = String(str);
+      var z = style.z || (SS.view && SS.view.dpr) || 1, px = max(4, round(size * z)), fill = style.fill || A.ink, block = style.block || '', bold = style.bold || 0.17, w = P.textW(str, size), i, s, ch;
+      if (style.align === 'center') x -= w / 2; else if (style.align === 'right') x -= w;
+      for (i = 0; i < str.length; i++) {
+        ch = str.charAt(i);
+        if (ch !== ' ') { s = glyphSpr(ch, px, fill, block, bold); ctx.drawImage(s.c, x - s.pad * size, y - (1.1 + s.pad) * size, s.w * size, s.h * size); }
+        x += (glyph(ch)[0] + 0.2) * size;
+      }
+      return w;
+    };
+
+    /* ---- BAKE: light on a finished sprite ---- */
+    /** rows of bowed strokes in one direction: the chalk scumble that carries the light across cloth and hair */
+    function strokes(s, w, h, o) {
+      var r = stream(o.seed || 1), ca = cos(o.ang), sa = sin(o.ang), dg = sqrt(w * w + h * h) / 2 + o.len, cx = w / 2, cy = h / 2, u, v, L, x, y, bow;
+      s.lineCap = 'round';
+      for (v = -dg; v < dg; v += o.gap * (0.7 + 0.6 * r())) {
+        for (u = -dg + r() * o.len; u < dg; u += L * (0.72 + 0.4 * r())) {
+          L = o.len * (0.55 + 0.9 * r());
+          x = cx + u * ca - v * sa + (r() - 0.5) * o.gap * 0.5; y = cy + u * sa + v * ca + (r() - 0.5) * o.gap * 0.5;
+          if (x < -L || x > w + L || y < -L || y > h + L || r() < 0.3) { r(); r(); continue; }
+          s.strokeStyle = o.col(x + L * ca / 2, y + L * sa / 2, r());
+          s.lineWidth = o.w * (0.65 + 0.7 * r()); s.globalAlpha = 0.72 + 0.28 * r();
+          bow = (r() - 0.5) * 0.16 * L;
+          s.beginPath(); s.moveTo(x, y); s.quadraticCurveTo(x + L * ca / 2 - sa * bow, y + L * sa / 2 + ca * bow, x + L * ca, y + L * sa); s.stroke();
+        }
+      }
+      s.globalAlpha = 1;
+    }
+    /** LIGHT ON A LIVING SPRITE, after it is painted: the outermost band of the silhouette breaks up like a dry brush, the
+     *  form turns warm toward the sun (upper left) and violet away from it, a light scumble crosses it in the hand's one
+     *  diagonal, and the sun side gets a warm rim. No halo: set the rim per material.
+     *  o = { rim: 0..1 strength of the sun-side rim (1; skin about 0.6, dark hair 0, anything at night 0), rimHex,
+     *        tex: scumble strength (0.17; clothes and hair only: 0 on skin), shade: the cool turn (0.27; 0 = flat, rim only),
+     *        crumb: CSS px of edge that crumbles (0.55; 0 = keep the edge), w: rim width in CSS px (1.5) } */
+    P.lightSprite = function (c, o) {
+      bk('lightSprite'); o = o || {};
+      var g = c.getContext('2d'), w = c.width, h = c.height, d = (o.w || 1.5) * P.px, rim = o.rimHex || A.rim, ra = o.rim == null ? 1 : o.rim, e;
+      scratch(w, h);
+      if (o.crumb !== 0) {                                   // the dry edge
+        e = max(1, round((o.crumb || 0.55) * P.px));
+        clean(TC); TC.clearRect(0, 0, w, h); TC.drawImage(c, 0, 0);
+        TC.globalCompositeOperation = 'destination-in'; TC.drawImage(c, e, 0); TC.drawImage(c, -e, 0); TC.drawImage(c, 0, e); TC.drawImage(c, 0, -e);
+        clean(SC); SC.clearRect(0, 0, w, h); SC.drawImage(c, 0, 0);
+        SC.globalCompositeOperation = 'destination-out'; SC.drawImage(TCc, 0, 0, w, h, 0, 0, w, h); SC.fillStyle = pat(SC, masks.dry); SC.fillRect(0, 0, w, h);
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(SCc, 0, 0, w, h, 0, 0, w, h); g.restore();
+      }
+      function band(dx, dy, col, a, den) {                   // the sprite's alpha minus its own shifted alpha: a band on one side
+        clean(TC); TC.clearRect(0, 0, w, h); TC.drawImage(c, 0, 0);
+        TC.globalCompositeOperation = 'destination-out'; TC.drawImage(c, dx, dy); TC.drawImage(c, dx, dy);
+        TC.globalCompositeOperation = 'source-in'; TC.fillStyle = col; TC.fillRect(0, 0, w, h);
+        if (den) { TC.globalCompositeOperation = 'destination-in'; TC.fillStyle = pat(TC, masks[den]); TC.fillRect(0, 0, w, h); }
+        g.globalAlpha = a; g.drawImage(TCc, 0, 0, w, h, 0, 0, w, h);
+      }
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop';
+      if (o.shade !== 0) {
+        dab(g, rim, w * 0.2, h * 0.18, w * 0.62, h * 0.6, 0.2);                           // the form turns to the sun ...
+        dab(g, A.shadeDeep, w * 0.88, h * 0.84, w * 0.64, h * 0.74, o.shade || 0.27);     // ... and away from it
+        if (o.tex !== 0) {
+          clean(TC); TC.clearRect(0, 0, w, h);
+          strokes(TC, w, h, { ang: -0.95, gap: 4.6 * P.px, len: 15 * P.px, w: 3.2 * P.px, seed: w * 3 + h, col: function (x, y, q) { return (x / w + y / h) / 2 + (q - 0.5) * 0.5 < 0.5 ? rim : '#6a64b0'; } });
+          TC.globalCompositeOperation = 'destination-in'; TC.fillStyle = pat(TC, masks.dry); TC.fillRect(0, 0, w, h);
+          g.globalAlpha = o.tex == null ? 0.17 : o.tex; g.drawImage(TCc, 0, 0, w, h, 0, 0, w, h);
+        }
+        band(-d * 1.9, -d * 1.3, A.shadeDeep, 0.3, null);                                 // the cool core on the far side
+      }
+      if (ra > 0) { band(d * 3, d * 2.1, rim, 0.5 * ra, 'dry'); band(d * 1.4, d, rim, ra, 'full'); }   // the warm rim: a wide breath, then the loaded edge
+      g.restore(); g.globalAlpha = 1;
+    };
+    /** RE-LIGHT: draws `src` into g (a canvas of the same size) toned for the light L = Paint.light(env), or L.p for people:
+     *  a multiply by L.mul at strength k, kept inside src's own alpha, then a lift toward L.lift at L.liftA * k.
+     *  The one way art is re-lit. opaque: true skips the edge work for a picture with no alpha (2 blits instead of 7) */
+    P.tone = function (g, src, L, k, opaque) {
+      bk('tone'); k = k == null ? 1 : k;
+      var w = src.width, h = src.height, i;
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.drawImage(src, 0, 0);
+      if (L && L.mul && k > 0) {
+        // a multiply fills the uncovered part of a half-covered pixel with its own colour: thicken soft edges first (the
+        // colour stays, alpha goes toward 1), multiply, then cut back to the true alpha, or dark art gets a pale fringe at night
+        if (!opaque) { g.globalCompositeOperation = 'source-over'; for (i = 0; i < 4; i++) g.drawImage(g.canvas, 0, 0); }
+        g.globalCompositeOperation = 'multiply'; g.globalAlpha = k; g.fillStyle = L.mul; g.fillRect(0, 0, w, h);
+        if (!opaque) { g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1; g.drawImage(src, 0, 0); }
+      }
+      if (L && L.liftA > 0 && k > 0) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = L.liftA * k; g.fillStyle = L.lift; g.fillRect(0, 0, w, h); }
+      g.restore();
+    };
+    /** the opaque paper tile as a data URL, for CSS (--paper-tex), so the page and the canvas share one paper.
+     *  px = the tile's size in device px (192 x the pixel density; rounded up to fit the grain); a = how strong the tooth
+     *  is (0.5: behind text it has to stay quiet; a scene's own tooth is 0.35). Touches `document` only when called */
+    var paperC = {};
+    P.paperURL = function (px, a) {
+      var ts = max(1, round((px || 192) / 192)), S = Math.ceil((px || 192) / (16 * ts)) * 16 * ts, k = a == null ? 0.5 : a, th, pp, tt;
+      if (paperC[S + '|' + k]) return paperC[S + '|' + k];
+      th = toothField(S, ts); pp = rgb(A.paper);
+      return (paperC[S + '|' + k] = tile(S, function (i) { tt = 255 + (th[i] * 44 - 17) * k; return [pp[0] * min(255, tt + 4 * k) / 255, pp[1] * min(255, tt + k) / 255, pp[2] * min(255, tt - 5 * k) / 255, 255]; }).toDataURL('image/png'));
+    };
+
+    /* ---- FRAME ---- */
+    /** FRAME. the contact shadow under anything standing on the ground: x, y = where it touches (screen px), w = its width.
+     *  env = SS.env (dayT and weather decide the stretch and strength). Cheap: one ellipse fill, no blur.
+     *  Today's look, unchanged; the palette commit swaps in the violet sprite. SS.ART.shadow forwards here. */
+    P.shadow = function (ctx, x, y, w, env) {
+      var L = SS.light(env ? env.dayT : 0.5), wet = env && env.weather ? (env.weather.wet || 0) : 0;
+      var a = (0.2 - 0.08 * L.night) * (1 - 0.6 * wet), lean = (1 - L.sun) * 0.35 * (1 - L.night);
+      if (a <= 0.01) return;
+      ctx.save();
+      ctx.fillStyle = 'rgba(27,31,59,' + a.toFixed(3) + ')';
+      ctx.beginPath(); ctx.ellipse(x + w * lean * 0.5, y, w * (0.5 + lean * 0.3), Math.max(2, w * 0.13), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    /** FRAME. a limb, a hair tail, a stream: anything drawn live. pts = [x0, y0, jx, jy, x1, y1]: a soft bend that passes
+     *  through the joint. Two strokes at most: SS.ART.rim(hex) at w + 1.6, then hex at w. far = one stroke (the far-side
+     *  limb). Round caps. No ink. */
+    P.limb = function (ctx, pts, w, col, far) {
+      var cx = 2 * pts[2] - (pts[0] + pts[4]) / 2, cy = 2 * pts[3] - (pts[1] + pts[5]) / 2;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); ctx.quadraticCurveTo(cx, cy, pts[4], pts[5]);
+      if (!far) { ctx.strokeStyle = SS.ART.rim(col); ctx.lineWidth = w + 1.6; ctx.stroke(); }
+      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+    };
+    /** FRAME. THE ONE CLOCK FOR LIGHT. Every cache that keys on light uses this, so they all flip on the same frame.
+     *  -> { q: the bucket (0 day, 1 golden: warm >= 0.35 and night < 0.3, 2 dusk: night 0.3..0.7, 3 night),
+     *       night, warm, sun (as SS.light), wet,
+     *       mul: the town's multiply colour, golden x night x rain, each channel in 32 steps (null = daylight, no tone),
+     *       lift, liftA: the night's own colour laid over at that strength,
+     *       key: changes exactly when the town's tone does (a cache key),
+     *       pmul: the multiply for people, the stand and vehicles, by bucket only (null by day; rain never tones them),
+     *       p: { mul, lift, liftA, key } the same shape for people, ready for Paint.tone(g, src, L.p) }
+     *  The same object comes back until the hour or the weather moves. */
+    var PM = [null, '#ffe9cc', '#cfc6e6', '#a9a3d6'], LG = [255, 220, 174], LN = [125, 120, 184], LR = [180, 177, 207], LS = [159, 156, 192];
+    var lastL = null, l0, l1, l2;
+    P.light = function (env) {
+      var dayT = env ? env.dayT : 0.5, wx = env && env.weather, wet = wx ? wx.wet || 0 : 0, storm = wx ? wx.storm || 0 : 0;
+      if (lastL && dayT === l0 && wet === l1 && storm === l2) return lastL;
+      var L = SS.light(dayT), n = L.night, q = n >= 0.7 ? 3 : n >= 0.3 ? 2 : L.warm >= 0.35 ? 1 : 0, gk = 0.75 * L.warm, rk = SS.lerp(min(wet, 0.7), 0.8, storm), c = [], i, v, la;
+      for (i = 0; i < 3; i++) {
+        v = SS.lerp(255, LG[i], gk) * SS.lerp(255, LN[i], n) / 255 * SS.lerp(255, SS.lerp(LR[i], LS[i], storm), rk) / 255;
+        c[i] = round(round(v / 255 * 31) / 31 * 255);
+      }
+      la = round(0.16 * n * 64) / 64;
+      l0 = dayT; l1 = wet; l2 = storm;
+      return (lastL = { q: q, night: n, warm: L.warm, sun: L.sun, wet: wet, mul: c[0] + c[1] + c[2] === 765 ? null : hex(c[0], c[1], c[2]), lift: A.lift, liftA: la,
+        key: q + '.' + c.join('.') + '.' + la * 64, pmul: PM[q], p: { mul: PM[q], lift: A.lift, liftA: q === 3 ? 0.08 : 0, key: 'p' + q } });
+    };
+
+    /** what the kit holds right now: { tiles, colourTiles, dabs, glyphs, MB } (for the gallery and the memory probe) */
+    P.stats = function () {
+      var px = 0, k, n = 0;
+      [SCc, TCc].forEach(function (c) { if (c) px += c.width * c.height; });
+      for (k in sets) { px += 8 * T * T; n += 8; }
+      for (k in tiles) px += T * T;
+      for (k in dabC) px += 64 * 64;
+      for (k in glyC) px += glyC[k].c.width * glyC[k].c.height;
+      return { tiles: n, colourTiles: tileKeys.length, dabs: dabKeys.length, glyphs: glyKeys.length, MB: +(px * 4 / 1048576).toFixed(2) };
+    };
+    P.GLYPHS = Object.keys(GLYPH).join('');
+    return P;
+  })());
+})();
