@@ -23,8 +23,8 @@ From a shell: <code>node tools/audio-check.js --out=some/folder</code> (see that
 
 <script>
 /* The engine takes Math.random once, at load (var rnd = Math.random). Replacing it here, before audio.js loads, with a seeded
-   generator makes every render the same bytes on every run; reseed(label) restarts it before each render, so adding or
-   reordering renders never changes another one. */
+   generator makes every render come out the same on every run (to 0.001 dB); reseed(label) restarts it before each render,
+   so adding or reordering renders never changes another one. */
 (function () {
   var s = 1;
   Math.random = function () {
@@ -283,7 +283,8 @@ document.write('<script src="' + JS_DIR + 'audio.js"><\/script><script src="' + 
   }
   /** A render driven like the live game: the context stops every 80 ms and tick(now, n) schedules the next quarter second,
    *  so voices end and free their slots exactly as they do live (scheduling it all up front would hit the 96-voice cap). */
-  async function renderTicked(sec, setup, tick) {
+  async function renderTicked(sec, seed, setup, tick) {
+    reseed(seed);                                       // before makeMix: it fills the mixer's noise buffer from the same generator
     var c = newCtx(sec), m = A.makeMix(c), S = setup(m), st = { n: 0, sum: 0, all: [], live: 0, fx: 0, liveSum: 0 }, k, t0;
     function step(now) {
       var a = performance.now(), d;
@@ -300,9 +301,8 @@ document.write('<script src="' + JS_DIR + 'audio.js"><\/script><script src="' + 
     st.all.sort(function (a, b) { return a - b; });
     return { S: S, L: ch[0], R: ch[1], wall: wall, tickAvg: st.sum / st.n, tickP99: st.all[Math.floor(st.n * 0.99)], tickWorst: st.all[st.n - 1], liveAvg: st.liveSum / st.n, live: st.live, fx: st.fx, nodes: c.nodes, sources: c.sources };
   }
-  function musicSetup(th, solo, seedLabel) {
+  function musicSetup(th, solo) {
     return function (m) {
-      reseed(seedLabel);
       var mood = A.moods.indexOf(th[1]) >= 0 ? th[1] : 'day', mu = A.musicCreate(m, mood, 20240607), k;
       if (A.musicTheme && A.moods.indexOf(th[1]) < 0) A.musicTheme(mu, th[1], 0);
       A.parade(!!th[4]);
@@ -318,12 +318,12 @@ document.write('<script src="' + JS_DIR + 'audio.js"><\/script><script src="' + 
     if (n % 6 === 0) A.musicTint(S.mu, S.th[2], S.th[3], now);
   }
   async function renderTheme(th) {
-    var seed = 'theme:' + th[0], R = await renderTicked(THEME_SEC, musicSetup(th, null, seed), musicTick), r = analyse(R.L, R.R), b, l, mu = R.S.mu;
+    var seed = 'theme:' + th[0], R = await renderTicked(THEME_SEC, seed, musicSetup(th, null), musicTick), r = analyse(R.L, R.R), b, l, mu = R.S.mu;
     r.name = th[0]; r.live = R.live; r.tickAvg = R.tickAvg; r.tickP99 = R.tickP99; r.tickWorst = R.tickWorst; r.nodesPerSec = R.nodes / THEME_SEC;
     keep('theme-' + th[0], R.L, R.R, 0, R.L.length);
     if (mu.part && mu.part.bass && mu.part.lead) {      // audio-plan 9.2: in the phone profile, the bass part's 150-500 Hz against the lead
-      b = await renderTicked(THEME_SEC, musicSetup(th, 'bass', seed), musicTick);
-      l = await renderTicked(THEME_SEC, musicSetup(th, 'lead', seed), musicTick);
+      b = await renderTicked(THEME_SEC, seed, musicSetup(th, 'bass'), musicTick);
+      l = await renderTicked(THEME_SEC, seed, musicSetup(th, 'lead'), musicTick);
       b = biquad(biquad(phone(b.L.map(function (v, i) { return (v + b.R[i]) / 2; })), HP150), LP500);
       l = phone(l.L.map(function (v, i) { return (v + l.R[i]) / 2; }));
       r.bass = db10(ms(b, 0, b.length) / (ms(l, 0, l.length) || 1e-20));
@@ -331,21 +331,21 @@ document.write('<script src="' + JS_DIR + 'audio.js"><\/script><script src="' + 
     A.parade(false);
     return r;
   }
-  function ambSetup(T) { return function (m) { reseed('amb'); var a = A.ambCreate(m); A.ambSet(a, T, 0, true); return { a: a, T: T }; }; }
+  function ambSetup(T) { return function (m) { var a = A.ambCreate(m); A.ambSet(a, T, 0, true); return { a: a, T: T }; }; }
   function ambTick(S, m, now, n) { if (n % 6 === 0) A.ambSet(S.a, S.T, now); A.ambRun(S.a, now, now + 0.25); }
   async function renderAmb(row) {
-    var R = await renderTicked(AMB_SEC, ambSetup(row[1]), ambTick), r = analyse(R.L, R.R);
+    var R = await renderTicked(AMB_SEC, 'amb:' + row[0], ambSetup(row[1]), ambTick), r = analyse(R.L, R.R);
     r.name = row[0]; r.live = R.live; r.sources = R.sources; r.tickAvg = R.tickAvg; r.tickP99 = R.tickP99; r.tickWorst = R.tickWorst;
     keep('amb-' + row[0], R.L, R.R, 0, R.L.length);
     return r;
   }
-  /** The busy day. parts: any of 'm' music, 'a' ambience, 'x' effects; '' renders nothing (the cost of the stops alone). */
+  /** The busy day. parts: any of 'm' music, 'a' ambience, 'x' effects; '' renders nothing (the cost of the stops alone).
+   *  The stems are the same scene with one part playing, not exact components of the mix: all parts draw on one random generator. */
   function renderBusy(parts) {
     var day = ['day', 'day', 0, false, false];
-    return renderTicked(BUSY_SEC, function (m) {
-      reseed('busy');
+    return renderTicked(BUSY_SEC, 'busy', function (m) {
       var S = { i: 0, th: day };
-      if (parts.indexOf('m') >= 0) S.mu = musicSetup(day, null, 'busy')(m).mu;
+      if (parts.indexOf('m') >= 0) S.mu = musicSetup(day, null)(m).mu;
       if (parts.indexOf('a') >= 0) { S.a = A.ambCreate(m); S.T = BUSY_AMB; A.ambSet(S.a, S.T, 0, true); }
       return S;
     }, function (S, m, now, n) {

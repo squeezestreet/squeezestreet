@@ -65,14 +65,14 @@ function compare(base, now) {
 
 (async () => {
   let target, port;
-  for (let i = 0; i < 150 && !target; i++) {            // a busy machine can take Chrome many seconds to open its port
+  for (let i = 0; i < 600 && !target; i++) {            // an overloaded machine can take Chrome a minute to open its port
     try {
       port = port || fs.readFileSync(path.join(DIR, 'DevToolsActivePort'), 'utf8').split('\n')[0];
       target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
     } catch (e) { /* not up yet */ }
     if (!target) await sleep(200);
   }
-  if (!target) throw new Error('Chrome did not open a page within 30 s' + (port ? ' (port ' + port + ' answered, no page)' : ' (no debugging port)'));
+  if (!target) throw new Error('Chrome did not open a page within 2 minutes' + (port ? ' (port ' + port + ' answered, no page)' : ' (no debugging port)'));
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
   ws.onmessage = (m) => {
@@ -88,7 +88,7 @@ function compare(base, now) {
   await send('Runtime.enable'); await send('Page.enable');
   await send('Page.navigate', { url: 'file://' + path.join(__dirname, 'audio-check.html') });
   let ready = false;
-  for (let i = 0; i < 50 && !(ready = await evalJS('typeof AudioCheck === "object"').catch(() => false)); i++) await sleep(200);
+  for (let i = 0; i < 300 && !(ready = await evalJS('typeof AudioCheck === "object"').catch(() => false)); i++) await sleep(200);
   if (!ready) throw new Error('tools/audio-check.html did not load:\n' + errors.join('\n'));
   if (abArg) {
     let dir = abArg;
