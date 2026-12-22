@@ -6,6 +6,7 @@
 <title>SS.Paint Gallery</title>
 <!-- The painter's reference for "Gouache in Lemon Light". Open the file in a browser, or shoot it with tools/play.js.
        1. SEVEN SWATCHES   the recipes every painter copies: each is one function below, printed under its picture
+                           (the seventh, one person at three sizes, is the game's own rig: there is one person design)
        2. THE PROOF        the sign-writer's letters at 12, 20 and 40 px, for the art director
        3. THE LOOK-DEV SHEET FRAME   today's cast from js/actors-people.js: silhouettes, each place's ground, expressions
        4. EVERY FUNCTION   of SS.Paint (js/paint.js) on a 240 x 150 swatch, with what it costs
@@ -270,88 +271,16 @@
     P.tooth(g, 0.5, true);                                     // an opaque picture: the tooth is a multiply
   }
 
-  /* ONE PERSON, baked as one sprite at any size, then lit. Units: feet at y = 0, up is -y, she faces +x, 104 units tall.
-     People are NEVER wobbled (amp 0) and the kit's tiles are never spent on them: every shape is a plain cut fill
-     (ragPx 0, tracks 0), and Paint.lightSprite then gives the whole sprite its dry edge, its brush tracks on cloth and
-     hair (never on skin), the sun-side rim per material and the cool core. One ownable thing each: hers is the bun and the tote. */
-  function personSprite(size, dpr) {
-    var ppu = size / 104 * dpr, c = document.createElement('canvas'), g, r = 11.5, hx = 1, hy = -89, fx = r * 0.16, i;
-    var skin = '#b97e56', hair = '#3d2b33', dress = '#4f9aa3', bag = PAL.coral, shoe = '#5b4a7a', flat = { ragPx: 0, amp: 0, tracks: 0, soft: true };
-    var small = r * 2 * size / 104 < 9;                        // a head under 9 CSS px: two eyes, brows and a mouth, nothing else
-    c.width = Math.ceil(64 * ppu); c.height = Math.ceil(114 * ppu); g = c.getContext('2d');
-    g.setTransform(ppu, 0, 0, ppu, 31 * ppu, 109 * ppu); P.begin(g, ppu, 0, dpr);
-    function fill(pts, col, turn, hard) { return P.paint(g, pts, col, { ragPx: 0, amp: 0, tracks: 0, soft: !hard, turn: turn || 0 }); }
-    function shoeAt(x, col) { fill([x - 4.6, -1.6, x + 9.6, -1.8, x + 9.4, 0.8, x - 4.4, 1], ART.shade(col, 0.6)); fill([x - 4.4, -5, x + 2.6, -5.4, x + 8.6, -3.2, x + 9.6, -0.9, x - 4.6, -0.7], col); }   // a bean shoe on a darker sole
-    // back to front. The far limbs are one stroke in the skin's shade; near limbs bend through the joint (Paint.limb)
-    P.limb(g, [-3.5, -40, -4.2, -22, -5, -5], 6, P.shaded(skin, 0.8), true); shoeAt(-7, ART.shade(shoe, 0.3));
-    P.limb(g, [-7.5, -71, -12.6, -58, -9.5, -46], 5, P.shaded(skin, 0.8), true);
-    P.limb(g, [3.5, -40, 4.6, -22, 5, -5], 6.4, skin); shoeAt(3, shoe);
-    var dressPts = fill([-9.5, -71, -4, -76.5, 5, -76.5, 10.5, -71, 12, -52, 15.6, -33, -14.6, -32, -11, -52], dress);                           // no turn here: on a figure lightSprite lays the cool side
-    fill([-3.2, -77, 4.6, -77, 0.8, -70.4], PAL.paper, 0, true);                                                                              // the collar
-    P.limb(g, [12.4, -47, 9.6, -42, 6.6, -37], 1.3, ART.shade(bag, 0.5), true); P.limb(g, [12.4, -47, 15.4, -42, 18, -37.4], 1.3, ART.shade(bag, 0.5), true);
-    var bagPts = fill([4.4, -38, 19.6, -38.6, 21, -19, 3.4, -18.4], bag, 0.22, true);
-    P.limb(g, [5, -31, 12, -31.6, 20, -32], 2.2, PAL.leaf, true);                                                                             // the tote's stripe
-    fill(P.blobPts(9.6, -70.4, 5.4, 4.8, 3, 9, 0.04), dress);                                                                                 // the sleeve
-    P.limb(g, [9.4, -70, 15.6, -59, 12.2, -48], 5.6, skin);
-    fill(P.blobPts(12.3, -46.2, 3.1, 3.7, 5, 9, 0.04), skin); fill(P.blobPts(9.7, -47.4, 1.5, 2.1, 6, 7, 0.04), skin);                        // a mitten hand and its thumb
-    P.limb(g, [0.6, -79, 0.7, -76.5, 0.8, -74], 5.6, P.shaded(skin, 0.6), true);                                                              // the neck, in shade
-    var hairPts = fill(P.blobPts(hx - 1.8, hy - 1, r * 1.1, r * 1.06, 7, 12, 0.03), hair, 0.2);
-    var bunPts = fill(P.blobPts(hx - 5.4, hy - r * 1.3, 6.6, 5.6, 8, 10, 0.05), hair, 0.2);
-    fill(P.blobPts(hx - 2.4, hy - r * 0.94, 3.2, 1.7, 9, 8, 0.05), PAL.coral);                                                                // the scrunchie
-    function F(a) { for (i = 0; i < a.length; i += 2) { a[i] = hx + a[i] * r; a[i + 1] = hy + a[i + 1] * r; } return a; }
-    var facePts = fill(F([-0.92, -0.2, -0.66, -0.84, 0, -1.0, 0.74, -0.82, 1.04, -0.2, 1.1, 0.36, 0.84, 0.86, 0.3, 1.12, -0.3, 1.0, -0.84, 0.5]), skin, 0.14);   // not a circle: a full cheek, a chin set forward
-    var fringePts = fill(F([-1.0, 0.16, -1.06, -0.5, -0.5, -1.0, 0.25, -1.08, 0.86, -0.74, 1.02, -0.3, 0.56, -0.56, 0.06, -0.5, -0.42, -0.36, -0.74, -0.04]), hair);
-    // the face: eyes are TALL ink beans (never circles), brows, a mouth; from 9 px up a nose shade and an uneven blush
-    fill(P.blobPts(hx + fx - r * 0.36, hy + r * 0.12, r * 0.085, r * 0.135, 2, 8, 0.03), PAL.ink); fill(P.blobPts(hx + fx + r * 0.4, hy + r * 0.12, r * 0.085, r * 0.135, 3, 8, 0.03), PAL.ink);
-    P.limb(g, [hx + fx - r * 0.5, hy - r * 0.16, hx + fx - r * 0.36, hy - r * 0.22, hx + fx - r * 0.22, hy - r * 0.18], r * 0.075, hair, true);
-    P.limb(g, [hx + fx + r * 0.26, hy - r * 0.2, hx + fx + r * 0.4, hy - r * 0.25, hx + fx + r * 0.54, hy - r * 0.17], r * 0.075, hair, true);
-    P.limb(g, [hx + fx - r * 0.16, hy + r * 0.5, hx + fx + r * 0.06, hy + r * 0.62, hx + fx + r * 0.3, hy + r * 0.46], r * 0.07, ART.mix(skin, '#7a2a2a', 0.7), true);
-    if (!small) {
-      P.limb(g, [hx + fx + r * 0.08, hy + r * 0.16, hx + fx + r * 0.2, hy + r * 0.26, hx + fx + r * 0.06, hy + r * 0.32], r * 0.055, ART.rim(skin), true);
-      g.globalAlpha = 0.28; fill(P.blobPts(hx + fx + r * 0.62, hy + r * 0.42, r * 0.22, r * 0.15, 4, 7, 0.3), PAL.coral); fill(P.blobPts(hx + fx - r * 0.56, hy + r * 0.44, r * 0.17, r * 0.13, 5, 7, 0.3), PAL.coral); g.globalAlpha = 1;
-      fill(P.blobPts(hx - r * 0.86, hy + r * 0.5, 1.1, 1.3, 6, 7, 0.05), PAL.gold);                                                             // an earring
-    }
-    // THE LIGHT, per material. The base values are for the dress (mid clothes: rim 0.5, scumble 0.17); skin is calmer and
-    // dimmer (rim 0.35, no scumble), dark hair takes NO rim at all, the bag is cloth again
-    P.lightSprite(c, { rim: 0.5, tex: 0.17, mat: [
-      { pts: [-16, -46, 16, -46, 16, 2, -16, 2], rim: 0.3, tex: 0.1 },                                         // legs and shoes
-      { pts: [8, -70, 20, -60, 16, -42, 8, -44], rim: 0.35, tex: 0 },                                          // the bare arm and hand
-      { pts: bagPts, rim: 0.5, tex: 0.17 },
-      { pts: hairPts, soft: true, rim: 0, tex: 0.2 }, { pts: bunPts, soft: true, rim: 0, tex: 0.2 },           // later entries lie on top, like the paint:
-      { pts: facePts, soft: true, rim: 0.35, tex: 0 },                                                         // the face over the back hair,
-      { pts: fringePts, soft: true, rim: 0, tex: 0.2 }] });                                                    // the fringe over the face
-    P.end();
-    return { c: c, w: 64 * size / 104, h: 114 * size / 104, ox: 31 * size / 104, oy: 109 * size / 104 };
-  }
-  function personAtThreeSizes(g, dpr) {
-    var CR = ART.tones('cream'), ST = ART.tones('stone'), env = { dayT: 0.42, weather: { wet: 0 } }, w;
-    var HEDGE = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };
-    // the ground she is read against: the hush band (a cream wall in shade, value about 70) and the nest's hedge; the pale stage under her feet
-    P.paint(g, [-6, -6, 306, -6, 306, 150, -6, 152], CR[1], { seed: 1, rag: 1, amp: 1.3, tracks: 0.6, dir: 0.03 });
-    P.foliage(g, [[58, 96, 60, 50], [10, 120, 40, 40], [100, 130, 40, 30]], HEDGE, 31, { gl: [50, 100, 100, 70], rd: 140 });
-    w = P.paint(g, [-6, 146, 150, 144, 306, 147, 306, 206, -6, 206], ST[0], { seed: 2, rag: 1, amp: 1.3, under: PIG.ochre.c, tracks: 0.6, dir: 0.01 });
-    P.inside(g, w, function () { P.scum(g, [-6, 190, 306, 188, 306, 206, -6, 206], ST[1], { seed: 3, den: 'thin', dir: 0.01, a: 0.8 }); });
-    P.tooth(g, 0.42);
-    // desktop adult (110 px), phone adult (61 px), far or child (40 px): every foot on a violet contact shadow, drawn first
-    [[110, 64, 186], [61, 166, 180], [40, 236, 176]].forEach(function (q) {
-      var s = personSprite(q[0], dpr);                         // personSprite ends its own bake: call begin again before painting on
-      P.shadow(g, q[1] + 2 * q[0] / 104, q[2], 34 * q[0] / 104, env);
-      g.drawImage(s.c, q[1] - s.ox, q[2] - s.oy, s.w, s.h);
-    });
-    P.begin(g, dpr, 0, dpr);
-  }
-
   var SWATCHES = [
     ['Wall With A Window', 'Three tones a pigment (lit face, shade side, a planned dark), the underpainting peeking at the edge, clapboards as dry strokes, a rose charge, the eave’s shadow as one violet shape, teal hatching on the shade side, crisp frames, glass with no line.', wallWithWindow],
     ['Tree', 'One light for the whole crown (gl), clumps of unlike size round sky holes, a dark core, the far set behind with its foot in haze, a trunk with a shade side, the shadow in its own canvas with leaf-shaped sun holes.', tree],
     ['Plank', 'Wood the same everywhere: crisp boards of unlike width, the brush down the board, ochre peeking at the edges, dry-brush grain that skips, pencil joints, the counter’s violet shadow, end grain in the dark.', plank],
     ['Cloth Awning', 'Clean lemon stripes with no tracks, bare paper between, stripes that stop short of the edges, shade in amber on the lemon and violet on the paper, a hand-cut hem, on the dark nest.', clothAwning],
     ['Pitcher With A Lemon', 'Glass without a line (what is behind, tinted to cerulean), a crisp paper glint, lemonade turning amber, the lemon with its one paper touch and leaf, a cut half with pencil spokes.', pitcherWithLemon],
-    ['Water', 'Level bands with a loose edge, viridian and cobalt dragged in, sparkle as short paper strokes, the shore lost, foam as paper over a violet line, one reserved white.', water],
-    ['One Person At Three Sizes', 'Plain cut fills, never wobbled, then Paint.lightSprite: a sun-side rim per material (none on her dark hair), tracks on cloth and hair only, calm skin, mitten hand, bean shoes, tall bean eyes, a violet contact shadow. 110, 61 and 40 px.', personAtThreeSizes, personSprite]
-  ];
+    ['Water', 'Level bands with a loose edge, viridian and cobalt dragged in, sparkle as short paper strokes, the shore lost, foam as paper over a violet line, one reserved white.', water]
+  ];   // the seventh, one person at three sizes, is drawn by the game's own rig: it is added by the look-dev script below, once the cast files have loaded
   var swOut = [], swEl = document.getElementById('swatches');
-  SWATCHES.forEach(function (r) {
+  function addSwatch(r) {
     var el = document.createElement('div'), rec = { name: 'swatch: ' + r[0], kind: 'bake' }, pics = document.createElement('div'), pre = document.createElement('pre');
     el.className = 'sw'; pics.className = 'pics';
     el.innerHTML = '<h2>' + r[0] + '</h2><p class="note">' + r[1] + '</p>';
@@ -365,7 +294,9 @@
     });
     pre.textContent = (r[3] ? r[3].toString() + '\n' : '') + r[2].toString();
     el.appendChild(pics); el.appendChild(pre); swEl.appendChild(el); swOut.push(rec);
-  });
+    return rec;
+  }
+  SWATCHES.forEach(addSwatch);
 
   /* ================================================================== 2. THE SIGN-WRITER'S PROOF */
   function proof(g, dpr) {
@@ -459,14 +390,18 @@
       P.text(g, 'LEMONADE 50\u00a2', 120, 35, { size: 20, block: C.lemonDeep, align: 'center' });
       P.text(g, 'ABCDEFGHIJKLM', 10, 68, { size: 13, block: 0 }); P.text(g, 'NOPQRSTUVWXYZ', 10, 88, { size: 13, block: 0 });
       P.text(g, "0123456789 $\u00a2.,!'&-+%:?/", 10, 108, { size: 13, block: 0 }); P.text(g, "Sour Sam's 40\u00a2", 10, 138, { size: 20, fill: PAL.plum, seed: 9 }); }],
-    ['lightSprite', 'bake', 'lightSprite(canvas, { rim, tex, shade, mat: [{ pts, soft, rim, tex, shade }], rimHex, w, fade, crumb, m }). On dark and on pale ground: as painted · lit, per material (skin 0.35, no rim on the dark hair) · rim 0 (night)', function (g, dpr) {
+    ['lightSprite', 'bake', 'lightSprite(canvas, { rim, tex, dir, shade, mat: [{ pts, soft, rim, tex, dir, shade }], rimHex, w, fade, crumb, m }). On dark and on pale ground: as painted · lit, per material (skin 0.35, no rim on the dark hair; the marks on shirt and hair each go their own way and stop at their own edge) · rim 0 (night)', function (g, dpr) {
       P.paint(g, P.rectPts(-4, -4, 248, 80), '#508a6a', { seed: 1, ragPx: 0 }); P.paint(g, P.rectPts(-4, 74, 248, 84), ART.tones('cream')[1], { seed: 2, ragPx: 0 });
       var a = figure(dpr), b = figure(dpr), c = figure(dpr); P.lightSprite(b, { rim: 0.5, mat: [SKINZ].concat(HAIRZ) }); P.lightSprite(c, { rim: 0, tex: 0.1 });
       [a, b, c].forEach(function (f, i) { g.drawImage(f, 8 + i * 78, 2, 42, 72); g.drawImage(f, 34 + i * 78, 28, 70, 120); }); }],
-    ['tone · light', 'bake', 'tone(g, src, L, k=1, opaque) with L = light(env) → { q, night, warm, wet, mul, pmul, lift, liftA, key, p }', function (g, dpr) {
+    ['tone · light', 'bake', 'tone(g, src, L, k=1, opaque) with L = light(env) → { q, night, warm, wet, mul, lift, liftA, key, pmul, p }. People in each column are toned with L.p', function (g, dpr) {
       var src = mk(60 * dpr, 150 * dpr), s = src.getContext('2d'), i, out, envs = [{ dayT: 0.5 }, { dayT: 0.97 }, { dayT: 1.12 }, { dayT: 1.3 }];
-      s.setTransform(dpr, 0, 0, dpr, 0, 0); s.scale(0.25, 1); swatch(s); s.setTransform(dpr, 0, 0, dpr, 0, 0); s.drawImage(figure(dpr), 14, 70, 35, 60);
-      for (i = 0; i < 4; i++) { out = mk(src.width, src.height); P.tone(out.getContext('2d'), src, P.light(envs[i])); g.drawImage(out, i * 60, 0, 60, 150); }
+      var fig = figure(dpr), fo = mk(fig.width, fig.height); P.lightSprite(fig, { rim: 0.5, mat: [SKINZ].concat(HAIRZ) });
+      s.setTransform(dpr, 0, 0, dpr, 0, 0); s.scale(0.25, 1); swatch(s);
+      for (i = 0; i < 4; i++) {
+        out = mk(src.width, src.height); P.tone(out.getContext('2d'), src, P.light(envs[i]), 1, true); g.drawImage(out, i * 60, 0, 60, 150);
+        P.tone(fo.getContext('2d'), fig, P.light(envs[i]).p); g.drawImage(fo, i * 60 + 14, 70, 35, 60);
+      }
       g.fillStyle = A.ink; g.font = '600 9px ' + SS.ART.font.body; ['day', 'golden', 'dusk', 'night'].forEach(function (t, j) { g.fillText(t, j * 60 + 4, 146); }); }],
     ['paperURL', 'bake', 'paperURL(px) → data URL (the page behind this gallery is painted with it)', function (g, dpr) {
       var im = new Image(); im.src = P.paperURL(192 * dpr); g.fillStyle = A.paper; g.fillRect(0, 0, W, H);
@@ -535,8 +470,6 @@
     ['text: "LEMONADE 50¢", size 20, block', function (g) { P.text(g, 'LEMONADE 50\u00a2', 20, 60, { size: 20, seed: 1 }); }],
     ['lightSprite: a 70 x 120 figure, one material', function (g, dpr, fig) { P.lightSprite(fig, { rim: 0.5 }); }, 1],
     ['lightSprite: the same with 2 material zones', function (g, dpr, fig) { P.lightSprite(fig, { rim: 0.5, mat: [SKINZ].concat(HAIRZ) }); }, 1],
-    ['person: the swatch’s sprite, painted and lit, 110 px tall', function (g, dpr) { personSprite(110, dpr); P.begin(g, dpr, 0, dpr); }],
-    ['person: the same, 61 px tall (an adult on a phone)', function (g, dpr) { personSprite(61, dpr); P.begin(g, dpr, 0, dpr); }],
     ['tone: a 70 x 120 figure, night', function (g, dpr, fig) { g.clearRect(0, 0, W, H); P.tone(g, fig, P.light({ dayT: 1.3 }).p, 1); }, 1],
     ['tone: 240 x 150, opaque, night', function (g, dpr, fig, self) { P.tone(g, self, P.light({ dayT: 1.3 }), 1, true); }, 2]
   ], one = [];
@@ -560,9 +493,9 @@
   document.body.style.backgroundImage = 'url(' + P.paperURL(192 * Math.min(2, Math.round(window.devicePixelRatio || 1))) + ')'; document.body.style.backgroundSize = '192px';
   var st = P.stats();
   document.getElementById('sum').textContent = 'Tiles built in ' + built[0].toFixed(1) + ' ms at 1x and ' + built[1].toFixed(1) + ' ms at 2x. The kit holds ' + st.MB + ' MB now (' + st.tiles + ' tiles, ' + st.dabs + ' dabs, ' + st.glyphs +
-    ' glyph sprites; colour tiles and scratch canvases are freed after each bake). Bake-only warnings: ' + warns + '. ms = middle of 7 warm runs, drawn for real, in whatever browser and load this page was opened under.';
+    ' glyph sprites; scratch canvases are freed after each bake, colour tiles 1.5 s after the last one). Bake-only warnings: ' + warns + '. ms = middle of 7 warm runs, drawn for real, in whatever browser and load this page was opened under.';
   window.__gallery = { rows: swOut.concat([proofRec], out), one: one, tiles: built.map(function (b) { return +b.toFixed(1); }), stats: st, warnings: warns, swatches: swOut.length, proof: true };
-  window.__galleryParts = { personSprite: personSprite, mk: mk };
+  window.__galleryParts = { addSwatch: addSwatch, mk: mk, med: med };
 })();
 </script>
 <!-- 3. THE LOOK-DEV SHEET FRAME: the game's own cast files, loaded after the kit's sections so that a fault in them cannot take the swatches down -->
@@ -635,6 +568,56 @@
     el.appendChild(c); el.insertAdjacentHTML('beforeend', '<div class="ms">' + dpr + 'x</div>');
   });
   if (window.__gallery) window.__gallery.lookdev = !who.err && !!(AK && AK.person);
+
+  /* ================================================================== SWATCH 7: ONE PERSON AT THREE SIZES
+     There is one person design, the cast's, so this swatch is drawn by the game's own rig and changes when the rig does.
+     HOW A PERSON IS PAINTED (js/actors-people.js): head and body are plain cut fills (ragPx 0, amp 0, tracks 0; a person
+     is never wobbled and never spends a colour tile), each baked once into its own small canvas at the density it is seen
+     at, then lit by ONE Paint.lightSprite call with a material zone for every paint that differs from the sprite's own
+     ({ pts, soft, rim, tex, dir, shade }: skin rim 0.35 and no marks, cloth 0.5 and 0.17, dark hair NO rim), then toned by
+     Paint.tone(g, sprite, Paint.light(env).p) when the hour is not day. Limbs, hands and the face are drawn live
+     (Paint.limb). Every foot stands on Paint.shadow. */
+  function openFace(id) {                                      // the first parent whose eyes can be seen: the swatch is where the face recipe is read
+    var s, l;
+    for (s = 29; s < 60; s++) { l = AK.lookOf({ id: id + '_' + s, seed: s, kind: 'parent' }); if (!l.shades && !l.glasses) break; }
+    return l;
+  }
+  function personAtThreeSizes(g, dpr) {
+    var CR = ART.tones('cream'), ST = ART.tones('stone'), env = { dayT: 0.42, weather: { wet: 0 } }, w;
+    var HEDGE = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };
+    // the ground she is read against: the hush band (a cream wall in shade, value about 70) and the nest's hedge; the pale stage under her feet
+    P.paint(g, [-6, -6, 306, -6, 306, 150, -6, 152], CR[1], { seed: 1, rag: 1, amp: 1.3, tracks: 0.6, dir: 0.03 });
+    P.foliage(g, [[58, 96, 60, 50], [10, 120, 40, 40], [100, 130, 40, 30]], HEDGE, 31, { gl: [50, 100, 100, 70], rd: 140 });
+    w = P.paint(g, [-6, 146, 150, 144, 306, 147, 306, 206, -6, 206], ST[0], { seed: 2, rag: 1, amp: 1.3, under: PIG.ochre.c, tracks: 0.6, dir: 0.01 });
+    P.inside(g, w, function () { P.scum(g, [-6, 190, 306, 188, 306, 206, -6, 206], ST[1], { seed: 3, den: 'thin', dir: 0.01, a: 0.4 }); });
+    P.tooth(g, 0.42);
+    P.end();                                                   // the rig bakes its own sprites, and bakes do not nest
+    // desktop adult (110 px), phone adult (61 px), far or child (40 px): one look, baked again at each size, feet on a violet contact shadow
+    [[110, 70, 186], [61, 170, 180], [40, 240, 176]].forEach(function (q, i) {
+      var l = openFace('sw7_' + i), k = q[0] / SS.W.CHAR_H;
+      if (l.sp) AK.freeLook(l);                                // painted afresh every run, so the milliseconds under the picture are a real bake
+      P.shadow(g, q[1], q[2], 34 * q[0] / 104, env);
+      g.save(); g.translate(q[1], q[2]); g.scale(k, k); AK.person(g, l, { kind: 'parent', mood: 0.4, cache: false }); g.restore();
+    });
+    P.begin(g, dpr, 0, dpr);
+  }
+  var GP = window.__galleryParts, GA = window.__gallery;
+  if (GP && GA && AK && AK.person && AK.lookOf && AK.freeLook) {
+    GA.rows.splice(GA.swatches, 0, GP.addSwatch(['One Person At Three Sizes', 'The game’s own rig (SS.ActorKit.person), not a second design: cut fills, then Paint.lightSprite with a sun-side rim per material (none on dark hair), short dry marks on cloth and hair only, each material’s going its own way, calm skin, a violet contact shadow. 110, 61 and 40 px, each baked at its own size.', personAtThreeSizes]));
+    GA.swatches++;
+    /* what ONE person costs the first time it is seen (head and body painted, lit and cached; the limbs are drawn live
+       either way), and what it costs every frame after. This is the row of master plan 7.3: nothing is left unlit */
+    [110, 61].forEach(function (h) {
+      var rec = { name: 'person: the game’s rig, ' + h + ' px tall, FIRST draw (head and body baked and lit)' }, rec2 = { name: 'person: the same, drawn again (two blits and the live limbs)' };
+      [1, 2].forEach(function (dpr) {
+        var c = GP.mk(120 * dpr, 150 * dpr), g = c.getContext('2d'), l = openFace('cost' + h), k = h / SS.W.CHAR_H, t = [], t2 = [], i, s0;
+        function draw() { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, 120, 150); g.translate(60, 140); g.scale(k, k); s0 = performance.now(); AK.person(g, l, { kind: 'parent', mood: 0.4, cache: false }); g.getImageData(0, 0, 1, 1); return performance.now() - s0; }
+        for (i = 0; i < 10; i++) { if (l.sp) AK.freeLook(l); s0 = draw(); if (i) t.push(s0); s0 = draw(); if (i) t2.push(s0); }
+        rec['ms' + dpr] = +GP.med(t).toFixed(2); rec2['ms' + dpr] = +GP.med(t2).toFixed(2);
+      });
+      [rec, rec2].forEach(function (r) { GA.one.push(r); document.getElementById('one').insertAdjacentHTML('beforeend', '<tr><td>' + r.name + '</td><td>' + r.ms1 + '</td><td>' + r.ms2 + '</td></tr>'); });
+    });
+  }
 })();
 </script>
 </body>
