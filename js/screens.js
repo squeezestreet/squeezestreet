@@ -1520,7 +1520,7 @@
       'Squeeze Street does not collect, sell or share any personal information. There are no accounts, ads, analytics or trackers in the game.',
       'Your progress and settings are saved only in your browser\'s local storage, on your own device. Starting a new game or clearing your browser data deletes them.',
       'The game does not send anything over the internet. Everything it needs, including its fonts, comes with the game.',
-      'If you play on a game website such as CrazyGames, that website\'s own privacy policy covers what it collects, such as accounts, ads and cloud saves.',
+      'If you play on a game website, that website\'s own privacy policy covers what it collects, such as accounts, ads and cloud saves.',
       'If this policy changes, the new version and its date will appear here.'
     ]],
     ['Terms & Conditions', [
