@@ -113,7 +113,10 @@
   --sheen-in: inset 1.5px 1.5px 0 var(--sheen-c);
   --sheen: linear-gradient(var(--sheen-c), var(--sheen-c)) 0 0 / 100% 2px no-repeat, linear-gradient(var(--sheen-c), var(--sheen-c)) 0 0 / 2px 100% no-repeat;
   /* paper grain: --paper-tex is set once at boot from SS.Paint.paperURL() (the scene's own paper, an opaque --paper tile,
-     so only --paper surfaces take it). Until it is set, paper is flat. It never moves and never scales. */
+     so only --paper surfaces take it). Until it is set, paper is flat. It never moves and never scales.
+     Paper surfaces read --paper-bg, never the tile itself: the tile under a flat half-coat of paper, so a panel's tooth is
+     half the scene's (it lies behind text and has to stay a quiet passage). */
+  --paper-bg: linear-gradient(rgba(251, 244, 230, .5), rgba(251, 244, 230, .5)), var(--paper-tex, none);
   --paper-size: 192px 192px;
   --focus: 3px solid var(--grape);
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 40px;
@@ -180,7 +183,7 @@ button { cursor: pointer; }
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
   max-height: 64%;
   display: flex; flex-direction: column;
-  background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size);
+  background-color: var(--paper); background-image: var(--paper-bg); background-size: var(--paper-size);
   border: var(--line-float) solid var(--ring); border-bottom: 0;
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   overflow: hidden;
@@ -274,7 +277,7 @@ button { cursor: pointer; }
 .btn--block { display: flex; width: 100%; }
 
 /* ---------- surfaces: at most two levels, a panel and the cards or wells inside it. A panel's children have no ring. ---------- */
-.panel { background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border: var(--line) solid var(--edge); border-radius: var(--r-md); box-shadow: var(--drop); }
+.panel { background-color: var(--paper); background-image: var(--paper-bg); background-size: var(--paper-size); border: var(--line) solid var(--edge); border-radius: var(--r-md); box-shadow: var(--drop); }
 .panel--card { border-radius: var(--r-card); }   /* the hand-cut corners, for a panel wider than 120 px */
 .well { background: var(--paper-2); border: 2px solid transparent; border-radius: var(--r-md); box-shadow: inset 1.5px 1.5px 0 var(--shade); }   /* pressed into the page: its top-left rim throws the shade inward */
 /* a chip is a kraft paper tag: no ring (the clear border only keeps its old size), the small block behind */
