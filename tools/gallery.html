@@ -4,27 +4,53 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SS.Paint Gallery</title>
-<!-- The painter's reference: every function of SS.Paint (js/paint.js) on a 240 x 150 swatch at 1x and at 2x, with what it costs.
-     Open the file in a browser, or shoot it:  node tools/probe/run.js gallery <outdir>   (prints the cost table too).
-     ms = middle of 7 warm runs with the picture really drawn (a 1-pixel read-back after each run; without it Chrome only
-     queues the work and the number is 5 to 10 times too small). first = the first run, which also makes the colour tiles.
+<!-- The painter's reference for "Gouache in Lemon Light". Open the file in a browser, or shoot it with tools/play.js.
+       1. SEVEN SWATCHES   the recipes every painter copies: each is one function below, printed under its picture
+                           (the seventh, one person at three sizes, is the game's own rig: there is one person design)
+       2. THE PROOF        the sign-writer's letters at 12, 20 and 40 px, for the art director
+       3. THE LOOK-DEV SHEET FRAME   today's cast from js/actors-people.js: silhouettes, each place's ground, expressions
+       4. EVERY FUNCTION   of SS.Paint (js/paint.js) on a 240 x 150 swatch, with what it costs
+     Everything is painted at 1x and at 2x. ms = middle of 7 warm runs with the picture really drawn (a 1-pixel read-back
+     after each run; without it Chrome only queues the work and the number is 5 to 10 times too small). first = the first
+     run, which also makes the colour tiles. Where this page and painters-cheat-sheet.md differ, this page wins.
      Dev only: not part of the game, not in the single-file build. -->
 <style>
   body { margin: 0; padding: 20px 24px 60px; background: #fbf4e6; color: #3b2c35; font: 500 14px/1.45 Figtree, system-ui, sans-serif; }
   h1 { font-size: 22px; margin: 0 0 4px; } p { margin: 0 0 14px; max-width: 70em; }
+  h1.sec { margin: 34px 0 6px; padding-top: 14px; border-top: 3px solid #3b2c35; }
   .row { display: grid; grid-template-columns: 250px 240px 240px; gap: 14px; align-items: start; padding: 12px 0; border-top: 1px solid #e4cfad; }
-  .row h2 { font-size: 15px; margin: 0; } .row code { font: 12px/1.4 ui-monospace, Menlo, monospace; display: block; margin: 3px 0; overflow-wrap: anywhere; }
+  .row h2, .sw h2 { font-size: 15px; margin: 0; } .row code { font: 12px/1.4 ui-monospace, Menlo, monospace; display: block; margin: 3px 0; overflow-wrap: anywhere; }
   .kind { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 9px; background: #e4cfad; }
   .kind.frame { background: #b9cf5c; }
-  canvas { width: 240px; height: 150px; display: block; background: #f3e6cf; }
+  canvas { display: block; background: #f3e6cf; }
+  .row canvas { width: 240px; height: 150px; }
   .ms { font-variant-numeric: tabular-nums; font-size: 12px; margin-top: 3px; }
   #sum { font-variant-numeric: tabular-nums; }
   #one { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin: 0 0 16px; } #one td, #one th { padding: 1px 12px 1px 0; text-align: left; } #one td + td { text-align: right; }
+  .sw { padding: 14px 0 6px; border-top: 1px solid #e4cfad; } .sw .note { margin: 2px 0 8px; max-width: 62em; }
+  .sw .pics { display: flex; gap: 14px; flex-wrap: wrap; } .sw .pics canvas { width: 300px; height: 200px; }
+  .sw pre, #proofcode { font: 11px/1.45 ui-monospace, Menlo, monospace; background: #f3e6cf; padding: 10px 12px; margin: 8px 0 0; max-width: 1180px; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid #d2941b; }
+  .proof canvas { width: 640px; height: 400px; margin-bottom: 4px; } .look canvas { margin-bottom: 4px; }
 </style>
 </head>
 <body>
-<h1>SS.Paint Gallery</h1>
+<h1>SS.Paint Gallery: Gouache in Lemon Light</h1>
 <p id="sum">painting…</p>
+
+<h1 class="sec">1. Seven Swatches</h1>
+<p>Each swatch is one function, printed under its picture: copy the recipe, change the drawing. <code>P</code> = <code>SS.Paint</code>, <code>ART</code> = <code>SS.ART</code>, <code>PAL</code> = <code>ART.pal</code>, <code>PIG</code> = <code>ART.pig</code>, <code>ART.tones('cream')</code> = [lit, shade, dark]. One unit is one CSS pixel here (<code>P.begin(g, dpr, 0, dpr)</code>). Sun from the upper left. A cast shadow glazed in place with <code>{ mul: true }</code> here belongs in the strip's own cast layer in the game.</p>
+<div id="swatches"></div>
+
+<h1 class="sec">2. The Sign-Writer's Proof</h1>
+<p>For the art director: <code>P.text</code> at 40, 20 and 12 px (ink, amber block shade, over a lemon swash), the whole table, and the same hand from <code>P.glyphs</code> sprites (live numbers). No font and no stroke round a letter: each letter is strokes from the table in <code>js/paint.js</code>, laid with a flat brush held at 30 degrees.</p>
+<div class="proof" id="proof"></div>
+<pre id="proofcode"></pre>
+
+<h1 class="sec">3. The Look-Dev Sheet Frame</h1>
+<p id="looknote">The cast as the game draws it now (<code>SS.ActorKit.person</code>), so the sheet repaints itself as the character builder works: black silhouettes at 60 px, colour at 110 and 61 px on each place's hush band and stage, the expressions.</p>
+<div class="look" id="look"></div>
+
+<h1 class="sec">4. Every Function</h1>
 <table id="one"></table>
 <div id="rows"></div>
 <script src="../js/core.js"></script>
@@ -32,101 +58,376 @@
 <script>
 (function () {
   'use strict';
-  var P = SS.Paint, A = P.anchor, W = 240, H = 150, warns = 0, cw = console.warn;
+  var P = SS.Paint, ART = SS.ART, PAL = ART.pal, PIG = ART.pig, A = P.anchor, W = 240, H = 150, warns = 0, cw = console.warn;
   console.warn = function () { warns++; return cw.apply(console, arguments); };
-  var C = { lemon: '#f5cd55', lemonDeep: '#d2941b', coral: '#e9765c', leaf: '#8dbb6c', wall: '#f6e3bf', roof: '#d98f6a', wood: '#cb9a6c', woodD: '#96664a', sky: '#a8c4ea', skin: '#e0a57c', hair: '#5a3a2e', shirt: '#e9765c', lawn: '#b3d286' };
-  var FOL = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };
   function mk(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  function med(a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; }
+  var built = [];
+  [1, 2].forEach(function (dpr) { var c = mk(8, 8), t = performance.now(); P.begin(c.getContext('2d'), dpr, 0, dpr); built.push(performance.now() - t); P.end(); });
+
+  /* ================================================================== 1. THE SEVEN SWATCHES (300 x 200 units each) */
+  var SW = 300, SH = 200;
+
+  function wallWithWindow(g) {
+    var CR = ART.tones('cream'), SI = ART.tones('sienna'), CE = ART.tones('cerulean'), SAP = ART.tones('sap'), RO = ART.tones('rose'), w, i, y;
+    // 1. the lawn first, loose (rag 2), so the wall's foot can be lost in it later
+    P.paint(g, [-6, 170, 120, 166, 306, 172, 306, 206, -6, 206], SAP[0], { seed: 2, rag: 2, amp: 3, tracks: 0.7, dir: 0.02 });
+    // 2. the side turned from the sun: the pigment's SHADE tone, heavier tracks, teal hatching turned with the wall
+    w = P.paint(g, [211, 59, 262, 80, 258, 172, 208, 179], CR[1], { seed: 12, rag: 1, amp: 1.3, tracks: 0.65, dir: 0.35 });
+    P.inside(g, w, function () { P.hatch(g, [206, 58, 60, 124], { seed: 13, dir: -1.15, gap: 7, a: 0.3, shade: true }); });   // pencil only on a broad shade plane: in a narrow band it reads as stitches
+    // 3. the lit face: a leaning quad in the LIT tone, the sienna underpainting peeking at its edge
+    w = P.paint(g, [36, 178, 41, 61, 214, 57, 209, 180], CR[0], { seed: 11, rag: 1, amp: 1.3, under: SI[0], tracks: 0.4, dir: 0.03 });
+    P.inside(g, w, function () {
+      for (i = 0; i < 8; i++) {                                // clapboards: one dry line each, never ruled, some stop short
+        y = 76 + i * 13.2 + (P.H(i, 3) - 0.5) * 3;
+        P.dry(g, [40 + P.H(i, 4) * 30, y, 122 + P.H(i, 7) * 30, y + (P.H(i, 6) - 0.5) * 2.4, 207 - P.H(i, 5) * 46, y + (P.H(i, 8) - 0.5) * 2.4], 1.1, ART.shade(CR[0], 0.55), { seed: i, den: 'dry', a: 0.8 });
+      }
+      P.scum(g, [36, 126, 104, 108, 132, 180, 36, 180], RO[0], { seed: 14, den: 'thin', dir: 0.3, a: 0.55 });   // a charge: rose dragged into the cream
+      P.cast(g, [34, 52, 216, 50, 216, 74, 128, 71, 36, 76], 0.8, { seed: 21, rag: 2, mul: true });                 // the eave's shadow: ONE flat violet shape
+    });
+    // 4. the roof sags; its brush runs down the slope; the hip turned from the sun is the shade tone
+    P.paint(g, [224, 16, 280, 88, 261, 81, 215, 59], SI[1], { seed: 15, rag: 1, amp: 1.6, tracks: 0.65, dir: 0.9 });
+    w = P.paint(g, [18, 65, 54, 17, 138, 25, 225, 15, 217, 61, 130, 65], SI[0], { seed: 13, rag: 1, amp: 2, under: PIG.ochre.c, tracks: 0.5, dir: 1.35 });   // the underpainting is WARM and light: a dark one reads as stitching
+    P.inside(g, w, function () {
+      for (i = 0; i < 3; i++) { y = 30 + i * 11; P.dry(g, [34 - i * 5, y + 3, 130, y + 6 + (P.H(i, 24) - 0.5) * 3, 220, y - 1], 1.5, ART.shade(SI[0], 0.5), { seed: i + 30, den: 'dry', a: 0.8 }); }
+      P.scum(g, [40, 20, 150, 26, 120, 50, 20, 62], ART.tint(SI[0], 0.3), { seed: 17, den: 'dry', dir: 0.05, a: 0.8 });   // the lit left of the roof
+    });
+    // 5. the window. Frames are crisp (rag 0). Glass has no line: sky in it as one lighter slab, paper curtains, mullions dragged dry
+    P.paint(g, [78, 93, 135, 92, 136, 154, 79, 155], PAL.paper, { seed: 40, rag: 0, amp: 0.6, tracks: 0.1 });
+    P.paint(g, [83, 97, 131, 96.4, 131.6, 150, 83.4, 150.6], CE[1], { seed: 41, rag: 0, amp: 0.5, tracks: 0.3, dir: 0.9, 'in': function (g) {
+      P.paint(g, [83, 96, 110, 96, 93, 151, 83, 151], CE[0], { seed: 42, rag: 1, amp: 0.8, tracks: 0.1 });
+      P.paint(g, [83, 96, 99, 96, 93, 128, 83, 138], PAL.paper, { seed: 43, rag: 0, amp: 1, tracks: 0, soft: true });          // curtains: paper
+      P.paint(g, [132, 96, 116, 96, 123, 126, 132, 136], PAL.paper2, { seed: 44, rag: 0, amp: 1, tracks: 0, soft: true });
+      P.dry(g, [100, 146, 112, 120, 124, 100], 2.2, PAL.paper, { seed: 45, den: 'thin', a: 0.9 });                               // one diagonal paper streak
+    } });
+    P.dry(g, [107, 96, 107.6, 151], 1.6, PAL.paper, { seed: 46, den: 'full' }); P.dry(g, [83, 122, 132, 121.4], 1.4, PAL.paper, { seed: 47, den: 'full' });
+    P.cast(g, [78, 155.5, 136, 154.5, 139, 160, 82, 161], 0.8, { seed: 48, rag: 1, amp: 0.6, mul: true });                       // the sill's shadow
+    // 6. the one rose door, a paper frame, and a planned DARK in its glass
+    P.paint(g, [158, 108, 194, 107, 195, 180, 157, 181], PAL.paper, { seed: 50, rag: 0, amp: 0.7, tracks: 0.1 });
+    P.paint(g, [162, 112, 190, 111.4, 191, 180, 162, 180.6], RO[0], { seed: 51, rag: 1, amp: 0.7, under: RO[1], tracks: 0.5, dir: 1.55, 'in': function (g) {
+      P.paint(g, [166, 117, 186, 116.6, 186, 138, 166, 138.6], ART.mix(PIG.wood.d, PAL.indigo, 0.5), { seed: 52, rag: 1, amp: 0.6, tracks: 0.6 });
+      P.paint(g, [166, 146, 186, 145.6, 186, 172, 166, 172.6], RO[1], { seed: 53, rag: 1, amp: 0.6, tracks: 0.3 });
+      P.cast(g, [160, 108, 194, 108, 194, 116, 160, 118], 0.8, { seed: 54, rag: 1, mul: true });
+    } });
+    P.paint(g, P.blobPts(186.4, 142, 1.7, 1.6, 3, 7, 0.05), PAL.gold, { seed: 55, ragPx: 0, amp: 0, tracks: 0, soft: true });
+    // 7. a lost edge and air: grass dragged across the wall's foot, then light lying low at the sunny corner
+    P.scum(g, [28, 174, 150, 170, 264, 168, 264, 186, 28, 188], SAP[0], { seed: 31, den: 'dry', dir: 0.02 });
+    P.dab(g, PAL.lemonPale, 58, 178, 74, 20, 0.3);
+    P.tooth(g, 0.42);                                          // 8. tooth, last, once
+  }
+
+  function tree(g) {
+    var WO = ART.tones('wood'), ST = ART.tones('stone'), SAP = ART.tones('sap'), VI = ART.tones('viridian'), i, r, sc, s;
+    var CROWN = { under: '#4f8a68', mid: '#7fb46a', mid2: '#5c9a6c', lit: '#c3dc8a', rim: '#f3efb0', cool: '#5f84a8' };   // art bible 8: the crown set
+    var FAR = { under: '#8fb0a0', mid: '#a3c29c', mid2: '#94b6a6', lit: '#cbdcaa', rim: '#ecebc0', cool: '#9aaccc' };     // the far-crown set
+    // 1. the stage (pale stone, level brush) and a strip of lawn behind it
+    P.paint(g, [-6, 140, 306, 137, 306, 168, -6, 170], SAP[0], { seed: 1, rag: 2, amp: 3, tracks: 0.7, dir: 0.02 });
+    P.paint(g, [-6, 160, 150, 158, 306, 161, 306, 206, -6, 206], ST[0], { seed: 2, rag: 1, amp: 1.3, under: PIG.ochre.c, tracks: 0.6, dir: 0.01 });
+    // 2. a far tree: the far set, small leaves, no lights; its foot lost in haze. Far things are paler and cooler
+    P.foliage(g, [[52, 108, 34, 24], [78, 120, 26, 18], [34, 124, 22, 16]], FAR, 5, { gl: [54, 114, 50, 30], len: 6, w: 3.4, rim: 0 });
+    P.dab(g, PAL.lemonPale, 56, 140, 66, 14, 0.34);
+    // 3. the cast shadow, in ITS OWN canvas: one violet shape, 12 leaf-shaped sun holes, laid at 0.3 (it fades with the sun)
+    sc = document.createElement('canvas'); sc.width = g.canvas.width; sc.height = g.canvas.height; s = sc.getContext('2d'); s.setTransform(g.getTransform());
+    P.cast(s, P.blobPts(196, 180, 92, 15, 5, 14, 0.25), 1, { seed: 41, rag: 4, soft: true });
+    s.globalCompositeOperation = 'destination-out'; r = 0;
+    for (i = 0; i < 12; i++) P.mark(s, 122 + P.H(i, 61) * 150, 170 + P.H(i, 62) * 20, 7 + P.H(i, 63) * 9, 2 + P.H(i, 64) * 2.4, -0.2 + P.H(i, 65) * 0.5, PAL.ink);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 0.3; g.drawImage(sc, 0, 0); g.restore();
+    // 4. the trunk: wood, the brush running up it, the right side in the shade tone, two dry strokes of bark, a fork
+    P.paint(g, [139, 166, 145, 104, 161, 102, 166, 165], WO[0], { seed: 7, rag: 1, amp: 1.2, under: PIG.ochre.c, tracks: 0.5, dir: 1.5 });
+    P.paint(g, [154, 103, 161, 102, 166.5, 165, 155, 166], WO[1], { seed: 8, rag: 1, amp: 1.2, tracks: 0.6, dir: 1.5 });
+    P.dry(g, [147, 110, 148.4, 136, 146, 160], 1.3, ART.shade(WO[0], 0.55), { seed: 9, den: 'dry' }); P.dry(g, [151, 118, 150, 142, 152, 158], 1.1, ART.shade(WO[0], 0.55), { seed: 10, den: 'thin' });
+    P.dry(g, [150, 108, 132, 92, 118, 84], 6, WO[1], { seed: 11, den: 'full' }); P.dry(g, [156, 106, 176, 90, 190, 86], 5, WO[1], { seed: 12, den: 'full' });
+    // 5. the planned DARK goes in first, under the crown: it shows only where the clumps part
+    P.paint(g, P.blobPts(166, 88, 52, 16, 9, 12, 0.2), ART.mix(VI[1], VI[2], 0.6), { seed: 22, rag: 2, amp: 2, tracks: 0.3, soft: true });
+    //    the crown: clumps of unlike size round TWO sky holes, ONE light for the whole mass (gl), never a ring of equal balls
+    P.foliage(g, [[150, 44, 54, 30], [96, 70, 40, 28], [206, 72, 42, 26], [132, 96, 36, 17], [186, 100, 30, 14], [232, 96, 18, 12]], CROWN, 21, { gl: [152, 66, 96, 54] });
+    // 6. grass flicked across the trunk's foot (a lost edge)
+    for (i = 0; i < 16; i++) P.mark(g, 132 + P.H(i, 71) * 42, 166 + P.H(i, 72) * 3, 6 + P.H(i, 73) * 5, 1.5, -1.3 - P.H(i, 74) * 0.6, i % 3 ? SAP[0] : SAP[1]);
+    P.tooth(g, 0.42);
+  }
+
+  function plank(g) {
+    var WO = ART.tones('wood'), ST = ART.tones('stone'), bx = [42, 83, 130, 171, 219, 258], tone = [0.1, 0.5, 0, 0.6, 0.25], i, j, x, w, c;
+    // 1. pavement: stone with ochre charged in, a pooled darker edge along the kerb, joints in broken pencil at uneven spacing
+    w = P.paint(g, [-6, 158, 306, 156, 306, 206, -6, 206], ST[0], { seed: 1, rag: 1, amp: 1.2, under: PIG.ochre.c, tracks: 0.6, dir: 0.01 });
+    P.inside(g, w, function () {
+      P.scum(g, [60, 170, 200, 164, 240, 196, 80, 200], PIG.ochre.c, { seed: 2, den: 'thin', dir: 0.02, a: 0.5 });
+      P.scum(g, [-6, 192, 306, 190, 306, 206, -6, 206], ST[1], { seed: 3, den: 'thin', dir: 0.01, a: 0.8 });
+      P.line(g, [18, 160, 14, 180, 6, 204], PAL.pencil, 1.1, 0.6, 4); P.line(g, [196, 164, 204, 184, 216, 204], PAL.pencil, 1.1, 0.5, 5);
+      P.cast(g, [40, 160, 262, 159, 292, 184, 150, 187, 66, 184], 0.8, { seed: 6, rag: 2, amp: 1.6, mul: true });   // the counter's shadow reaches across the pavement as one shape
+    });
+    // 2. the boards: crisp (rag 0, the stand is cut card), each its own mix of the wood, the brush running down the board,
+    //    ochre underpainting peeking at the edges (ue 1.2: strongest on the stand), no two the same width
+    for (i = 0; i < 5; i++) {
+      c = ART.mix(WO[0], i % 2 ? ART.tint(WO[0], 0.3) : ART.shade(WO[0], 0.4), tone[i]);
+      w = P.paint(g, [bx[i] - 0.5, 60, bx[i + 1] + 0.5, 59.6, bx[i + 1] + (i === 4 ? -1 : 0.5), 160.4, bx[i] + (i ? -0.5 : 1.5), 161], c, { seed: 20 + i, rag: 0, amp: 0.8, under: PIG.ochre.c, ue: 1.2, tracks: 0.5, dir: 1.56 });
+      P.inside(g, w, function () {                             // grain: two to four curved dry strokes a board, skipping
+        for (j = 0; j < 2 + (i * 7) % 3; j++) { x = bx[i] + 6 + (bx[i + 1] - bx[i] - 12) * P.H(i * 9 + j, 31); P.dry(g, [x, 64 + 10 * P.H(j, 32 + i), x + (P.H(j, 33 + i) - 0.5) * 5, 110, x + (P.H(j, 34 + i) - 0.5) * 4, 156 - 12 * P.H(j, 35 + i)], 1.2 + 1.6 * P.H(j, 36 + i), ART.shade(c, 0.55), { seed: i * 5 + j, den: 'thin' }); }
+      });
+    }
+    P.mark(g, 147, 119, 9, 5, 1.4, ART.shade(WO[0], 0.6)); P.mark(g, 147, 119, 4, 2.2, 1.4, WO[2]);                          // one knot: the board that is different
+    for (i = 1; i < 5; i++) P.line(g, [bx[i], 62, bx[i] + 0.7, 110, bx[i] - 0.4, 159], PAL.pencil, 1.2, 0.85, i + 40);       // plank gaps are pencil joints
+    // 3. the counter top's shadow on the boards: one violet shape
+    P.cast(g, [40, 59, 260, 58, 260, 71, 150, 68, 40, 73], 1, { seed: 45, rag: 1.6, amp: 1, mul: true });
+    // 4. the counter top: a lighter board, level brush; its front edge and its end grain in the shade tone
+    P.paint(g, [30, 49, 270, 47, 272, 56, 29, 58], ART.tint(WO[0], 0.28), { seed: 50, rag: 0, amp: 0.8, under: PIG.ochre.c, ue: 1.2, tracks: 0.45, dir: 0.02 });
+    P.paint(g, [29.4, 56.4, 271.6, 54.6, 272, 60.6, 29, 62.6], WO[1], { seed: 51, rag: 0, amp: 0.8, tracks: 0.5, dir: 0.02 });
+    P.paint(g, [270, 47, 277, 49.6, 277.6, 62, 271.6, 60.4], ART.mix(PIG.wood.d, PAL.indigo, 0.5), { seed: 52, rag: 0, amp: 0.6, tracks: 0.4, dir: 1.5 });
+    P.tooth(g, 0.42);
+  }
+
+  function clothAwning(g) {
+    var LE = ART.tones('lemon'), VI = ART.tones('viridian'), WO = ART.tones('wood'), n = 9, xa = 48, xb = 254, ta = 72, tb = 232, i, t0, t1, w, col, x0, x1, xm, d;
+    var HEDGE = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };   // art bible 8: the hedge (the nest)
+    var TURN = [182, 30, 266, 32, 266, 100, 196, 100, 188, 66];                                                           // the part of the cloth turned from the sun
+    // 1. the nest: a hedge behind, and a planned DARK under the awning, so paper and lemon are the strongest contrast in the picture
+    P.foliage(g, [[60, 120, 70, 60], [150, 100, 80, 60], [244, 124, 66, 58], [150, 170, 150, 40]], HEDGE, 31, { gl: [150, 120, 150, 80], rd: 140 });
+    P.paint(g, [60, 96, 246, 94, 250, 206, 56, 206], VI[2], { seed: 2, rag: 2, amp: 3, tracks: 0.7, dir: 0.05 });
+    // 2. the posts: wood, the right one in its shade tone
+    P.paint(g, [60, 92, 67, 92, 67.6, 206, 60.4, 206], WO[0], { seed: 3, rag: 0, amp: 0.6, under: PIG.ochre.c, tracks: 0.5, dir: 1.55 });
+    P.paint(g, [237, 92, 244, 92, 244.6, 206, 237.4, 206], WO[1], { seed: 4, rag: 0, amp: 0.6, tracks: 0.5, dir: 1.55 });
+    // 3. the cloth: PAPER (not cream), the brush down the hang; its turned part is one violet shape, cut to the cloth
+    w = P.paint(g, [xa - 5, 93, ta - 3, 38, 150, 35, tb + 3, 39, xb + 5, 94, 150, 96], PAL.paper, { seed: 5, rag: 1, amp: 1.2, under: PAL.kraft, tracks: 0.2, dir: 1.5 });
+    P.inside(g, w, function () { P.cast(g, TURN, 0.75, { seed: 6, rag: 3, amp: 2, dir: 1.4, mul: true }); });
+    // 4. the stripes: clean lemon tube, NO tracks, stopping short of both edges; the stripe between is the paper left bare.
+    //    Where a stripe is turned from the sun it is AMBER (the lemon's shade tone), painted inside the stripe: never violet on lemon
+    for (i = 0; i < n; i += 2) {
+      t0 = i / n; t1 = (i + 1) / n;
+      w = P.paint(g, [ta + (tb - ta) * t0, 42 + P.H(i, 7) * 2, ta + (tb - ta) * t1, 41 + P.H(i, 8) * 2, xa + (xb - xa) * t1, 89 + P.H(i, 9) * 2, xa + (xb - xa) * t0, 90], PAL.lemon, { seed: 10 + i, rag: 1, amp: 1, tracks: 0, dir: 1.5 });
+      if (i > 4) P.inside(g, w, function () { P.paint(g, TURN, LE[1], { seed: 20 + i, rag: 2, amp: 2, tracks: 0, dir: 1.4 }); });
+    }
+    // 5. the hem: hand-cut scallops, no two alike, each with the awning's shadow across its top in ITS OWN shade (amber on lemon)
+    for (i = 0; i < n; i++) {
+      x0 = xa - 4 + (xb - xa + 8) * i / n; x1 = xa - 4 + (xb - xa + 8) * (i + 1) / n; xm = (x0 + x1) / 2 + (P.H(i, 40) - 0.5) * 3; d = 104 + P.H(i, 41) * 5;
+      col = i % 2 ? PAL.paper : PAL.lemon;
+      P.paint(g, [x0 + 0.6, 92, x1 - 0.6, 92, x1 - 1.4, d - 7, xm + 4, d - 1, xm, d, xm - 4, d - 1.4, x0 + 1.4, d - 7], col, { seed: 50 + i, rag: 1, amp: 0.7, tracks: 0, dir: 1.5, 'in': function (g) {
+        P.paint(g, [x0, 90, x1, 90, x1, 95.4, x0, 96.2], i % 2 ? P.shaded(PAL.paper, i > 5 ? 1.5 : 0.9) : LE[1], { seed: 70 + i, rag: 1, amp: 0.6, tracks: 0 });
+        if (i > 5) P.paint(g, [x0 + 3, 90, x1, 90, x1, 112, x0 + 6, 112], i % 2 ? P.shaded(PAL.paper, 1) : LE[1], { seed: 80 + i, rag: 2, amp: 1, tracks: 0 });
+      } });
+    }
+    P.tooth(g, 0.42);
+  }
+
+  function pitcherWithLemon(g) {
+    var WO = ART.tones('wood'), CE = ART.tones('cerulean'), BG = '#66a06e', GLASS = ART.mix(BG, CE[0], 0.35), i, w;
+    function castOn(pts, seed) { P.cast(g, pts, 0.75, { seed: seed, rag: 1.4, amp: 0.8, mul: true }); }
+    // 1. what is behind (the nest's green, loose) and the counter top (wood, level brush, its front edge in the shade tone)
+    P.paint(g, [-6, -6, 306, -6, 306, 160, -6, 162], BG, { seed: 1, rag: 2, amp: 3, tracks: 0.3, dir: -0.4 });
+    P.paint(g, [-6, 150, 306, 147, 306, 186, -6, 188], ART.tint(WO[0], 0.28), { seed: 2, rag: 0, amp: 0.8, under: PIG.ochre.c, ue: 1.2, tracks: 0.45, dir: 0.02 });
+    P.paint(g, [-6, 184, 306, 182, 306, 206, -6, 206], WO[1], { seed: 3, rag: 0, amp: 0.8, tracks: 0.5, dir: 0.02 });
+    castOn([122, 150, 184, 149, 214, 160, 150, 162], 4); castOn([60, 149, 100, 148, 122, 156, 82, 158], 5); castOn([214, 152, 240, 151, 258, 158, 232, 160], 6);
+    // 2. GLASS has no line round it: it is what is behind, tinted 35% toward cerulean, calm (tracks 0), crisp (rag 0)
+    P.paint(g, [121, 60, 179, 60, 182, 152, 118, 152], GLASS, { seed: 10, rag: 0, amp: 0.5, tracks: 0 });
+    P.dry(g, [181, 76, 203, 84, 202, 116, 183, 128], 5, ART.tint(GLASS, 0.25), { seed: 11, den: 'full' });                 // the handle: one loaded stroke
+    P.paint(g, [121, 60, 108, 57, 121, 70], ART.tint(GLASS, 0.25), { seed: 12, rag: 0, amp: 0.4, tracks: 0, soft: true });  // the lip
+    // 3. the lemonade: lemon, turning AMBER (turn), a #d2941b meniscus, paper ice, one slice
+    w = P.paint(g, [120.4, 86, 179.6, 85, 182, 152, 118, 152], PAL.lemon, { seed: 13, rag: 0, amp: 0.5, tracks: 0, turn: 0.22 });
+    P.inside(g, w, function () {
+      P.paint(g, [130, 96, 143, 93, 146, 106, 133, 109], ART.mix(PAL.paper, PAL.lemon, 0.3), { seed: 14, ragPx: 0, amp: 0.5, tracks: 0 });
+      P.paint(g, [156, 108, 168, 112, 164, 124, 152, 120], ART.mix(PAL.paper, PAL.lemon, 0.36), { seed: 15, ragPx: 0, amp: 0.5, tracks: 0 });
+      P.paint(g, [136, 124, 148, 122, 150, 134, 138, 136], ART.mix(PAL.paper, PAL.lemon, 0.3), { seed: 16, ragPx: 0, amp: 0.5, tracks: 0 });
+      P.paint(g, P.blobPts(166, 96, 9, 8.4, 3, 12, 0.04), PAL.paper, { seed: 17, ragPx: 0, amp: 0, tracks: 0, soft: true });           // the slice: paper ring,
+      P.paint(g, P.blobPts(166, 96, 6.8, 6.3, 4, 12, 0.04), PAL.lemonPale, { seed: 18, ragPx: 0, amp: 0, tracks: 0, soft: true });      // lemon-pale flesh
+      P.dry(g, [119, 150.4, 150, 151, 181, 150], 2.4, PAL.goldDeep, { seed: 19, den: 'dry', a: 0.8 });                                  // a darker touch at the base
+    });
+    P.dry(g, [120.6, 86, 150, 85.2, 179.6, 85], 1.6, PAL.lemonDeep, { seed: 20, den: 'full' });
+    P.paint(g, [126, 66, 131, 66, 130.4, 138, 126.6, 138], PAL.paper, { seed: 21, ragPx: 0, amp: 0.5, tracks: 0 });         // the glint: a crisp sliver of bare paper, top left
+    // 4. THE LEMON: lemon tube, a curved amber shade (turn 0.3), one crisp paper touch, a few amber pores, a leaf with one viridian vein
+    P.paint(g, [56, 133, 60, 122, 72, 116, 87, 118, 96, 126, 102.5, 132, 96, 140, 86, 148, 71, 148, 60, 143], PAL.lemon, { seed: 30, rag: 0, amp: 0, soft: true, tracks: 0, turn: 0.3 });
+    P.paint(g, P.blobPts(70, 124, 4.6, 2.6, 5, 8, 0.1), PAL.paper, { seed: 31, ragPx: 0, amp: 0, tracks: 0, soft: true });
+    for (i = 0; i < 4; i++) P.mark(g, 72 + P.H(i, 33) * 18, 130 + P.H(i, 34) * 12, 1.6, 1.2, P.H(i, 35) * 3, PAL.lemonDeep);
+    P.mark(g, 61, 113, 17, 6.4, -0.62, PAL.leaf); P.line(g, [55, 117.4, 61, 113, 67.6, 108.6], PIG.viridian.d, 1, 0.8, 36);
+    // 5. a cut half: a paper ring, lemon-pale flesh, eight pencil spokes that are not ruled
+    P.paint(g, [214, 140, 226, 148, 240, 140], PAL.lemon, { seed: 40, rag: 0, amp: 0, soft: true, tracks: 0, turn: 0.3 });
+    P.paint(g, P.blobPts(227, 138, 14, 12.6, 6, 12, 0.03), PAL.paper, { seed: 41, ragPx: 0, amp: 0, tracks: 0, soft: true });
+    P.paint(g, P.blobPts(227, 138, 11.2, 10, 7, 12, 0.04), PAL.lemonPale, { seed: 42, ragPx: 0, amp: 0, tracks: 0, soft: true });
+    for (i = 0; i < 8; i++) P.line(g, [227, 138, 227 + Math.cos(i * 0.785 + P.H(i, 43) * 0.3) * 10, 138 + Math.sin(i * 0.785 + P.H(i, 43) * 0.3) * 9], PAL.pencil, 0.9, 0.6, 44 + i);
+    P.tooth(g, 0.42);
+  }
+
+  function water(g) {
+    var CE = ART.tones('cerulean'), VI = ART.tones('viridian'), CO = ART.tones('cobalt'), CR = ART.tones('cream'), i, x, y, w;
+    // 1. the sky is the one washed plane (wet, lift: sky and far plane only); the far headland is one paint in the place's air
+    g.fillStyle = PAL.paper; g.fillRect(0, 0, 300, 60); P.wet(g, 0, 0, 300, 50, CO[0], 0.5, 12, 3, true); P.lift(g, 210, 26, 46, 10, 0.7);
+    P.paint(g, [196, 48, 226, 36, 262, 34, 306, 40, 306, 52], ART.mix('#d9ecef', VI[0], 0.3), { seed: 1, rag: 2, amp: 2, tracks: 0 });
+    // 2. LEVEL bands, loose (rag 2), level brush: the deep sea, the middle water, the shallows. The deep band is the place's nest
+    w = P.paint(g, [-6, 46, 306, 45, 306, 86, 150, 84, -6, 88], VI[0], { seed: 2, rag: 2, amp: 2, tracks: 0.7, dir: 0 });
+    P.inside(g, w, function () { P.scum(g, [-6, 46, 306, 46, 306, 62, -6, 60], CO[1], { seed: 3, den: 'dry', dir: 0, a: 0.9 }); P.scum(g, [40, 70, 300, 66, 300, 84, 60, 86], VI[1], { seed: 4, den: 'thin', dir: 0, a: 0.9 }); });
+    w = P.paint(g, [-6, 84, 150, 81, 306, 83, 306, 128, 160, 124, -6, 130], CO[0], { seed: 5, rag: 2, amp: 2.4, tracks: 0.6, dir: 0 });
+    P.inside(g, w, function () { P.scum(g, [-6, 84, 306, 82, 306, 100, 120, 96, -6, 100], VI[0], { seed: 6, den: 'thin', dir: 0, a: 0.8 }); P.scum(g, [80, 104, 306, 100, 306, 122, 60, 126], CE[1], { seed: 7, den: 'dry', dir: 0, a: 0.7 }); });
+    w = P.paint(g, [-6, 124, 160, 120, 306, 123, 306, 160, -6, 164], CE[0], { seed: 8, rag: 2, amp: 2.4, tracks: 0.5, dir: 0 });
+    P.inside(g, w, function () { P.scum(g, [-6, 124, 306, 122, 306, 138, -6, 136], CE[1], { seed: 9, den: 'thin', dir: 0, a: 0.7 }); });
+    // 3. sparkle: short level dry strokes in paper, thin, crowded under the sun and thinning out; never a zigzag
+    for (i = 0; i < 22; i++) { x = 40 + P.H(i, 21) * 120 + (i % 5) * 9; y = 52 + P.H(i, 22) * P.H(i, 23) * 96; P.dry(g, [x, y, x + 6 + P.H(i, 24) * 16, y + (P.H(i, 25) - 0.5)], 1.2 + y / 90, PAL.paper, { seed: 30 + i, den: 'thin', amp: 0.3 }); }
+    // 4. the sand, the shore edge LOST (sand dragged into the water), and foam: bare paper over a thin violet line
+    P.paint(g, [-6, 160, 110, 150, 220, 158, 306, 148, 306, 206, -6, 206], CR[0], { seed: 40, rag: 2, amp: 3, tracks: 0.6, dir: 0.03 });
+    P.scum(g, [-6, 148, 120, 140, 306, 138, 306, 160, -6, 166], CR[0], { seed: 41, den: 'thin', dir: 0, a: 0.8 });
+    P.dry(g, [-4, 163, 60, 156, 112, 153, 170, 158, 222, 160, 304, 151], 2.2, PIG.shade.c, { seed: 42, den: 'full' });
+    P.dry(g, [-4, 160, 60, 153, 112, 150, 170, 155, 222, 157, 304, 148], 4.4, PAL.paper, { seed: 43, den: 'full' });
+    P.dry(g, [30, 142, 90, 139, 150, 143], 2.4, PAL.paper, { seed: 44, den: 'dry' }); P.dry(g, [190, 146, 250, 141, 300, 139], 2, PAL.paper, { seed: 45, den: 'dry' });
+    // 5. the reserved white: one sail, a whole thing left as paper, and its broken reflection
+    P.paint(g, [84, 70, 86, 38, 104, 68], PAL.paper, { seed: 50, ragPx: 0, amp: 0.6, tracks: 0 }); P.paint(g, [80, 70, 108, 69.4, 104, 75, 84, 75.4], PIG.coral.c, { seed: 51, rag: 0, amp: 0.4, tracks: 0.2 });
+    P.dry(g, [86, 80, 98, 80.4], 1.6, PAL.paper, { seed: 52, den: 'dry' }); P.dry(g, [88, 86, 96, 86.2], 1.4, PAL.paper, { seed: 53, den: 'thin' });
+    P.tooth(g, 0.5, true);                                     // an opaque picture: the tooth is a multiply
+  }
+
+  var SWATCHES = [
+    ['Wall With A Window', 'Three tones a pigment (lit face, shade side, a planned dark), the underpainting peeking at the edge, clapboards as dry strokes, a rose charge, the eave’s shadow as one violet shape, teal hatching on the shade side, crisp frames, glass with no line.', wallWithWindow],
+    ['Tree', 'One light for the whole crown (gl), clumps of unlike size round sky holes, a dark core, the far set behind with its foot in haze, a trunk with a shade side, the shadow in its own canvas with leaf-shaped sun holes.', tree],
+    ['Plank', 'Wood the same everywhere: crisp boards of unlike width, the brush down the board, ochre peeking at the edges, dry-brush grain that skips, pencil joints, the counter’s violet shadow, end grain in the dark.', plank],
+    ['Cloth Awning', 'Clean lemon stripes with no tracks, bare paper between, stripes that stop short of the edges, shade in amber on the lemon and violet on the paper, a hand-cut hem, on the dark nest.', clothAwning],
+    ['Pitcher With A Lemon', 'Glass without a line (what is behind, tinted to cerulean), a crisp paper glint, lemonade turning amber, the lemon with its one paper touch and leaf, a cut half with pencil spokes.', pitcherWithLemon],
+    ['Water', 'Level bands with a loose edge, viridian and cobalt dragged in, sparkle as short paper strokes, the shore lost, foam as paper over a violet line, one reserved white.', water]
+  ];   // the seventh, one person at three sizes, is drawn by the game's own rig: it is added by the look-dev script below, once the cast files have loaded
+  var swOut = [], swEl = document.getElementById('swatches');
+  function addSwatch(r) {
+    var el = document.createElement('div'), rec = { name: 'swatch: ' + r[0], kind: 'bake' }, pics = document.createElement('div'), pre = document.createElement('pre');
+    el.className = 'sw'; pics.className = 'pics';
+    el.innerHTML = '<h2>' + r[0] + '</h2><p class="note">' + r[1] + '</p>';
+    [1, 2].forEach(function (dpr) {
+      var cell = document.createElement('div'), c = mk(SW * dpr, SH * dpr), g = c.getContext('2d'), t = [], first, i;
+      function run() { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, SW, SH); P.begin(g, dpr, 0, dpr); var s0 = performance.now(); r[2](g, dpr); g.getImageData(0, 0, 1, 1); var d = performance.now() - s0; P.end(); return d; }
+      first = run(); for (i = 0; i < 7; i++) t.push(run());
+      rec['ms' + dpr] = +med(t).toFixed(2); rec['first' + dpr] = +first.toFixed(2);
+      cell.appendChild(c); cell.insertAdjacentHTML('beforeend', '<div class="ms">' + dpr + 'x: ' + rec['ms' + dpr] + ' ms (first ' + rec['first' + dpr] + ')</div>');
+      pics.appendChild(cell);
+    });
+    pre.textContent = (r[3] ? r[3].toString() + '\n' : '') + r[2].toString();
+    el.appendChild(pics); el.appendChild(pre); swEl.appendChild(el); swOut.push(rec);
+    return rec;
+  }
+  SWATCHES.forEach(addSwatch);
+
+  /* ================================================================== 2. THE SIGN-WRITER'S PROOF */
+  function proof(g, dpr) {
+    var y, x;
+    function sign(str, x, y, size, seed) {                     // THE SIGN RECIPE: a loose lemon swash (one broad dry stroke), then the word in ink with an amber block shade
+      var w = P.textW(str, size);
+      P.dry(g, [x - size * 0.3, y - size * 0.42, x + w * 0.5, y - size * 0.52, x + w + size * 0.3, y - size * 0.36], size * 1.1, PAL.lemonPale, { seed: seed, den: 'dry' });
+      return P.text(g, str, x, y, { size: size, fill: PAL.ink, block: PAL.lemonDeep, seed: seed });
+    }
+    P.paint(g, [6, 8, 634, 6, 636, 392, 4, 394], PAL.paper, { seed: 1, rag: 0, amp: 0.8, under: PAL.kraft, ue: 1.2, tracks: 0.15 });   // the board: a crisp sheet of paper
+    sign('LEMONADE', 26, 62, 40, 3); sign('OPEN', 384, 62, 40, 4);
+    sign('FRESH 50\u00a2', 26, 122, 40, 5); sign('$1,234.50', 350, 122, 40, 6);
+    x = 26; ['LEMONADE', 'FRESH 50\u00a2', '$1,234.50', 'OPEN'].forEach(function (s, i) { x += sign(s, x, 166, 20, 7 + i) + 26; });
+    x = 26; ['LEMONADE', 'FRESH 50\u00a2', '$1,234.50', 'OPEN'].forEach(function (s, i) { x += sign(s, x, 196, 12, 11 + i) + 18; });
+    P.text(g, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 26, 238, { size: 20, block: 0, seed: 21 });
+    P.text(g, "0123456789 $\u00a2.,!?&'-:+/%", 26, 270, { size: 20, block: 0, seed: 22 });
+    // other grounds: paper letters on leaf-deep (a go sign), plum on lime (Sour Sam), chalk on the slate
+    P.paint(g, [24, 290, 200, 288, 201, 328, 25, 330], PAL.leafDeep, { seed: 30, rag: 0, amp: 0.7, tracks: 0.3 }); P.text(g, 'OPEN!', 112, 321, { size: 26, fill: PAL.paper, block: P.shaded(PAL.leafDeep, 1.6), align: 'center', seed: 31 });
+    P.paint(g, [214, 290, 420, 288, 421, 328, 215, 330], PAL.lime, { seed: 32, rag: 0, amp: 0.7, tracks: 0.3 }); P.text(g, "SOUR SAM'S", 318, 320, { size: 24, fill: PAL.plum, align: 'center', seed: 33 });
+    P.paint(g, [434, 290, 612, 288, 613, 328, 435, 330], '#34413b', { seed: 34, rag: 0, amp: 0.7, tracks: 0.5 }); P.text(g, '2 FOR 90\u00a2', 524, 320, { size: 24, fill: '#f5efe0', block: 0, align: 'center', seed: 35 });
+    // the same hand as cached sprites, for numbers that change while you watch (FRAME-safe)
+    P.glyphs(g, '$1,234.50', 26, 372, 20, { z: dpr, block: PAL.lemonDeep }); P.glyphs(g, '50\u00a2', 200, 372, 20, { z: dpr, fill: PAL.coralDeep }); P.glyphs(g, '$1.25', 262, 376, 30, { z: dpr, block: PAL.lemonDeep });
+    P.glyphs(g, '12:30', 372, 372, 20, { z: dpr }); P.glyphs(g, '+$4.50', 452, 372, 20, { z: dpr, fill: PAL.leafDeep }); P.glyphs(g, '$0.75', 560, 370, 12, { z: dpr });
+  }
+  var proofRec = { name: 'proof: the sign-writer', kind: 'bake' };
+  [1, 2].forEach(function (dpr) {
+    var c = mk(640 * dpr, 400 * dpr), g = c.getContext('2d'), s0;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); P.begin(g, dpr, 0, dpr); s0 = performance.now(); proof(g, dpr); g.getImageData(0, 0, 1, 1); proofRec['ms' + dpr] = proofRec['first' + dpr] = +(performance.now() - s0).toFixed(2); P.end();
+    document.getElementById('proof').appendChild(c);
+    document.getElementById('proof').insertAdjacentHTML('beforeend', '<div class="ms">' + dpr + 'x: ' + proofRec['ms' + dpr] + ' ms the whole sheet, first run</div>');
+  });
+  document.getElementById('proofcode').textContent = proof.toString();
+
+  /* ================================================================== 4. EVERY FUNCTION */
+  var C = { lemon: PAL.lemon, lemonDeep: PAL.lemonDeep, coral: PAL.coral, leaf: PAL.leaf, wall: PIG.cream.c, roof: PIG.sienna.c, wood: PIG.wood.c, woodD: PAL.woodDeep, sky: PIG.cobalt.c, skin: '#e0a57c', hair: '#5a3a2e', shirt: PAL.coral, lawn: PIG.sap.c };
+  var FOL = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };
   /** a little painted figure on its own canvas: what lightSprite and tone are for */
   function figure(dpr, bg) {
     var c = mk(70 * dpr, 120 * dpr), g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0); P.begin(g, dpr, 0, dpr);
     if (bg) { g.fillStyle = bg; g.fillRect(0, 0, 70, 120); }
-    P.paint(g, [18, 52, 52, 52, 56, 112, 14, 112], C.shirt, { seed: 5, rag: 0, tracks: 0.3, soft: true, dir: 1.4 });
-    P.paint(g, P.blobPts(35, 32, 17, 19, 9, 12, 0.06), C.skin, { seed: 6, rag: 0, tracks: 0, soft: true });
-    P.paint(g, [16, 30, 22, 10, 40, 6, 54, 16, 56, 34, 46, 22, 26, 22], C.hair, { seed: 7, rag: 0, tracks: 0.3, soft: true });
+    P.paint(g, [18, 52, 52, 52, 56, 112, 14, 112], C.shirt, { seed: 5, ragPx: 0, amp: 0, tracks: 0, soft: true, turn: 0.25 });
+    P.paint(g, P.blobPts(35, 32, 17, 19, 9, 12, 0.06), C.skin, { seed: 6, ragPx: 0, amp: 0, tracks: 0, soft: true });
+    P.paint(g, [16, 30, 22, 10, 40, 6, 54, 16, 56, 34, 46, 22, 26, 22], C.hair, { seed: 7, ragPx: 0, amp: 0, tracks: 0, soft: true });
     return c;
   }
-  function swatch(g) { P.paint(g, [30, 40, 150, 34, 154, 120, 26, 124], C.wall, { seed: 3, under: [P.anchor.rim, P.anchor.shade] }); P.paint(g, [20, 44, 90, 8, 164, 40], C.roof, { seed: 4, dir: 0.5 }); P.foliage(g, [[196, 70, 30, 26], [176, 96, 26, 20], [212, 100, 22, 18]], FOL, 11, { gl: [194, 88, 44, 40] }); }
+  var HAIRZ = [{ pts: [14, 34, 20, 8, 40, 4, 56, 14, 58, 36, 46, 24, 26, 24], soft: true, rim: 0, tex: 0.2 }], SKINZ = { pts: P.blobPts(35, 32, 18, 20, 9, 12, 0.06), soft: true, rim: 0.35, tex: 0 };
+  function swatch(g) { P.paint(g, [30, 40, 150, 34, 154, 120, 26, 124], C.wall, { seed: 3, under: PIG.sienna.c }); P.paint(g, [20, 44, 90, 8, 164, 40], C.roof, { seed: 4, dir: 0.5 }); P.foliage(g, [[196, 70, 30, 26], [176, 96, 26, 20], [212, 100, 22, 18]], FOL, 11, { gl: [194, 88, 44, 40] }); }
   var ROWS = [
     ['wob · trace · rectPts · blobPts', 'pure', 'wob(pts, amp, seed, rounds=2) → pts · trace(g, pts, soft) · rectPts(x, y, w, h) · blobPts(cx, cy, rx, ry, seed, n=14, rough=0.22)', function (g) {
-      g.strokeStyle = A.ink; g.lineWidth = 1.2;
+      g.strokeStyle = PAL.pencil; g.lineWidth = 1.2;
       P.trace(g, P.rectPts(14, 20, 90, 60), false); g.stroke(); P.trace(g, P.wob(P.rectPts(14, 20, 90, 60), 3 * P.u, 7), false); g.strokeStyle = C.coral; g.stroke();
       P.trace(g, P.blobPts(170, 50, 46, 30, 3), true); g.strokeStyle = C.lemonDeep; g.stroke(); P.trace(g, P.wob(P.blobPts(120, 112, 80, 22, 5, 9, 0.1), 2 * P.u, 9), true); g.strokeStyle = C.leaf; g.stroke(); }],
-    ['paint', 'bake', 'paint(g, pts, hex, { seed, rag: 0|1|2, under, tracks, dir, turn, amp, soft }) → pts', function (g) {
-      P.paint(g, P.rectPts(10, 12, 62, 56), C.wood, { seed: 1, rag: 0, dir: 0.05 });
-      P.paint(g, P.rectPts(88, 12, 62, 56), C.wall, { seed: 2, rag: 1, under: [A.rim, A.shade] });
+    ['paint · inside', 'bake', "paint(g, pts, hex, { seed, rag: 0|1|2, under: hex | [warm, cool], ue, tracks, dir, turn, shade, amp, soft, peek, in }) → pts · inside(g, pts, fn, soft). Top: rag 0, 1 (under: sienna), 2. Bottom: turn, peek, skin (ragPx 0, tracks 0)", function (g) {
+      P.paint(g, P.rectPts(10, 12, 62, 56), C.wood, { seed: 1, rag: 0, dir: 0.05, under: PIG.ochre.c, ue: 1.2 });
+      P.paint(g, P.rectPts(88, 12, 62, 56), C.wall, { seed: 2, rag: 1, under: PIG.sienna.c });
       P.paint(g, P.rectPts(166, 12, 62, 56), C.lawn, { seed: 3, rag: 2, dir: -0.4, tracks: 0.8 });
-      P.paint(g, P.blobPts(42, 110, 30, 26, 4, 12, 0.05), C.lemon, { seed: 4, rag: 0, turn: 0.35, tracks: 0.15, soft: true });
-      P.paint(g, [90, 86, 150, 82, 154, 138, 86, 140], C.coral, { seed: 5, under: '#f6e3bf', peek: 0.25, dir: 1.2 });
-      P.paint(g, P.rectPts(168, 86, 60, 52), C.skin, { seed: 6, rag: 0, tracks: 0, soft: true }); }],
-    ['cast', 'bake', 'cast(g, pts, k=1, { seed, amp, soft, dir, rag, mul })', function (g, dpr) {
-      P.paint(g, P.rectPts(-4, -4, 248, 158), C.wall, { seed: 2, ragPx: 0 });
+      P.paint(g, P.blobPts(42, 110, 30, 26, 4, 12, 0.05), C.lemon, { seed: 4, rag: 0, turn: 0.35, tracks: 0, soft: true });
+      var w = P.paint(g, [90, 86, 150, 82, 154, 138, 86, 140], C.coral, { seed: 5, under: PIG.cream.c, peek: 0.25, dir: 1.2 });
+      P.inside(g, w, function () { P.dry(g, [80, 100, 120, 112, 160, 104], 6, PAL.paper, { seed: 8 }); });
+      P.paint(g, P.rectPts(168, 86, 60, 52), C.skin, { seed: 6, ragPx: 0, tracks: 0, soft: true }); }],
+    ['cast', 'bake', 'cast(g, pts, k=1, { seed, amp, soft, dir, rag, mul }). Left: its own canvas, laid at 0.3. Right: mul, glazed in place', function (g, dpr) {
+      P.paint(g, P.rectPts(-4, -4, 248, 158), PIG.stone.c, { seed: 2, ragPx: 0 });
       var c = mk(W * dpr, H * dpr), s = c.getContext('2d'); s.setTransform(dpr, 0, 0, dpr, 0, 0);
       P.cast(s, [16, 30, 110, 22, 96, 120, 30, 126], 1, { seed: 3 }); g.globalAlpha = 0.3; g.drawImage(c, 0, 0, W, H); g.globalAlpha = 1;
       P.cast(g, [136, 30, 226, 24, 214, 122, 150, 126], 1, { seed: 4, mul: true }); }],
-    ['dry', 'bake', 'dry(g, line, w, hex, { seed, amp, dir, a, den })', function (g) {
+    ['dry', 'bake', "dry(g, line, w, hex, { seed, amp, dir, a, den: 'thin'|'dry'|'full' })", function (g) {
       P.dry(g, [12, 30, 120, 22, 228, 34], 16, C.sky, { seed: 1 }); P.dry(g, [14, 66, 110, 80, 226, 62], 10, C.coral, { seed: 2, den: 'thin' });
       P.dry(g, [16, 104, 80, 96, 150, 112, 224, 100], 22, C.leaf, { seed: 3, den: 'full' }); P.dry(g, [30, 134, 210, 138], 5, C.woodD, { seed: 4 }); }],
     ['scum', 'bake', "scum(g, pts, hex, { seed, amp, soft, dir, a, den: 'thin'|'dry'|'full' })", function (g) {
-      P.paint(g, P.rectPts(-4, -4, 248, 158), '#b3a8b0', { seed: 1, ragPx: 0, tracks: 0.2 });
-      P.scum(g, P.blobPts(60, 50, 44, 28, 2), '#c6bcc0', { seed: 2 }); P.scum(g, P.blobPts(170, 60, 50, 34, 3), '#a0959f', { seed: 3, den: 'thin', dir: 0.3 }); P.scum(g, P.rectPts(30, 104, 180, 26), C.lemon, { seed: 4, den: 'full', a: 0.8 }); }],
-    ['hatch · line', 'bake', 'hatch(g, box, { ang, gap, a, seed, shade, hex }) · line(g, line, hex, w, a, seed)', function (g) {
+      P.paint(g, P.rectPts(-4, -4, 248, 158), ART.tones('cream')[1], { seed: 1, ragPx: 0, tracks: 0.2 });
+      P.scum(g, P.blobPts(60, 50, 44, 28, 2), PIG.cream.c, { seed: 2 }); P.scum(g, P.blobPts(170, 60, 50, 34, 3), PIG.rose.c, { seed: 3, den: 'thin', dir: 0.3 }); P.scum(g, P.rectPts(30, 104, 180, 26), PIG.ochre.c, { seed: 4, den: 'full', a: 0.8 }); }],
+    ['hatch · line', 'bake', 'hatch(g, box, { dir, gap, a, seed, shade, hex }) · line(g, line, hex, w, a, seed). Left: sun (sepia). Right: shade: true (teal)', function (g) {
       P.paint(g, P.rectPts(12, 14, 100, 120), C.wall, { seed: 1 }); P.hatch(g, [12, 14, 100, 120], { seed: 2 });
-      P.paint(g, P.rectPts(128, 14, 100, 120), P.shaded(C.wall, 1), { seed: 3 }); P.hatch(g, [128, 14, 100, 120], { seed: 4, shade: true, ang: -1.2, gap: 3 });
+      P.paint(g, P.rectPts(128, 14, 100, 120), ART.tones('cream')[1], { seed: 3 }); P.hatch(g, [128, 14, 100, 120], { seed: 4, shade: true, dir: -1.2, gap: 3 });
       P.line(g, [20, 142, 100, 138, 220, 144], A.sepia, 1.4, 0.8, 5); }],
-    ['mark', 'bake', 'mark(g, x, y, len, wid, ang, hex)', function (g) {
+    ['mark', 'bake', 'mark(g, x, y, len, wid, ang, hex): one leaf-shaped touch', function (g) {
       var i; for (i = 0; i < 60; i++) P.mark(g, 20 + P.H(i, 1) * 200, 16 + P.H(i, 2) * 118, 8 + P.H(i, 3) * 12, 3 + P.H(i, 4) * 3, P.H(i, 5) * 6.3, [C.leaf, C.lemon, C.coral, FOL.under][i % 4]); }],
     ['foliage', 'bake', 'foliage(g, clumps, { under, mid, mid2, lit, rim, cool }, seed, { gl, len, w, d, rd, rim })', function (g) {
       P.foliage(g, [[70, 56, 48, 34], [128, 44, 52, 32], [176, 70, 44, 34], [104, 92, 58, 34], [164, 104, 40, 26]], FOL, 21, { gl: [124, 74, 100, 62] }); }],
-    ['wet · lift', 'bake', 'wet(g, x, y, w, h, hex, a, n, seed, top) · lift(g, x, y, rx, ry, a=0.6)', function (g) {
+    ['wet · lift', 'bake', 'wet(g, x, y, w, h, hex, a, n, seed, top) · lift(g, x, y, rx, ry, a=0.6): sky and far plane only', function (g) {
       g.fillStyle = A.paper; g.fillRect(0, 0, W, H); P.wet(g, 0, 0, W, H, C.sky, 0.5, 26, 3, true);
       P.lift(g, 70, 60, 46, 18); P.lift(g, 100, 52, 30, 16, 0.8); P.lift(g, 176, 96, 40, 14, 0.7); }],
-    ['veil', 'bake', 'veil(g, x, y, w, h, seed, a=1)', function (g) { swatch(g); P.veil(g, 0, 0, W, H, 300, 1.6); }],
-    ['tooth (toothBlit)', 'bake', 'tooth(g, a, mul)', function (g) {
+    ['veil', 'bake', 'veil(g, x, y, w, h, seed, a=1): the sun veil, on its own quarter-size canvas, laid at 0.15 or less. Here laid at 0.15', function (g, dpr) {
+      swatch(g); var c = mk(W * dpr / 4, H * dpr / 4), s = c.getContext('2d'); s.setTransform(dpr / 4, 0, 0, dpr / 4, 0, 0); P.veil(s, 0, 0, W, H, 300, 1); g.globalAlpha = 0.15; g.drawImage(c, 0, 0, W, H); g.globalAlpha = 1; }],
+    ['tooth (toothBlit)', 'bake', 'tooth(g, a, mul). Left: mul (opaque pictures). Right: inside the paint’s alpha', function (g) {
       P.paint(g, P.rectPts(-4, -4, 124, 158), C.wall, { seed: 1, ragPx: 0, tracks: 0 }); P.paint(g, P.blobPts(180, 75, 46, 56, 2), C.coral, { seed: 2, tracks: 0 });
       P.tooth(g, 0.6); g.save(); g.beginPath(); g.rect(0, 0, 120, H); g.clip(); P.tooth(g, 0.6, true); g.restore(); }],
-    ['text · textW', 'bake', "text(g, txt, x, y, { size, fill, block, bold, jitter, seed, align }) → width · textW(txt, size)", function (g) {
-      P.paint(g, P.rectPts(8, 6, 224, 40), C.lemon, { seed: 1, rag: 0, tracks: 0.2 });
-      P.text(g, 'LEMONADE 50\u00a2', 120, 35, { size: 20, fill: A.paper, block: C.lemonDeep, align: 'center' });
+    ['text · textW', 'bake', "text(g, txt, x, y, { size, fill, block, bold, jitter, seed, align }) → width · textW(txt, size). The proof is section 2", function (g) {
+      P.paint(g, P.rectPts(8, 6, 224, 40), PAL.paper, { seed: 1, rag: 0, tracks: 0.2 }); P.dry(g, [20, 24, 120, 20, 222, 26], 22, PAL.lemonPale, { seed: 2 });
+      P.text(g, 'LEMONADE 50\u00a2', 120, 35, { size: 20, block: C.lemonDeep, align: 'center' });
       P.text(g, 'ABCDEFGHIJKLM', 10, 68, { size: 13, block: 0 }); P.text(g, 'NOPQRSTUVWXYZ', 10, 88, { size: 13, block: 0 });
-      P.text(g, "0123456789 $\u00a2.,!'&-+%:?/", 10, 108, { size: 13, block: 0 }); P.text(g, "Sour Sam's 40\u00a2", 10, 138, { size: 20, fill: '#7a4a78', seed: 9 }); }],
-    ['lightSprite', 'bake', 'lightSprite(canvas, { rim, rimHex, tex, shade, crumb, w })', function (g, dpr) {
-      P.paint(g, P.rectPts(-4, -4, 248, 158), '#64957a', { seed: 1, ragPx: 0 });
-      var a = figure(dpr), b = figure(dpr), c = figure(dpr); P.lightSprite(b); P.lightSprite(c, { rim: 0, tex: 0 });
-      g.drawImage(a, 8, 16, 70, 120); g.drawImage(b, 86, 16, 70, 120); g.drawImage(c, 164, 16, 70, 120); }],
-    ['tone · light', 'bake', 'tone(g, src, L, k=1, opaque) with L = light(env) → { q, night, warm, wet, mul, pmul, lift, liftA, key, p }', function (g, dpr) {
+      P.text(g, "0123456789 $\u00a2.,!'&-+%:?/", 10, 108, { size: 13, block: 0 }); P.text(g, "Sour Sam's 40\u00a2", 10, 138, { size: 20, fill: PAL.plum, seed: 9 }); }],
+    ['lightSprite', 'bake', 'lightSprite(canvas, { rim, tex, dir, shade, mat: [{ pts, soft, rim, tex, dir, shade }], rimHex, w, fade, crumb, m }). On dark and on pale ground: as painted · lit, per material (skin 0.35, no rim on the dark hair; the marks on shirt and hair each go their own way and stop at their own edge) · rim 0 (night)', function (g, dpr) {
+      P.paint(g, P.rectPts(-4, -4, 248, 80), '#508a6a', { seed: 1, ragPx: 0 }); P.paint(g, P.rectPts(-4, 74, 248, 84), ART.tones('cream')[1], { seed: 2, ragPx: 0 });
+      var a = figure(dpr), b = figure(dpr), c = figure(dpr); P.lightSprite(b, { rim: 0.5, mat: [SKINZ].concat(HAIRZ) }); P.lightSprite(c, { rim: 0, tex: 0.1 });
+      [a, b, c].forEach(function (f, i) { g.drawImage(f, 8 + i * 78, 2, 42, 72); g.drawImage(f, 34 + i * 78, 28, 70, 120); }); }],
+    ['tone · light', 'bake', 'tone(g, src, L, k=1, opaque) with L = light(env) → { q, night, warm, wet, mul, lift, liftA, key, pmul, p }. People in each column are toned with L.p', function (g, dpr) {
       var src = mk(60 * dpr, 150 * dpr), s = src.getContext('2d'), i, out, envs = [{ dayT: 0.5 }, { dayT: 0.97 }, { dayT: 1.12 }, { dayT: 1.3 }];
-      s.setTransform(dpr, 0, 0, dpr, 0, 0); s.scale(0.25, 1); swatch(s); s.setTransform(dpr, 0, 0, dpr, 0, 0); s.drawImage(figure(dpr), 14, 70, 35, 60);
-      for (i = 0; i < 4; i++) { out = mk(src.width, src.height); P.tone(out.getContext('2d'), src, P.light(i === 3 ? envs[3] : envs[i])); g.drawImage(out, i * 60, 0, 60, 150); }
+      var fig = figure(dpr), fo = mk(fig.width, fig.height); P.lightSprite(fig, { rim: 0.5, mat: [SKINZ].concat(HAIRZ) });
+      s.setTransform(dpr, 0, 0, dpr, 0, 0); s.scale(0.25, 1); swatch(s);
+      for (i = 0; i < 4; i++) {
+        out = mk(src.width, src.height); P.tone(out.getContext('2d'), src, P.light(envs[i]), 1, true); g.drawImage(out, i * 60, 0, 60, 150);
+        P.tone(fo.getContext('2d'), fig, P.light(envs[i]).p); g.drawImage(fo, i * 60 + 14, 70, 35, 60);
+      }
       g.fillStyle = A.ink; g.font = '600 9px ' + SS.ART.font.body; ['day', 'golden', 'dusk', 'night'].forEach(function (t, j) { g.fillText(t, j * 60 + 4, 146); }); }],
     ['paperURL', 'bake', 'paperURL(px) → data URL (the page behind this gallery is painted with it)', function (g, dpr) {
       var im = new Image(); im.src = P.paperURL(192 * dpr); g.fillStyle = A.paper; g.fillRect(0, 0, W, H);
       P.text(g, 'PAPER', 120, 86, { size: 30, align: 'center', fill: C.coral }); }],
-    ['dab', 'frame', 'dab(g, hex, x, y, rx, ry, a)', function (g) { swatch(g); P.dab(g, A.veil, 60, 40, 70, 46, 0.7); P.dab(g, '#ffd98a', 190, 110, 40, 30, 0.8); P.dab(g, A.shadeDeep, 100, 130, 60, 12, 0.5); },
-      function (g) { P.dab(g, A.veil, 60, 40, 70, 46, 0.7); }],
-    ['shadow', 'frame', 'shadow(ctx, x, y, w, env)  (SS.ART.shadow forwards here)', function (g, dpr) {
-      P.paint(g, P.rectPts(-4, -4, 248, 158), '#f2e7d2', { seed: 1, ragPx: 0, tracks: 0.2 });
-      [0.5, 0.9, 1.3].forEach(function (d, i) { P.shadow(g, 44 + i * 76, 110, 44, { dayT: d, weather: { wet: 0 } }); g.drawImage(figure(dpr), 26 + i * 76, 44, 36, 62); }); },
+    ['dab', 'frame', 'dab(g, hex, x, y, rx, ry, a): haze, lamp pools, mist, steam', function (g) { swatch(g); P.dab(g, A.veil, 60, 40, 70, 46, 0.34); P.dab(g, A.lamp, 190, 110, 40, 30, 0.35); P.dab(g, A.shadeDeep, 100, 130, 60, 12, 0.3); },
+      function (g) { P.dab(g, A.veil, 60, 40, 70, 46, 0.34); }],
+    ['shadow', 'frame', 'shadow(ctx, x, y, w, env)  (SS.ART.shadow forwards here). Noon, late afternoon, night, rain', function (g, dpr) {
+      P.paint(g, P.rectPts(-4, -4, 248, 158), PIG.stone.c, { seed: 1, ragPx: 0, tracks: 0.2 });
+      [[0.5, 0], [0.9, 0], [1.3, 0], [0.5, 1]].forEach(function (d, i) { P.shadow(g, 34 + i * 58, 110, 40, { dayT: d[0], weather: { wet: d[1] } }); g.drawImage(figure(dpr), 16 + i * 58, 44, 36, 62); }); },
       function (g) { P.shadow(g, 120, 110, 44, { dayT: 0.5, weather: { wet: 0 } }); }],
-    ['limb', 'frame', 'limb(ctx, [x0, y0, jx, jy, x1, y1], w, hex, far)', function (g) {
+    ['limb', 'frame', 'limb(ctx, [x0, y0, jx, jy, x1, y1], w, hex, far): the deeper tone shows on the lower right only', function (g) {
       P.limb(g, [40, 30, 70, 70, 44, 120], 12, C.skin); P.limb(g, [100, 30, 84, 78, 116, 120], 12, '#3f5d8a'); P.limb(g, [160, 30, 190, 66, 170, 120], 9, C.coral, true); P.limb(g, [206, 40, 222, 80, 204, 116], 5, C.hair); },
       function (g) { P.limb(g, [40, 30, 70, 70, 44, 120], 12, C.skin); }],
     ['glyphs', 'frame', 'glyphs(ctx, str, x, y, size, { fill, block, bold, align, z }) → width', function (g, dpr) {
-      P.paint(g, P.rectPts(20, 16, 200, 52), A.paper, { seed: 1, rag: 0, tracks: 0.1 });
-      P.glyphs(g, '$1.25', 120, 56, 30, { z: dpr, align: 'center', fill: C.coral, block: A.shadeDeep }); P.glyphs(g, '0123456789', 20, 104, 18, { z: dpr }); P.glyphs(g, '12:30 PM  +$4.50', 20, 134, 14, { z: dpr, fill: '#3f6e39' }); },
-      function (g, dpr) { P.glyphs(g, '$1.25', 120, 56, 30, { z: dpr, align: 'center', fill: C.coral, block: A.shadeDeep }); }],
+      P.paint(g, P.rectPts(20, 16, 200, 52), PAL.kraft, { seed: 1, rag: 0, tracks: 0.1 });
+      P.glyphs(g, '$1.25', 120, 56, 30, { z: dpr, align: 'center', block: C.lemonDeep }); P.glyphs(g, '0123456789', 20, 104, 18, { z: dpr }); P.glyphs(g, '12:30 PM  +$4.50', 20, 134, 14, { z: dpr, fill: PAL.leafDeep }); },
+      function (g, dpr) { P.glyphs(g, '$1.25', 120, 56, 30, { z: dpr, align: 'center', block: C.lemonDeep }); }],
     ['light', 'frame', 'light(env) → the same object until the hour or the weather moves', function (g) {
       var i, L; g.fillStyle = A.paper; g.fillRect(0, 0, W, 120); g.globalCompositeOperation = 'multiply';
       for (i = 0; i < 32; i++) { L = P.light({ dayT: i / 20, weather: { wet: i > 5 && i < 10 ? 0.7 : 0 } }); if (L.mul) { g.fillStyle = L.mul; g.fillRect(i * 7.5, 0, 7.5, 70); } if (L.pmul) { g.fillStyle = L.pmul; g.fillRect(i * 7.5, 70, 7.5, 50); } }
       g.globalCompositeOperation = 'source-over';
-      for (i = 0; i < 32; i++) { g.fillStyle = ['#f5cd55', '#e9765c', '#6a55b0', '#2e2a5e'][P.light({ dayT: i / 20 }).q]; g.fillRect(i * 7.5, 120, 7.5, 30); }
+      for (i = 0; i < 32; i++) { g.fillStyle = [PAL.lemon, PAL.coral, PAL.grape, PAL.indigo][P.light({ dayT: i / 20 }).q]; g.fillRect(i * 7.5, 120, 7.5, 30); }
       g.fillStyle = A.ink; g.font = '600 9px ' + SS.ART.font.body; g.fillText('paper x mul (town), dayT 0 to 1.55, rain from 0.3 to 0.45', 4, 12); g.fillText('paper x pmul (people)', 4, 82); g.fillText('q', 4, 132); },
       function () { P.light({ dayT: 0.5, weather: { wet: 0 } }); P.light({ dayT: 1.3, weather: { wet: 0 } }); }]
   ];
-  var out = [], rows = document.getElementById('rows'), built = [];
-  function med(a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; }
-  [1, 2].forEach(function (dpr) { var c = mk(8, 8), t = performance.now(); P.begin(c.getContext('2d'), dpr, 0, dpr); built.push(performance.now() - t); P.end(); });
+  var out = [], rows = document.getElementById('rows');
   ROWS.forEach(function (r) {
     var el = document.createElement('div'), rec = { name: r[0], kind: r[1] }; el.className = 'row';
     el.innerHTML = '<div><h2>' + r[0] + '</h2><span class="kind ' + r[1] + '">' + (r[1] === 'frame' ? 'safe every frame' : r[1] === 'pure' ? 'pure' : 'bake only') + '</span><code></code></div>';
@@ -149,9 +450,10 @@
   /* ONE CALL of each bake-only function at a named size, inside a bake, drawn for real: what to budget a bake with */
   var R = P.rectPts(20, 15, 100, 80), ONE = [
     ['paint: a 100 x 80 wall, rag 1', function (g) { P.paint(g, R, C.wall, { seed: 1 }); }],
-    ['paint: the same with under [warm, cool]', function (g) { P.paint(g, R, C.wall, { seed: 1, under: [A.rim, A.shade] }); }],
+    ['paint: the same with under (warm and cool edge)', function (g) { P.paint(g, R, C.wall, { seed: 1, under: PIG.sienna.c }); }],
     ['paint: the same with turn 0.35', function (g) { P.paint(g, R, C.lemon, { seed: 1, turn: 0.35 }); }],
     ['paint: a 24 x 20 detail, rag 0', function (g) { P.paint(g, P.rectPts(20, 15, 24, 20), C.coral, { seed: 1, rag: 0 }); }],
+    ['paint: the same as a plain cut fill (ragPx 0, tracks 0)', function (g) { P.paint(g, P.rectPts(20, 15, 24, 20), C.coral, { seed: 1, ragPx: 0, tracks: 0 }); }],
     ['cast: 100 x 80, own canvas', function (g) { P.cast(g, R, 1, { seed: 2 }); }],
     ['cast: 100 x 80, mul (in place)', function (g) { P.cast(g, R, 1, { seed: 2, mul: true }); }],
     ['scum: 100 x 80', function (g) { P.scum(g, R, C.sky, { seed: 3 }); }],
@@ -166,7 +468,8 @@
     ['tooth: 240 x 150, mul', function (g) { P.tooth(g, 0.35, true); }],
     ['tooth: 240 x 150, inside alpha', function (g) { P.tooth(g); }],
     ['text: "LEMONADE 50¢", size 20, block', function (g) { P.text(g, 'LEMONADE 50\u00a2', 20, 60, { size: 20, seed: 1 }); }],
-    ['lightSprite: a 70 x 120 figure', function (g, dpr, fig) { P.lightSprite(fig, { rim: 0.6 }); }, 1],
+    ['lightSprite: a 70 x 120 figure, one material', function (g, dpr, fig) { P.lightSprite(fig, { rim: 0.5 }); }, 1],
+    ['lightSprite: the same with 2 material zones', function (g, dpr, fig) { P.lightSprite(fig, { rim: 0.5, mat: [SKINZ].concat(HAIRZ) }); }, 1],
     ['tone: a 70 x 120 figure, night', function (g, dpr, fig) { g.clearRect(0, 0, W, H); P.tone(g, fig, P.light({ dayT: 1.3 }).p, 1); }, 1],
     ['tone: 240 x 150, opaque, night', function (g, dpr, fig, self) { P.tone(g, self, P.light({ dayT: 1.3 }), 1, true); }, 2]
   ], one = [];
@@ -190,8 +493,131 @@
   document.body.style.backgroundImage = 'url(' + P.paperURL(192 * Math.min(2, Math.round(window.devicePixelRatio || 1))) + ')'; document.body.style.backgroundSize = '192px';
   var st = P.stats();
   document.getElementById('sum').textContent = 'Tiles built in ' + built[0].toFixed(1) + ' ms at 1x and ' + built[1].toFixed(1) + ' ms at 2x. The kit holds ' + st.MB + ' MB now (' + st.tiles + ' tiles, ' + st.dabs + ' dabs, ' + st.glyphs +
-    ' glyph sprites; colour tiles and scratch canvases are freed after each bake). Bake-only warnings: ' + warns + '. Swatches are ' + W + ' x ' + H + ' CSS px; ms = middle of 7 warm runs, drawn for real.';
-  window.__gallery = { rows: out, one: one, tiles: built.map(function (b) { return +b.toFixed(1); }), stats: st, warnings: warns };
+    ' glyph sprites; scratch canvases are freed after each bake, colour tiles 1.5 s after the last one). Bake-only warnings: ' + warns + '. ms = middle of 7 warm runs, drawn for real, in whatever browser and load this page was opened under.';
+  window.__gallery = { rows: swOut.concat([proofRec], out), one: one, tiles: built.map(function (b) { return +b.toFixed(1); }), stats: st, warnings: warns, swatches: swOut.length, proof: true };
+  window.__galleryParts = { addSwatch: addSwatch, mk: mk, med: med };
+})();
+</script>
+<!-- 3. THE LOOK-DEV SHEET FRAME: the game's own cast files, loaded after the kit's sections so that a fault in them cannot take the swatches down -->
+<script src="../js/actors-kit.js"></script>
+<script src="../js/actors-people.js"></script>
+<script>
+(function () {
+  'use strict';
+  var P = SS.Paint, ART = SS.ART, PAL = ART.pal, PIG = ART.pig, AK = SS.ActorKit, el = document.getElementById('look'), note = document.getElementById('looknote');
+  var KINDS = ['kid', 'teen', 'parent', 'jogger', 'elder', 'tourist', 'office', 'skater', 'vip'];
+  var EXPR = ['flat', 'smile', 'beam', 'sad', 'angry', 'sip', 'sour', 'sweet', 'warm', 'meh', 'love', 'star', 'smirk', 'sulk', 'shock', 'shy', 'yawn', 'puff', 'wink', 'focus'];   // characters.md 1.4: the 12 of today, then the 8 new
+  /* each place's hush band (what heads and shirts are read against) and its stage (art bible 2.5, 6.2) */
+  var PLACES = [['Maple Street', ART.tones('cream')[1], PIG.stone.c], ['Meadow Park', ART.tones('sap')[1], PIG.ochre.c], ['Driftwood Beach', ART.tones('cerulean')[1], ART.mix(PIG.stone.c, PIG.wood.c, 0.3)],
+    ['Downtown Plaza', ART.tones('stone')[1], PIG.stone.c], ['Starlight Carnival', ART.tones('cream')[1], PIG.ochre.c]];
+  function mk(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  if (!AK || !AK.person || !AK.lookOf) { note.insertAdjacentHTML('beforeend', ' <b>The cast files did not load here (SS.ActorKit.person is missing): the frame below is empty.</b>'); }
+  /** one of the game's people, feet at (x, y), `h` CSS px tall for an adult; build 0..3 forces a build */
+  function who(g, kind, seed, build, x, y, h, expr) {
+    if (!AK || !AK.person) return false;
+    try {
+      var l = AK.lookOf({ id: 'ld' + kind + seed + '_' + build, seed: seed, kind: kind }), k = h / SS.W.CHAR_H;
+      if (build != null) l.build = build;
+      g.save(); g.translate(x, y); g.scale(k, k); AK.person(g, l, { kind: kind, mood: 0.4, expr: expr || null, cache: false }); g.restore();
+      return true;
+    } catch (e) { g.restore(); if (!who.err) { who.err = 1; note.insertAdjacentHTML('beforeend', ' <b>person() threw: ' + String(e.message).replace(/</g, '&lt;') + '</b>'); } return false; }
+  }
+  function label(g, t, x, y) { g.fillStyle = PAL.ink; g.font = '600 10px ' + ART.font.body; g.fillText(t, x, y); }   // a sheet's caption is paper, not a sign: it may use a font
+  [1, 2].forEach(function (dpr) {
+    var Wd = 660, Hd = 300 + PLACES.length * 208 + 150 + 166, c = mk(Wd * dpr, Hd * dpr), g = c.getContext('2d'), i, b, y, p, s;
+    c.style.width = Wd + 'px'; c.style.height = Hd + 'px';
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); if (AK) AK.Z = dpr;
+    g.fillStyle = PAL.paper; g.fillRect(0, 0, Wd, Hd);
+    /* A. black silhouettes at 60 px: nine kinds by four builds, filled solid. Each must be known by its shape alone */
+    label(g, 'A. Silhouettes at 60 px: nine kinds (columns) by four builds (rows: slim, regular, broad, round)', 8, 14);
+    s = mk(Wd * dpr, 280 * dpr); p = s.getContext('2d'); p.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (b = 0; b < 4; b++) for (i = 0; i < 9; i++) who(p, KINDS[i], 11 + i * 7 + b * 3, b, 44 + i * 70, 66 + b * 68, 60);
+    p.globalCompositeOperation = 'source-in'; p.setTransform(1, 0, 0, 1, 0, 0); p.fillStyle = PAL.ink; p.fillRect(0, 0, s.width, s.height);
+    g.drawImage(s, 0, 18, Wd, 280);
+    for (i = 0; i < 9; i++) label(g, KINDS[i], 30 + i * 70, 296);
+    /* B. colour on each place's ground: 110 px (a desktop adult) and 61 px (a phone adult) */
+    for (p = 0; p < PLACES.length; p++) {
+      y = 304 + p * 208;
+      g.fillStyle = PLACES[p][1]; g.fillRect(0, y, Wd, 150); g.fillStyle = PLACES[p][2]; g.fillRect(0, y + 150, Wd, 54);
+      label(g, 'B. ' + PLACES[p][0] + ': hush band ' + PLACES[p][1] + ', stage ' + PLACES[p][2], 8, y + 12);
+      for (i = 0; i < 9; i++) {
+        P.shadow(g, 30 + i * 46, y + 176, 30, { dayT: 0.42 }); who(g, KINDS[i], 11 + i * 7 + p, null, 30 + i * 46, y + 176, 110);
+        P.shadow(g, 440 + i * 25.5, y + 182, 17, { dayT: 0.42 }); who(g, KINDS[i], 11 + i * 7 + p, null, 440 + i * 25.5, y + 182, 61);
+      }
+    }
+    /* C. the expressions, on one head each (a 38 px tall bust is cut from a 110 px figure) */
+    y = 304 + PLACES.length * 208;
+    label(g, 'C. Expressions (names the face table may not have yet are drawn as the game falls back)', 8, y + 14);
+    for (i = 0; i < EXPR.length; i++) {
+      g.save(); g.beginPath(); g.rect(6 + (i % 10) * 65, y + 20 + (i / 10 | 0) * 62, 62, 48); g.clip();
+      g.fillStyle = PLACES[0][1]; g.fillRect(6 + (i % 10) * 65, y + 20 + (i / 10 | 0) * 62, 62, 48);
+      who(g, i % 2 ? 'parent' : 'elder', 5, null, 36 + (i % 10) * 65, y + 20 + (i / 10 | 0) * 62 + 150, 160, EXPR[i]); g.restore();
+      label(g, EXPR[i], 8 + (i % 10) * 65, y + 78 + (i / 10 | 0) * 62);
+    }
+    /* D. both Squeezers, lent by js/actors-people.js (AK.VENDOR_F, AK.VENDOR_M), at 110 and 61 px on Maple Street's hush band */
+    y += 150;
+    label(g, 'D. The Squeezers at 110 and 61 px: Reka (female) and Meyer (male)', 8, y + 14);
+    g.fillStyle = PLACES[0][1]; g.fillRect(0, y + 22, 340, 134); g.fillStyle = PLACES[0][2]; g.fillRect(0, y + 144, 340, 16);
+    if (AK && AK.VENDOR_F && AK.VENDOR_M) [[AK.VENDOR_F, 60], [AK.VENDOR_M, 220]].forEach(function (q) {
+      [110, 61].forEach(function (h, j) {
+        try { g.save(); g.translate(q[1] + j * 70, y + 150); g.scale(h / SS.W.CHAR_H, h / SS.W.CHAR_H); AK.person(g, q[0], { kind: 'vendor', mood: 0.4, cache: false }); g.restore(); }
+        catch (e) { g.restore(); who.err = 1; note.insertAdjacentHTML('beforeend', ' <b>a Squeezer threw: ' + String(e.message).replace(/</g, '&lt;') + '</b>'); }
+      });
+    });
+    else note.insertAdjacentHTML('beforeend', ' <b>AK.VENDOR_F / AK.VENDOR_M are missing: section D is empty.</b>');
+    el.appendChild(c); el.insertAdjacentHTML('beforeend', '<div class="ms">' + dpr + 'x</div>');
+  });
+  if (window.__gallery) window.__gallery.lookdev = !who.err && !!(AK && AK.person);
+
+  /* ================================================================== SWATCH 7: ONE PERSON AT THREE SIZES
+     There is one person design, the cast's, so this swatch is drawn by the game's own rig and changes when the rig does.
+     HOW A PERSON IS PAINTED (js/actors-people.js): head and body are plain cut fills (ragPx 0, amp 0, tracks 0; a person
+     is never wobbled and never spends a colour tile), each baked once into its own small canvas at the density it is seen
+     at, then lit by ONE Paint.lightSprite call with a material zone for every paint that differs from the sprite's own
+     ({ pts, soft, rim, tex, dir, shade }: skin rim 0.35 and no marks, cloth 0.5 and 0.17, dark hair NO rim), then toned by
+     Paint.tone(g, sprite, Paint.light(env).p) when the hour is not day. Limbs, hands and the face are drawn live
+     (Paint.limb). Every foot stands on Paint.shadow. */
+  function openFace(id) {                                      // the first parent whose eyes can be seen: the swatch is where the face recipe is read
+    var s, l;
+    for (s = 29; s < 60; s++) { l = AK.lookOf({ id: id + '_' + s, seed: s, kind: 'parent' }); if (!l.shades && !l.glasses) break; }
+    return l;
+  }
+  function personAtThreeSizes(g, dpr) {
+    var CR = ART.tones('cream'), ST = ART.tones('stone'), env = { dayT: 0.42, weather: { wet: 0 } }, w;
+    var HEDGE = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };
+    // the ground she is read against: the hush band (a cream wall in shade, value about 70) and the nest's hedge; the pale stage under her feet
+    P.paint(g, [-6, -6, 306, -6, 306, 150, -6, 152], CR[1], { seed: 1, rag: 1, amp: 1.3, tracks: 0.6, dir: 0.03 });
+    P.foliage(g, [[58, 96, 60, 50], [10, 120, 40, 40], [100, 130, 40, 30]], HEDGE, 31, { gl: [50, 100, 100, 70], rd: 140 });
+    w = P.paint(g, [-6, 146, 150, 144, 306, 147, 306, 206, -6, 206], ST[0], { seed: 2, rag: 1, amp: 1.3, under: PIG.ochre.c, tracks: 0.6, dir: 0.01 });
+    P.inside(g, w, function () { P.scum(g, [-6, 190, 306, 188, 306, 206, -6, 206], ST[1], { seed: 3, den: 'thin', dir: 0.01, a: 0.4 }); });
+    P.tooth(g, 0.42);
+    P.end();                                                   // the rig bakes its own sprites, and bakes do not nest
+    // desktop adult (110 px), phone adult (61 px), far or child (40 px): one look, baked again at each size, feet on a violet contact shadow
+    [[110, 70, 186], [61, 170, 180], [40, 240, 176]].forEach(function (q, i) {
+      var l = openFace('sw7_' + i), k = q[0] / SS.W.CHAR_H;
+      if (l.sp) AK.freeLook(l);                                // painted afresh every run, so the milliseconds under the picture are a real bake
+      P.shadow(g, q[1], q[2], 34 * q[0] / 104, env);
+      g.save(); g.translate(q[1], q[2]); g.scale(k, k); AK.person(g, l, { kind: 'parent', mood: 0.4, cache: false }); g.restore();
+    });
+    P.begin(g, dpr, 0, dpr);
+  }
+  var GP = window.__galleryParts, GA = window.__gallery;
+  if (GP && GA && AK && AK.person && AK.lookOf && AK.freeLook) {
+    GA.rows.splice(GA.swatches, 0, GP.addSwatch(['One Person At Three Sizes', 'The game’s own rig (SS.ActorKit.person), not a second design: cut fills, then Paint.lightSprite with a sun-side rim per material (none on dark hair), short dry marks on cloth and hair only, each material’s going its own way, calm skin, a violet contact shadow. 110, 61 and 40 px, each baked at its own size.', personAtThreeSizes]));
+    GA.swatches++;
+    /* what ONE person costs the first time it is seen (head and body painted, lit and cached; the limbs are drawn live
+       either way), and what it costs every frame after. This is the row of master plan 7.3: nothing is left unlit */
+    [110, 61].forEach(function (h) {
+      var rec = { name: 'person: the game’s rig, ' + h + ' px tall, FIRST draw (head and body baked and lit)' }, rec2 = { name: 'person: the same, drawn again (two blits and the live limbs)' };
+      [1, 2].forEach(function (dpr) {
+        var c = GP.mk(120 * dpr, 150 * dpr), g = c.getContext('2d'), l = openFace('cost' + h), k = h / SS.W.CHAR_H, t = [], t2 = [], i, s0;
+        function draw() { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, 120, 150); g.translate(60, 140); g.scale(k, k); s0 = performance.now(); AK.person(g, l, { kind: 'parent', mood: 0.4, cache: false }); g.getImageData(0, 0, 1, 1); return performance.now() - s0; }
+        for (i = 0; i < 10; i++) { if (l.sp) AK.freeLook(l); s0 = draw(); if (i) t.push(s0); s0 = draw(); if (i) t2.push(s0); }
+        rec['ms' + dpr] = +GP.med(t).toFixed(2); rec2['ms' + dpr] = +GP.med(t2).toFixed(2);
+      });
+      [rec, rec2].forEach(function (r) { GA.one.push(r); document.getElementById('one').insertAdjacentHTML('beforeend', '<tr><td>' + r.name + '</td><td>' + r.ms1 + '</td><td>' + r.ms2 + '</td></tr>'); });
+    });
+  }
 })();
 </script>
 </body>

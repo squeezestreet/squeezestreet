@@ -4,9 +4,9 @@
  * actors-dex, actors-show, actors-npc, actors). They share one object, SS.ActorKit, called AK in every file: how is at the top of actors.js. */
 (function () {
   'use strict';
-  var SS = window.SS, W = SS.W, DATA = SS.DATA, INK = '#1b1f3b', TAU = Math.PI * 2;
+  var SS = window.SS, W = SS.W, DATA = SS.DATA, ART = SS.ART, P = SS.Paint, PAL = ART.pal, INK = PAL.ink, PAPER = PAL.paper, TAU = Math.PI * 2;
   var AK = SS.ActorKit = {};   // the one object the actors files share (see the top of actors.js)
-  var ART = SS.ART; AK.frameNo = 0; AK.Z = 2;       // Z: the pixel density figures are cached at this frame
+  AK.frameNo = 0; AK.Z = 2;                         // Z: the pixel density figures are cached at this frame
   AK.tapT = 0; AK.pokeT = 0; AK.bellT = 0; AK.cheerT = 0;   // pokeT: a tap with nothing to squeeze still gets a small squish
   var glows = {};
 
@@ -19,18 +19,27 @@
   }
   function box(ctx, x, y, w, h, r, fill) { rr(ctx, x, y, w, h, r); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
   function ink(ctx, fill, lw) { ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke(); }
-  /** a limb: ink underlay then colour, so it reads as outlined */
-  function limb(ctx, x1, y1, x2, y2, w, col) {
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    ctx.strokeStyle = INK; ctx.lineWidth = w + 5; ctx.stroke();
-    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
-  }
-  /** a limb in two parts (thigh and shin, upper arm and forearm) through its knee or elbow */
-  function chain(ctx, x1, y1, x2, y2, x3, y3, w, col) {
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
-    ctx.strokeStyle = INK; ctx.lineWidth = w + 5; ctx.stroke();
-    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+  var LP = [0, 0, 0, 0, 0, 0];
+  /** a limb: one stroke of paint, its own deeper tone showing on the lower right only (Paint.limb): never a ring of ink */
+  function limb(ctx, x1, y1, x2, y2, w, col) { LP[0] = x1; LP[1] = y1; LP[2] = (x1 + x2) / 2; LP[3] = (y1 + y2) / 2; LP[4] = x2; LP[5] = y2; P.limb(ctx, LP, w, col); }
+  /** a limb in two parts (thigh and shin, upper arm and forearm): a soft bend through its knee or elbow */
+  function chain(ctx, x1, y1, x2, y2, x3, y3, w, col) { LP[0] = x1; LP[1] = y1; LP[2] = x2; LP[3] = y2; LP[4] = x3; LP[5] = y3; P.limb(ctx, LP, w, col); }
+  /* Colour. DATA.custom and the tiers not yet repainted still name the old kit's colours: tube() gives the bible's tube that took
+     each one's place (paper for white, the lemon tube for the old yellow). lit() is a colour under this frame's light bucket, for
+     whatever is drawn live; what kit() bakes is toned as a whole. light() sets the bucket: once a frame, before the stand is drawn. */
+  var TUBE = { '#ffd83d': PAL.lemon, '#fff4b8': PAL.lemonPale, '#ff6257': PAL.coral, '#ff5d8f': PAL.berry, '#35c977': PAL.leaf,
+    '#4cc3f0': PAL.sky, '#ff9f43': ART.mix(PAL.coral, PAL.lemon, 0.5), '#f2ae00': PAL.gold, '#f2c230': PAL.gold, '#2f3a6b': PAL.royal, '#7a5cff': PAL.grape, '#5b2a86': PAL.royal, '#1b1f3b': PAL.ink };
+  function tube(hex) { return TUBE[hex] || (typeof hex === 'string' && lum(hex) > 0.94 ? PAPER : hex); }   // any near-white is paper
+  var LIT = {}; AK.LP = null; AK.LQ = ''; AK.DPR = 1;
+  function light(env, dpr) { var L = P.light(env).p; AK.LP = L.mul ? L : null; AK.LQ = L.mul ? L.key : ''; AK.DPR = dpr || 1; }
+  function lit(hex) {
+    var L = AK.LP, k, n, m;
+    if (!L || typeof hex !== 'string' || hex.charAt(0) !== '#') return hex;
+    k = hex + AK.LQ;
+    if (LIT[k]) return LIT[k];
+    n = parseInt(hex.slice(1, 7), 16); m = parseInt(L.mul.slice(1), 16);
+    n = '#' + (0x1000000 + (Math.round((n >> 16 & 255) * (m >> 16 & 255) / 255) << 16) + (Math.round((n >> 8 & 255) * (m >> 8 & 255) / 255) << 8) + Math.round((n & 255) * (m & 255) / 255)).toString(16).slice(1);
+    return (LIT[k] = L.liftA > 0 ? ART.mix(n, L.lift, L.liftA) : n);
   }
   var IK = { x: 0, y: 0 };
   /** where the knee or elbow is for a limb from (x1, y1) to (x2, y2) with parts L1 and L2 long; dir 1 bends it forward, -1 back */
@@ -55,8 +64,8 @@
   }
   function pill(ctx, x, y, w, h, fill) { rr(ctx, x - w / 2, y - h / 2, w, h, h / 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke(); }
   function inkText(ctx, txt, x, y, fill, lw) { ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.strokeText(txt, x, y); ctx.fillStyle = fill; ctx.fillText(txt, x, y); }
-  var WOOD = ART.pal.wood, WOOD_D = ART.pal.woodDeep, SQZ = '#ffd83d', CHROME = '#c9cde6', BOARD = '#28352f';
-  var BAGEL = '"Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif', FIG = 'Figtree, system-ui, sans-serif';
+  var WOOD = PAL.wood, WOOD_D = PAL.woodDeep, SQZ = PAL.lemon, CHROME = ART.mix(ART.pig.stone.c, ART.pig.cobalt.c, 0.4), BOARD = '#34413b';
+  var BAGEL = ART.font.display, FIG = ART.font.body;
   var fits = new Map();
   /** sets ctx.font to the biggest size up to `max` that fits txt in maxW (measured once per text and font) */
   function fitText(ctx, txt, pre, fam, max, maxW) {
@@ -75,13 +84,16 @@
   /** a still part of the stand: painted once by paint(q, a, b, c) into its own canvas (the box x0..x1, y0..y1 in stand units), then
       blitted. Everything the art depends on has to be in `key`. Returns the sprite (wetTwin() mirrors it in wet pavement). */
   function kit(ctx, key, x0, y0, x1, y1, paint, a, b, c) {
-    var id = key + '@' + AK.SZ, e = KIT.get(id), q;
+    var id = key + '@' + AK.SZ + AK.LQ, e = KIT.get(id), q, t;
     if (!e) {
       if (KIT.size > 140 || kitPx > 5e6) { KIT.clear(); kitPx = 0; }   // a cap on what the cache may hold (the customise screen tries many looks)
       e = { cv: document.createElement('canvas'), x: x0, y: y0, w: 0, h: 0 };
       e.cv.width = Math.ceil((x1 - x0) * AK.SZ); e.cv.height = Math.ceil((y1 - y0) * AK.SZ); e.w = e.cv.width / AK.SZ; e.h = e.cv.height / AK.SZ;
       q = e.cv.getContext('2d'); q.setTransform(AK.SZ, 0, 0, AK.SZ, -x0 * AK.SZ, -y0 * AK.SZ); q.lineJoin = 'round'; q.lineCap = 'round';
+      P.begin(q, AK.SZ, x0, AK.DPR);                                   // a bake: the painter may use the whole of SS.Paint (one CSS px = Paint.u units)
       paint(q, a, b, c);
+      if (AK.LP) { t = document.createElement('canvas'); t.width = e.cv.width; t.height = e.cv.height; P.tone(t.getContext('2d'), e.cv, AK.LP); e.cv.width = 0; e.cv = t; }   // golden hour, dusk, night: the stand takes the people's light bucket
+      P.end();
       KIT.set(id, e); kitPx += e.cv.width * e.cv.height;
     }
     if (ctx) ctx.drawImage(e.cv, e.x, e.y, e.w, e.h);
@@ -96,25 +108,22 @@
     ctx.scale(1, -0.5); ctx.globalAlpha = ga * 0.3 * wet; ctx.drawImage(e.cv, e.x, e.y, e.w, e.h); ctx.restore();
   }
   var glows2 = {};
-  /** a soft round glow, painted once per colour ('r,g,b') */
+  /** a soft pool of light: one cached dab per colour ('r,g,b'), laid as paint (never added: the bible has no 'lighter'), 0.35 at most */
   function glowAt(ctx, x, y, r, rgb, a) {
     if (!(a > 0.01)) return;
-    var c = glows2[rgb];
-    if (!c) {
-      c = glows2[rgb] = document.createElement('canvas'); c.width = c.height = 64;
-      var g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, 'rgba(' + rgb + ',.85)'); gr.addColorStop(0.4, 'rgba(' + rgb + ',.3)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    }
-    var ga = ctx.globalAlpha, op = ctx.globalCompositeOperation;
-    ctx.globalCompositeOperation = 'lighter';                         // additive, like the street lamps, so the night grade does not swallow it
-    ctx.globalAlpha = ga * Math.min(1, a); ctx.drawImage(c, x - r, y - r, r * 2, r * 2); ctx.globalAlpha = ga; ctx.globalCompositeOperation = op;
+    var c = glows2[rgb], q;
+    if (!c) { q = rgb.split(','); c = glows2[rgb] = '#' + (0x1000000 + (q[0] << 16) + (q[1] << 8) + (q[2] | 0)).toString(16).slice(1); }
+    var ga = ctx.globalAlpha;
+    P.dab(ctx, c, x, y, r, r, ga * Math.min(0.35, a * 0.4)); ctx.globalAlpha = ga;
   }
   function pip(ctx, x, y, r, fill, lw) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill(); if (lw) { ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke(); } }
   function inked(ctx, fill, lw) { ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke(); }
+  /** a lemon: the tube, turning amber on the lower right (never violet), one crisp touch of paper; no line round it */
   function lemonShape(ctx, x, y, rx, ry, rot, fill) {
-    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); inked(ctx, fill || SQZ, 2);
-    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.ellipse(x - rx * 0.35, y - ry * 0.35, rx * 0.3, ry * 0.22, rot, 0, TAU); ctx.fill();
+    var c = fill || SQZ;
+    ctx.save(); ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fillStyle = lit(P.shaded(c, 1.15)); ctx.fill(); ctx.clip();
+    ctx.beginPath(); ctx.ellipse(x - rx * 0.2, y - ry * 0.24, rx * 0.98, ry * 0.94, rot, 0, TAU); ctx.fillStyle = lit(c); ctx.fill(); ctx.restore();
+    ctx.fillStyle = lit(PAPER); ctx.beginPath(); ctx.ellipse(x - rx * 0.38, y - ry * 0.4, rx * 0.24, ry * 0.15, rot - 0.5, 0, TAU); ctx.fill();
   }
   /* MATERIALS (the contract: one soft highlight and one soft shade per form, the light up and to the left).
      sheen() lays them over the path just filled; slab() is a whole rounded box with them; glint() is glass. */
@@ -123,7 +132,7 @@
     q.save(); q.clip();
     q.fillStyle = hex ? ART.shade(col, sh == null ? 0.3 : sh) : 'rgba(122,74,6,.24)';
     q.fillRect(x, y + h - Math.min(h * 0.24, 9), w, h); q.fillRect(x + w - Math.min(w * 0.12, 9), y, w, h);
-    q.fillStyle = hex ? ART.tint(col, hi == null ? 0.42 : hi) : 'rgba(255,255,255,.34)';
+    q.fillStyle = hex ? ART.tint(col, hi == null ? 0.42 : hi) : 'rgba(251,244,230,.34)';
     rr(q, x + 3.5, y + 2.8, Math.max(3, w * 0.5), Math.max(1.6, Math.min(3.4, h * 0.16)), 1.6); q.fill();
     q.restore();
   }
@@ -132,12 +141,12 @@
     rr(q, x, y, w, h, r); q.strokeStyle = INK; q.lineWidth = lw || 3; q.stroke();
   }
   function glint(q, x, y, h, a) {                           // a diagonal streak of light on glass, top at (x, y)
-    q.fillStyle = 'rgba(255,255,255,' + (a || 0.75) + ')';
+    q.fillStyle = 'rgba(251,244,230,' + (a || 0.75) + ')';
     q.beginPath(); q.moveTo(x, y); q.lineTo(x + 3.4, y); q.lineTo(x + 1.2, y + h); q.lineTo(x - 2.2, y + h); q.closePath(); q.fill();
   }
 
   function stripesIn(ctx, x0, w, y0, h) {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = PAPER;
     for (var i = x0 - h; i < x0 + w; i += 26) { ctx.beginPath(); ctx.moveTo(i, y0 + h); ctx.lineTo(i + 13, y0 + h); ctx.lineTo(i + 13 + h, y0); ctx.lineTo(i + h, y0); ctx.closePath(); ctx.fill(); }
   }
   /** wood: board seams, a few lines of grain and a knot or two (the same wood on the counter, the signs, the crates and the posts) */
@@ -153,11 +162,12 @@
     }
     ctx.stroke();
   }
+  /** a slice of lemon: a paper ring, lemon flesh, a few unruled spokes (the ring is a touch out of round: no perfect circle) */
   function slice(ctx, x, y, r) {
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); inked(ctx, '#fff4b8', 1.6);
-    ctx.beginPath(); ctx.arc(x, y, r * 0.76, 0, TAU); ctx.fillStyle = '#ffe066'; ctx.fill();
-    ctx.strokeStyle = '#fff4b8'; ctx.lineWidth = 1.2; ctx.beginPath();
-    for (var i = 0; i < 6; i++) { var a = i * TAU / 6; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r * 0.76, y + Math.sin(a) * r * 0.76); }
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.93, 0.4, 0, TAU); ctx.fillStyle = lit(PAPER); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + r * 0.03, y + r * 0.02, r * 0.74, r * 0.68, 0.4, 0, TAU); ctx.fillStyle = lit(PAL.lemon); ctx.fill();
+    ctx.strokeStyle = lit(PAL.lemonPale); ctx.lineWidth = Math.max(0.8, r * 0.14); ctx.beginPath();
+    for (var i = 0; i < 5; i++) { var a = i * TAU / 5 + 0.3 + (i % 2) * 0.16; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.64); }
     ctx.stroke();
   }
 
@@ -191,10 +201,10 @@
     var h = y1 - y0, u = ((env.t + (ph || 0)) % per) / per * 1.7 - 0.35, x = x0 - h + u * (x1 - x0 + h), w = Math.max(7, h * 0.3);
     if (u < 0 || u > 1) return;
     ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.7, y0); ctx.lineTo(x + h * 0.7, y0); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,.34)'; ctx.fill();
+    ctx.fillStyle = 'rgba(251,244,230,.34)'; ctx.fill();
     x += w * 1.35; w *= 0.28;
     ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.7, y0); ctx.lineTo(x + h * 0.7, y0); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill();
+    ctx.fillStyle = 'rgba(251,244,230,.6)'; ctx.fill();
   }
   function sweeping(env, per, ph) { if (env.reduced) return false; var u = ((env.t + (ph || 0)) % per) / per * 1.7 - 0.35; return u >= 0 && u <= 1; }   // is that streak on the shape right now?
   /** four-point glints that swell and vanish in turn at fixed spots (pts = [x, y, ...]) */
@@ -202,7 +212,7 @@
     for (var i = 0; i < pts.length; i += 2) {
       var k = env.reduced ? (i ? 0 : 0.8) : Math.pow(Math.max(0, Math.sin(env.t * 1.9 + i * 1.37 + (ph || 0))), 6);
       if (k < 0.05) continue;
-      twinkle(ctx, pts[i], pts[i + 1], r * k, '#ffffff');
+      twinkle(ctx, pts[i], pts[i + 1], r * k, PAPER);
       glowAt(ctx, pts[i], pts[i + 1], r * 2.2 * k, '255,236,170', 0.6 * k);
     }
   }
@@ -213,7 +223,7 @@
     ctx.save(); rr(ctx, x, y, w, h, r); ctx.clip();
     for (j = 0; y + j * s < y + h; j++) for (i = -1; x + i * s < x + w; i++, n++) {
       var hv = SS.hash(n * 7 + 3), lx = x + i * s + (j & 1) * s / 2;
-      ctx.fillStyle = hv < 0.33 ? 'rgba(255,255,255,.16)' : hv < 0.6 ? 'rgba(150,84,0,.12)' : 'rgba(255,240,180,.08)';
+      ctx.fillStyle = hv < 0.33 ? 'rgba(251,244,230,.16)' : hv < 0.6 ? 'rgba(150,84,0,.12)' : 'rgba(255,240,180,.08)';
       ctx.fillRect(lx + 0.6, y + j * s + 0.6, s - 1.2, s - 1.2);
     }
     ctx.strokeStyle = 'rgba(255,250,220,.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 5, y + h - 6); ctx.lineTo(x + 5, y + 5); ctx.lineTo(x + w - 6, y + 5); ctx.stroke();
@@ -257,7 +267,7 @@
     if (g) return g;
     g = document.createElement('canvas'); g.width = g.height = 64; x = g.getContext('2d'); rgb = hexRgb(col);
     gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.18, 'rgba(' + rgb + ',0.85)'); gr.addColorStop(0.5, 'rgba(' + rgb + ',0.32)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+    gr.addColorStop(0, 'rgba(251,244,230,0.95)'); gr.addColorStop(0.18, 'rgba(' + rgb + ',0.85)'); gr.addColorStop(0.5, 'rgba(' + rgb + ',0.32)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
     x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
     return (glows[col] = g);
   }
@@ -269,8 +279,8 @@
   /** a whistled note: white with an ink rim, like the ones the FX use */
   function noteGlyph(ctx, x, y, r) {
     ctx.beginPath(); ctx.moveTo(x + 3 * r, y); ctx.lineTo(x + 3 * r, y - 11 * r); ctx.quadraticCurveTo(x + 8 * r, y - 9.5 * r, x + 7.5 * r, y - 4.5 * r);
-    ctx.strokeStyle = INK; ctx.lineWidth = 4.6 * r; ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * r; ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(x, y, 4 * r, 3.1 * r, -0.4, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2 * r; ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 4.6 * r; ctx.stroke(); ctx.strokeStyle = PAPER; ctx.lineWidth = 2 * r; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x, y, 4 * r, 3.1 * r, -0.4, 0, TAU); ctx.fillStyle = PAPER; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2 * r; ctx.stroke();
   }
 
   // lent to the other actors files
@@ -282,4 +292,5 @@
   AK.slice = slice; AK.goldFill = goldFill; AK.velvetFill = velvetFill; AK.sweep = sweep; AK.sweeping = sweeping; AK.glints = glints;
   AK.goldLeaf = goldLeaf; AK.tassel = tassel; AK.royalPanel = royalPanel; AK.velvetNap = velvetNap; AK.put = put; AK.squeezy = squeezy;
   AK.hexRgb = hexRgb; AK.glowOf = glowOf; AK.twinkle = twinkle; AK.noteGlyph = noteGlyph;
+  AK.P = P; AK.PAL = PAL; AK.PAPER = PAPER; AK.tube = tube; AK.lit = lit; AK.light = light;
 })();

@@ -4,6 +4,7 @@
  *   node tools/probe/run.js calls   [outdir]   canvas calls per frame, a slowed CPU, build and bake  (calls.js, about 3 minutes)
  *   node tools/probe/run.js memory  [outdir]   megabytes of canvas alive                             (memory.js, about 3 minutes;
  *                                              --quick = only the two big screens on the heaviest night)
+ *   node tools/probe/run.js gate    [outdir]   a place baked, a sign changed, the people lit again at nightfall      (gate.js, about 1 minute)
  *   node tools/probe/run.js gallery [outdir]   shoots tools/gallery.html at 1x and 2x and prints what each SS.Paint function costs
  *   --src <dir>   measure another copy of the game instead of this work copy (for a before and after)
  * Each prints one JSON line per measurement and ends with the console check of tools/play.js.
@@ -18,11 +19,11 @@ const src = take('--src'), quick = args.indexOf('--quick') >= 0 && !!args.splice
 const ROOT = path.join(__dirname, '..', '..'), page = pathToFileURL(path.join(src ? path.resolve(src) : ROOT, 'index.html')).href;
 const out = args[1] ? path.resolve(args[1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'ss-probe-'));
 let steps;
-if (what === 'frames' || what === 'calls' || what === 'memory') steps = require('./' + what + '.js').steps(page, quick);
+if (what === 'frames' || what === 'calls' || what === 'memory' || what === 'gate') steps = require('./' + what + '.js').steps(page, quick);
 else if (what === 'gallery') {
   const g = pathToFileURL(path.join(ROOT, 'tools', 'gallery.html')).href, rows = "JSON.stringify(window.__gallery)";
   steps = [{ view: [800, 4700], dpr: 1 }, { nav: g + '?d=1' }, { wait: 2500 }, { shot: 'gallery-1x' }, { view: [800, 4700], dpr: 2 }, { nav: g + '?d=2' }, { wait: 3500 }, { log: rows }, { shot: 'gallery-2x' }];
-} else { console.error('usage: node tools/probe/run.js frames|calls|memory|gallery [outdir] [--src <dir>] [--quick]'); process.exit(2); }
+} else { console.error('usage: node tools/probe/run.js frames|calls|memory|gate|gallery [outdir] [--src <dir>] [--quick]'); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 const file = path.join(out, what + '-steps.json');
 fs.writeFileSync(file, JSON.stringify(steps));
