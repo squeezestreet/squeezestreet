@@ -1182,176 +1182,321 @@
   function musicRun(mu, until) { while (mu.next < until) musicStep(mu, mu.next); }
 
   /* ------------------------------------------------------------------ *
-   * Ambience: looping beds built only while they are audible, plus
-   * scheduled birds, calliope phrases, passing cars and far thunder.
+   * Ambience: five places, the weather and the hour.
+   * Beds are pink or brown noise read at two places in one buffer for left and right (wide, and safe in mono), built only while
+   * they are audible and moved by scheduled events (a wave, a gust, a flutter of leaves), never by a sine. The dense textures
+   * (rain on the awning, the fair's crowd, crickets, cicadas) are loops baked once. Spots are one to three voices each and at
+   * most six are alive. Far-off sounds go through a low-pass and the room. All of it ducks under the effects and the band.
+   * Limits (audio plan 10): 10 continuous sources, 6 spot voices. No tune plays here: the carousel organ is the music's now.
    * ------------------------------------------------------------------ */
-  var LAYER = {
-    surf: function (m, out) {
-      var c = m.ctx, n = nz(m), lp = bq(c, 'lowpass', 520, 0.4), sw = gn(c, 0.5), lfo = os(c, 'sine', 0.11);
-      chain(n, lp, sw, out); chain(lfo, gn(c, 0.42), sw.gain); chain(lfo, gn(c, 330), lp.frequency);
-      return [n, lfo];
-    },
-    city: function (m, out) {
-      var c = m.ctx, n = nz(m), o1 = os(c, 'sawtooth', 55), o2 = os(c, 'sawtooth', 82.7), lp = bq(c, 'lowpass', 190, 0.5), dg = gn(c, 0.1), lfo = os(c, 'sine', 0.07);
-      chain(n, bq(c, 'lowpass', 170, 0.5), out);
-      o1.connect(lp); o2.connect(lp); chain(lp, dg, out); chain(lfo, gn(c, 0.05), dg.gain);
-      return [n, o1, o2, lfo];
-    },
-    fair: function (m, out) {                           // crowd murmur; the calliope plays into the same gain
-      var c = m.ctx, n = nz(m), mg = gn(c, 0.5), l1 = os(c, 'sine', 0.37), l2 = os(c, 'sine', 0.91);
-      chain(n, bq(c, 'bandpass', 850, 0.5), mg, out); chain(l1, gn(c, 0.2), mg.gain); chain(l2, gn(c, 0.12), mg.gain);
-      return [n, l1, l2];
-    },
-    rain: function (m, out) {
-      var c = m.ctx, n = nz(m), n2 = nz(m);
-      chain(n, bq(c, 'highpass', 900, 0.5), bq(c, 'lowpass', 4800, 0.5), out);
-      chain(n2, bq(c, 'bandpass', 420, 0.8), gn(c, 0.5), out);
-      return [n, n2];
-    },
-    wind: function (m, out) {                           // air moving: soft filtered noise that swells and thins in slow gusts
-      var c = m.ctx, n = nz(m), bp = bq(c, 'bandpass', 520, 0.7), sw = gn(c, 0.55), l1 = os(c, 'sine', 0.13), l2 = os(c, 'sine', 0.057);
-      chain(n, bp, sw, out); chain(l1, gn(c, 0.3), sw.gain); chain(l2, gn(c, 0.15), sw.gain); chain(l2, gn(c, 220), bp.frequency);
-      return [n, l1, l2];
-    },
-    crickets: function (m, out) {
-      var c = m.ctx, src = [];
-      [[4300, 31, 1.7], [3750, 27, 1.15]].forEach(function (k) {
-        var o = os(c, 'sine', k[0]), trill = gn(c, 0.5), pulse = gn(c, 0.5), l1 = os(c, 'sine', k[1]), l2 = os(c, 'sine', k[2]);
-        chain(o, trill, pulse, out); chain(l1, gn(c, 0.5), trill.gain); chain(l2, gn(c, 0.5), pulse.gain);
-        src.push(o, l1, l2);
-      });
-      return src;
+  function norm(d) { for (var i = 0, pk = 1e-9; i < d.length; i++) if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]); for (i = 0; i < d.length; i++) d[i] *= 0.9 / pk; return d; }
+  /** A bake job that calls f(i) for i = 0..n-1, step of them a turn, so no slice is long. */
+  function part(n, step, f) { var i = 0; return function () { for (var e = Math.min(n, i + step); i < e; i++) f(i); return i < n; }; }
+  bake('amb', function () {                             // the four loops, at 32 kHz; every one wraps round, so its seam is silent
+    var sr = 32000, W = 6.2832 / sr, rain = new Float32Array(sr * 4), crowd = new Float32Array(sr * 6), crick = new Float32Array(sr * 2), cic = new Float32Array(sr * 4);
+    return [part(600, 50, function (q) {                // rain on taut cloth: 150 drops a second, a tick each, and now and then the cloth's own thud
+      for (var n = rain.length, j = rnd() * n | 0, len = q % 8 ? 200 : 1400, f = q % 8 ? 2000 + 3000 * rnd() : 380 + 400 * rnd(), g = (0.4 + 0.6 * rnd()) * (q % 8 ? 1 : 0.5), i = 0; i < len; i++)
+        rain[(j + i) % n] += g * Math.sin(W * f * i) * Math.exp(-6 * i / len);
+    }), part(84, 8, function () {                       // a crowd: 84 hummed syllables, four or so at a time, each a buzz through a mouth's two resonances (never a word)
+      var n = crowd.length, len = 4500 + 9500 * rnd() | 0, j = rnd() * n | 0, f0 = (rnd() < 0.5 ? 105 : 185) * (1 + 0.5 * rnd()) / sr, gl = 0.3 * (rnd() - 0.5) / len,
+        a = 1.97 * Math.cos(W * (350 + 450 * rnd())), b = 1.97 * Math.cos(W * (1000 + 1300 * rnd())), g = 0.4 + 0.6 * rnd(), ph = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0, i, y, z, w;
+      for (i = 0; i < len; i++) {
+        ph += f0 * (1 + gl * i); ph -= ph | 0;
+        y = ph - 0.5 + a * y1 - 0.9702 * y2; z = ph - 0.5 + b * z1 - 0.9702 * z2;
+        w = Math.sin(3.1416 * i / len);
+        crowd[(j + i) % n] += g * w * w * (y - y2 + 0.7 * (z - z2));   // each resonance as a band-pass: the mouth, not the chest
+        y2 = y1; y1 = y; z2 = z1; z1 = z;
+      }
+    }), part(crick.length, 16000, function (i) {        // one cricket: three pulses of its note, twice a second
+      var u = i / sr * 2 % 1, v = u * 15 % 1;
+      if (u < 0.2 && v < 0.5) crick[i] = Math.sin(W * 4300 * i) * Math.pow(Math.sin(6.2832 * v), 2);
+    }), part(cic.length, 16000, function (i) {          // cicadas in the heat: a rasp that comes and goes
+      cic[i] = (Math.sin(W * 5200 * i) + 0.8 * Math.sin(W * 5650 * i) + 0.6 * Math.sin(W * 6100 * i)) * Math.pow((0.5 + 0.5 * Math.sin(W * 44 * i)) * Math.sin(W * i / 8), 2) / 2.4;
+    }), function () { bank('patter', 0, norm(rain)); bank('crowd', 0, norm(crowd)); bank('crickets', 0, crick); bank('cicada', 0, cic); }];
+  });
+  /** Bed noise: pink, left and right from the two halves of one loop (a stereo buffer made once a context, 1.5 MB: one source a bed
+   *  instead of two and two panners). A third of each side leaks across, so mono loses 1 dB and nothing thins. */
+  function wide(m, l, t) {
+    var c = m.ctx, s = c.createBufferSource(), d, n, h, L, R, i;
+    if (!m.pink2) {
+      d = noiseBuf(m, 'pink').getChannelData(0); n = d.length; h = n >> 1;
+      m.pink2 = c.createBuffer(2, n, c.sampleRate); L = m.pink2.getChannelData(0); R = m.pink2.getChannelData(1);
+      for (i = 0; i < n; i++) { L[i] = 0.75 * d[i] + 0.25 * d[(i + h) % n]; R[i] = 0.25 * d[i] + 0.75 * d[(i + h) % n]; }
     }
+    s.buffer = m.pink2; s.loop = true; s.start(t, rnd() * 3.9); l.src.push(s);
+    return s;
+  }
+  /** A baked loop as a bed: n copies (1 or 2) spread width apart, the second from another place in the loop and a little lower. Waits (false) until the loop is baked. */
+  function looped(name, n, width) {
+    return function (m, l, t) {
+      var c = m.ctx, B = BANK[name], e = B && B.ok && B[0], i, s;
+      if (!e) return false;
+      if (!m.bufs[e.id]) (m.bufs[e.id] = c.createBuffer(1, e.d.length, e.sr)).getChannelData(0).set(e.d);
+      for (i = 0; i < n; i++) {
+        s = c.createBufferSource(); s.buffer = m.bufs[e.id]; s.loop = true; s.playbackRate.value = 1 - 0.065 * i;
+        chain(s, pan(c, (i * 2 - n + 1) * width), l.g); s.start(t, i * 1.3); l.src.push(s);
+      }
+    };
+  }
+  /* Each builder plays into l.g and lists what it started in l.src. The events in ambRun move gains only (l.sw, l.hi): a filter
+     that is always gliding costs a new set of coefficients every sample. */
+  var LAYER = {
+    wind: function (m, l, t) {                          // the air of a place: a low body that swells in gusts, and leaves over it
+      var c = m.ctx, n = wide(m, l, t);
+      l.sw = gn(c, 0.4); l.hi = gn(c, 0.1);
+      chain(n, bq(c, 'bandpass', 330, 0.5), l.sw, l.g); chain(n, bq(c, 'bandpass', 3400, 0.6), l.hi, l.g);
+    },
+    surf: function (m, l, t) {                          // the sea: the swell underneath, and the crash of each wave over it
+      var c = m.ctx, n = wide(m, l, t);
+      l.sw = gn(c, 0.25); l.hi = gn(c, 0);
+      chain(n, bq(c, 'highpass', 90, 0.5), bq(c, 'lowpass', 340, 0.5), l.sw, l.g); chain(n, bq(c, 'bandpass', 1300, 0.5), l.hi, l.g);
+    },
+    city: function (m, l, t) {                          // traffic far off, and an air-conditioner's hum (120 Hz, its octave and a trace above for small speakers)
+      var c = m.ctx, h = c.createOscillator();
+      h.setPeriodicWave(c.createPeriodicWave(new Float32Array(5), new Float32Array([0, 1, 0.5, 0.15, 0.1]))); h.frequency.value = 120;
+      l.sw = gn(c, 0.6);
+      chain(wide(m, l, t), bq(c, 'bandpass', 380, 0.45), bq(c, 'highpass', 110, 0.5), l.sw, l.g);
+      chain(h, gn(c, 0.024), l.g); h.start(t); l.src.push(h);
+    },
+    fair: function (m, l, t) {                          // a ride going round, side to side
+      var c = m.ctx, n = nz(m, 'pink'), lfo = os(c, 'sine', 0.3), p = pan(c, 0);
+      chain(n, bq(c, 'bandpass', 560, 1.2), p, l.g);
+      if (p.pan) chain(lfo, gn(c, 0.7), p.pan);
+      n.start(t, rnd()); lfo.start(t); l.src.push(n, lfo);
+    },
+    crowd: looped('crowd', 2, 0.5),
+    rain: function (m, l, t) {                          // the wash on the pavement, and the gutter running to one side
+      var c = m.ctx, n = nz(m, 'pink');
+      l.fq = bq(c, 'bandpass', 1900, 7);
+      chain(wide(m, l, t), bq(c, 'highpass', 1200, 0.5), bq(c, 'lowpass', 5200, 0.5), l.g);
+      chain(n, l.fq, gn(c, 1.1), pan(c, -0.5), l.g); n.start(t, rnd()); l.src.push(n);
+    },
+    patter: looped('patter', 1, 0),                     // on the awning, overhead
+    water: function (m, l, t) {                         // the park's fountain, to the right
+      var c = m.ctx, n = nz(m, 'pink');
+      l.fq = bq(c, 'bandpass', 2300, 3);
+      chain(n, bq(c, 'highpass', 900, 0.5), l.fq, pan(c, 0.5), l.g); n.start(t, rnd()); l.src.push(n);
+    },
+    crickets: looped('crickets', 2, 0.6),
+    cicada: looped('cicada', 2, 0.4)
   };
-  var AMBLV = { surf: 0.36, city: 0.25, fair: 0.1, rain: 0.11, wind: 0.34, crickets: 0.035 };
+  var AMBLV = { wind: 0.76, surf: 0.47, city: 0.34, fair: 0.24, crowd: 0.165, rain: 0.19, patter: 0.2, water: 0.18, crickets: 0.06, cicada: 0.04 };
+  var FROM = { crowd: 'fair', patter: 'rain' };         // these beds follow another's level
+  var LEAF = { street: 0.65, park: 1, beach: 0.12 };     // how much foliage the wind finds
 
   function ambCreate(m) {
-    var c = m.ctx, a = { m: m, lay: {}, tg: {}, bird: 0, call: 0, cal: null, car: 0, boom: 0, gull: 0, farT: 0, L: pan(c, -0.6), R: pan(c, 0.6), far: gn(c, 0.5) };
-    a.L.connect(m.amb); a.R.connect(m.amb); a.far.connect(m.amb);
+    var c = m.ctx, f = bq(c, 'lowpass', 1500, 0.5), a = { m: m, lay: {}, tg: NONE, at: {}, sp: [], p: -1, dv: 1, wasWet: false,
+      L: pan(c, -0.6), R: pan(c, 0.6), far: gn(c, 0.5), bus: gn(c, 1) };   // bus: everything meets here, and it is the gain that ducks
+    a.bus.connect(m.amb); a.L.connect(a.bus); a.R.connect(a.bus); chain(a.far, f, a.bus);
+    a.send = wet(m, f, 'amb', 0.3);                     // far off: dull, and in the room
+    need('amb');
     return a;
   }
-  /** T: { birds, surf, city, fair, rain, wind, crickets, storm, gulls, far } each 0..1, place = the location for the far-off sounds.
-   *  snapTo = start at level (offline tests). */
+  /** T: what ambTargets() returns. Each bed 0..1 (wind surf city fair rain water crickets cicada), birds / gulls / far (how busy the
+   *  spots are), and the facts the events read: place, night, storm, heat, cloud, gust, p (the day so far, -1 outside one), fire.
+   *  Anything left out is 0. snapTo = new beds come up at once instead of fading in (offline tests). */
   function ambSet(a, T, now, snapTo) {
-    var k, l, v;
+    var m = a.m, k, l, v;
     a.tg = T;
+    a.send.gain.value = 0.3 + 0.15 * (T.cloud || 0) + 0.2 * (T.night || 0);   // under cloud and at night far sounds carry
     for (k in LAYER) {
-      v = T[k] || 0; l = a.lay[k];
+      v = T[FROM[k] || k] || 0; l = a.lay[k];
       if (v > 0.02 && !l) {
-        l = a.lay[k] = { g: gn(a.m.ctx, snapTo ? v * AMBLV[k] : 0), off: 0 };
-        l.g.connect(a.m.amb);
-        l.src = LAYER[k](a.m, l.g);
-        l.src.forEach(function (s) { s.start(now); });
+        l = { g: gn(m.ctx, 0), src: [], off: 0, snap: snapTo };
+        if (LAYER[k](m, l, now) === false) continue;    // its loop is not baked yet: next time
+        l.g.connect(a.bus); a.lay[k] = l;
       }
       if (!l) continue;
-      l.g.gain.setTargetAtTime(v * AMBLV[k], now, 0.6);
+      if (v !== l.v) l.g.gain.setTargetAtTime((l.v = v) * AMBLV[k], now, l.snap ? 0.02 : 1.5);   // only when it moves: a gain left alone costs nothing
+      l.snap = 0;
       if (v > 0.02) l.off = 0;
       else if (!l.off) l.off = now;
-      else if (now - l.off > 4) {                       // faded out a while ago: free the nodes
+      else if (now - l.off > 8) {                       // faded out a while ago: free the nodes
         l.src.forEach(function (s) { try { s.stop(); } catch (e) { /* already stopped */ } });
         l.g.disconnect();
         delete a.lay[k];
       }
     }
   }
-  function bird(m, d, t, lv) {
-    var kind = Math.floor(rnd() * 3), f = 2600 + rnd() * 1800, g = (0.05 + 0.06 * rnd()) * lv, i, n;
-    if (kind === 0) for (i = 0, n = 2 + Math.floor(rnd() * 3); i < n; i++) tone(m, d, 'sine', f * 1.25, t + i * 0.13, 0.09, g, { to: f * 0.8, a: 0.01 });
-    else if (kind === 1) for (i = 0, n = 5 + Math.floor(rnd() * 5); i < n; i++) tone(m, d, 'sine', f * (i & 1 ? 1.12 : 1), t + i * 0.055, 0.045, g * 0.8, { a: 0.008 });
-    else {
-      tone(m, d, 'sine', f, t, 0.14, g, { to: f * 1.3, a: 0.02 });
-      tone(m, d, 'sine', f * 0.85, t + 0.2, 0.22, g, { to: f * 0.7, a: 0.02 });
-    }
+
+  /* Spots. One voice each where it can be (run() plays a whole phrase on one oscillator), three at most. */
+  var SOFT = { a: 0.012 }, TG = { a: 0.003 };
+  function side(a) { return rnd() < 0.5 ? a.L : a.R; }
+  /** A small struck bell on two voices: n strikes gap apart, the last ringing for ring seconds. */
+  function ting(m, d, t, f, g, n, gap, ring) {
+    for (var i = 0, A = [], B = []; i < n; i++) { A.push([i * gap, f, i < n - 1 ? gap : ring]); B.push([i * gap, f * 2.76, Math.min(i < n - 1 ? gap : ring, 0.25), 0.35]); }
+    run(m, d, 'sine', t, A, g, TG); run(m, d, 'sine', t, B, g, TG);
   }
-  function gull(m, d, t, lv) {                          // two to four falling cries
-    for (var i = 0, n = 2 + Math.floor(rnd() * 3), f = 1500 + rnd() * 400; i < n; i++)
-      tone(m, d, 'triangle', f * (1 - i * 0.04), t + i * 0.27, 0.22, 0.11 * lv, { to: f * 0.62, glide: 0.2, a: 0.03, hold: 0.05, flt: ['bandpass', 1800, 2] });
+  function phrase(n, gap, len, f, to, jit) {            // n notes for run(): gap apart, each from about f (a number, or a function that picks) toward f * to
+    for (var i = 0, L = [], x; i < n; i++) { x = f.call ? f() : f * (1 + (jit || 0) * (rnd() - 0.5)); L.push([i * gap * (1 + 0.2 * rnd()), x, len, 0.6 + 0.4 * rnd(), x * to]); }
+    return L;
   }
-  /* Now and then, something far off that belongs to the place: a bicycle bell or a dog down the street, a woodpecker in the
-     park, a horn across town, a prize bell and a slide whistle at the fair. Quiet, to one side, never on a beat. */
-  var FAR = {
-    street: function (m, d, t, lv) {
-      var i;
-      if (rnd() < 0.5) for (i = 0; i < 2; i++) bell(m, d, t + i * 0.16, 2350, 0.5, 0.08 * lv, TING);
-      else for (i = 0; i < 2 + Math.floor(rnd() * 2); i++) tone(m, d, 'sawtooth', 300, t + i * 0.28, 0.1, 0.16 * lv, { to: 190, a: 0.01, flt: ['bandpass', 520, 1.6] });
+  var BIRD = [
+    function (m, d, t, g) { run(m, d, 'sine', t, phrase(4 + (rnd() * 5 | 0), 0.14, 0.1, 2900, 0.8 + 0.5 * rnd(), 0.6), g, SOFT); },   // robin: a liquid phrase, every note bending
+    function (m, d, t, g) { run(m, d, 'sine', t, phrase(3 + (rnd() * 5 | 0), 0.085, 0.04, 4700, 0.74, 0.1), g); },           // sparrow: chips
+    function (m, d, t, g) { var n = pent(m, 105); run(m, d, 'sine', t, [[0, mtof(n), 0.3], [0.38, mtof(pent(m, n - 3)), 0.36, 0.8]], g * 0.4, { a: 0.03, hold: 0.6 }); },   // chickadee: two notes, in the band's key
+    function (m, d, t, g) { run(m, d, 'sine', t, [[0, 470, 0.22, 0.6, 500], [0.3, 520, 0.42, 1, 480], [0.85, 470, 0.3, 0.7, 440]], g * 0.55, { a: 0.06, hold: 0.5, vib: [19, 9] }); }   // dove
+  ];
+  function gull(m, d, t, g) {                           // falling cries, or a laughing run
+    var lg = rnd() < 0.3, f = 1500 + 400 * rnd();
+    run(m, d, 'triangle', t, phrase(lg ? 7 : 2 + (rnd() * 3 | 0), lg ? 0.13 : 0.27, lg ? 0.1 : 0.22, f, 0.62, 0.06), g * 1.8, { a: 0.03, hold: 0.25, flt: ['bandpass', 1800, 2] });
+  }
+  /* What belongs to each place, now and then: (m, a, t, level, T). Quiet, to one side or far off, never on a beat. Bells are in the band's key. */
+  var SPOT = {
+    chime: function (m, a, t, g, T) { if (T.gust > 0.3) run(m, side(a), 'sine', t, phrase(3 + (rnd() * 3 | 0), 0.24, 0.6, function () { return pstep(m, 15 + (rnd() * 5 | 0)); }, 1), g * 0.75, TG); },   // the porch wind chime, on the band's scale
+    bike: function (m, a, t, g) { ting(m, side(a), t, pn(m, 41), g * 0.75, 2, 0.16, 0.5); },
+    door: function (m, a, t, g) {                       // a screen door: its spring, and the clack
+      var d = side(a);
+      tone(m, d, 'sawtooth', 310, t, 0.32, g * 2.4, { to: 430, a: 0.05, flt: ['bandpass', 950, 4] });
+      grain(m, d, t + 0.45, 0.16, 2, g * 7, { f: [350, 800], len: 0.03, noise: 'pink' });
     },
-    park: function (m, d, t, lv) { for (var i = 0; i < 6; i++) tone(m, d, 'triangle', 980, t + i * 0.062, 0.03, 0.09 * lv, { to: 700, a: 0.002 }); },
-    downtown: function (m, d, t, lv) {
-      tone(m, d, 'sawtooth', 311, t, 0.5, 0.07 * lv, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
-      tone(m, d, 'sawtooth', 392, t, 0.5, 0.055 * lv, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
+    dog: function (m, a, t, g) { run(m, a.far, 'sawtooth', t, phrase(2 + (rnd() * 2 | 0), 0.28, 0.1, 300, 0.63, 0.05), g * 2.5, { a: 0.01, flt: ['bandpass', 520, 1.6] }); },
+    sprinkler: function (m, a, t, g, T) { if (T.heat > 0.4) grain(m, side(a), t, 1.8, 16, g * 1.1, { f: [2800, 4600], len: 0.02 }); },
+    pecker: function (m, a, t, g) { run(m, side(a), 'triangle', t, phrase(6 + (rnd() * 4 | 0), 0.062, 0.03, 980, 0.7, 0), g * 0.9, TG); },
+    cuckoo: function (m, a, t, g) { run(m, a.far, 'triangle', t, [[0, kn(m, 19), 0.22], [0.3, kn(m, 16), 0.36]], g * 1.1, { a: 0.03, hold: 0.5 }); },
+    duck: function (m, a, t, g) { run(m, side(a), 'sawtooth', t, phrase(2 + (rnd() * 3 | 0), 0.19, 0.13, 420, 0.78, 0.05), g * 1.6, { a: 0.012, hold: 0.4, flt: ['bandpass', 1400, 2.5] }); },
+    wheel: function (m, a, t, g) { grain(m, side(a), t, 1.4, 30, g, { f: [2600, 3400], len: 0.008 }); },   // a bicycle coasting by
+    ball: function (m, a, t, g) { run(m, side(a), 'triangle', t, [0, 0.42, 0.76, 1.02, 1.21, 1.34].map(function (x, i) { return [x, 330, 0.07, 1 - i * 0.14, 170]; }), g * 1.2, TG); },
+    bees: function (m, a, t, g, T) { if (T.heat > 0.4) tone(m, side(a), 'sawtooth', 205, t, 1.9, g * 0.35, { to: 190, a: 0.6, hold: 0.8, flt: ['lowpass', 900, 0.7], vib: [6, 14] }); },
+    buoy: function (m, a, t, g) { ting(m, a.far, t, kn(m, 19), g * 1.4, 1 + (rnd() * 2 | 0), 0.9, 0.9); },   // on the key's fifth
+    mast: function (m, a, t, g, T) { if (T.gust > 0.25) run(m, side(a), 'sine', t, phrase(3 + (rnd() * 4 | 0), 0.23, 0.07, 3100, 1, 0.02), g * 0.6, TG); },
+    flag: function (m, a, t, g, T) { if (T.gust > 0.25) grain(m, side(a), t, 0.7, 5, g * 3.8, { f: [250, 800], len: 0.05, noise: 'pink' }); },
+    ferry: function (m, a, t, g) {
+      if (rnd() < 0.5) return;
+      tone(m, a.far, 'triangle', kn(m, 0), t, 1.7, g * 0.7, { a: 0.15, hold: 1.1 }); tone(m, a.far, 'triangle', kn(m, 7), t, 1.7, g * 0.5, { a: 0.15, hold: 1.1 });
     },
-    carnival: function (m, d, t, lv) {
-      if (rnd() < 0.5) bell(m, d, t, 1760, 0.8, 0.06 * lv, METAL);
-      else tone(m, d, 'sine', 600, t, 0.7, 0.05 * lv, { to: 1500, glide: 0.5, a: 0.05, hold: 0.2, vib: [7, 12] });
+    car: function (m, a, t, g, T) {                     // a car passing; on a wet road its tyres hiss
+      var d = side(a);
+      hiss(m, d, 'bandpass', 240 + 200 * rnd(), t, 3.2, g * 3.6, { to: 560, q: 0.8, a: 1.3, noise: 'pink' });
+      if (T.rain > 0.3) hiss(m, d, 'bandpass', 2600, t + 0.3, 2.6, g * 0.9, { q: 0.7, a: 1, noise: 'pink' });
+    },
+    tram: function (m, a, t, g) { ting(m, a.far, t, kn(m, 31), g, 2, 0.22, 0.7); },
+    walk: function (m, a, t, g) { run(m, side(a), 'sine', t, phrase(8, 0.25, 0.07, 2500, 0.72, 0), g * 0.5, TG); },   // the crossing's chirps
+    heels: function (m, a, t, g) { grain(m, side(a), t, 1.7, 8, g * 1.6, { f: [1500, 2600], len: 0.012 }); },
+    pigeon: function (m, a, t, g) {
+      var d = side(a);
+      run(m, d, 'sine', t, [[0, 380, 0.2, 0.7, 410], [0.26, 420, 0.4, 1, 370]], g * 0.55, { a: 0.05, hold: 0.5, vib: [22, 9] });
+      if (rnd() < 0.5) grain(m, d, t + 0.9, 0.5, 9, g * 2, { f: [500, 1400], len: 0.03, noise: 'pink' });   // and off it flies
+    },
+    cups: function (m, a, t, g) { run(m, side(a), 'sine', t, [[0, 2300 + 400 * rnd(), 0.05], [0.11 + 0.1 * rnd(), 2900, 0.09, 0.7]], g * 0.63, TG); },
+    horn: function (m, a, t, g) {
+      tone(m, a.far, 'sawtooth', kn(m, 16), t, 0.5, g * 0.7, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] }); tone(m, a.far, 'sawtooth', kn(m, 19), t, 0.5, g * 0.53, { a: 0.03, hold: 0.3, flt: ['lowpass', 800, 0.8] });
+    },
+    clock: function (m, a, t, g) {                      // the tower strikes three as the afternoon begins
+      ting(m, a.far, t, kn(m, 12), g * 1.6, 3, 1.5, 3); run(m, a.far, 'sine', t, [[0, kn(m, 0), 1.5], [1.5, kn(m, 0), 1.5], [3, kn(m, 0), 3]], g * 0.8, { a: 0.01 });
+      return 6.5;
+    },
+    prize: function (m, a, t, g) { ting(m, side(a), t, kn(m, 43), g * 0.6, 1, 0, 0.8); },
+    slide: function (m, a, t, g) { var up = rnd() < 0.7; tone(m, side(a), 'sine', up ? 600 : 1500, t, 0.7, g * 0.5, { to: up ? 1500 : 600, glide: 0.5, a: 0.05, hold: 0.2, vib: [7, 12] }); },
+    popcorn: function (m, a, t, g) { grain(m, side(a), t, 1.8, 14, g * 1.6, { f: [900, 2200], len: 0.018, bias: 0.8 }); },
+    strong: function (m, a, t, g) {                     // the strongman's hammer: up the pole, and the bell
+      var d = side(a);
+      tone(m, d, 'sine', 280, t, 0.4, g * 0.4, { to: kn(m, 36), a: 0.02, hold: 0.3 }); ting(m, d, t + 0.42, kn(m, 36), g * 0.7, 1, 0, 0.9);
+    },
+    whee: function (m, a, t, g) { for (var i = 0, f; i < 3; i++) { f = 700 + 260 * rnd(); tone(m, a.far, 'sine', f, t + 0.12 * i, 0.9, g * 0.3, { to: f * 1.5, glide: 0.35, a: 0.08, hold: 0.3 }); } },   // somebody on the big ride
+    toss: function (m, a, t, g) { var d = side(a); grain(m, d, t, 0.35, 5, g * 1.2, { f: [1800, 3600], len: 0.02 }); tone(m, d, 'triangle', 240, t + 0.05, 0.06, g * 0.8, { to: 180 }); },
+    thunder: function (m, a, t, g) {                    // a long way off: the roll a small speaker can still play
+      hiss(m, a.far, 'bandpass', 520, t, 2.4, 1.1 * g, { to: 280, q: 0.7, a: 0.12, noise: 'pink' }); hiss(m, a.far, 'bandpass', 300, t + 0.3 + 0.5 * rnd(), 2.6, 1.2 * g, { to: 190, q: 1, a: 0.3, noise: 'brown' });
+      return 3.4;
+    },
+    firework: function (m, a, t, g) {                   // over a good day at the fair
+      hiss(m, a.far, 'bandpass', 230, t, 0.9, 0.9 * g, { to: 140, q: 1, a: 0.01, noise: 'brown' }); grain(m, a.far, t + 0.2, 1.1, 18, 0.25 * g, { f: [2500, 6000], len: 0.012, bias: 1.6 });
+    },
+    pop: function (m, a, t, g) {                        // a balloon, rarely
+      if (rnd() < 0.6) return;
+      var d = side(a);
+      hiss(m, d, 'bandpass', 1500, t, 0.09, g * 1.5, { q: 0.5, a: 0.001 }); tone(m, d, 'triangle', 260, t, 0.08, g, { to: 130 });
     }
   };
-  function organ(m, d, n, t, dur, g) {
-    tone(m, d, 'square', mtof(n), t, dur, g, { a: 0.03, hold: dur * 0.6, flt: ['lowpass', 1500, 0.6], vib: [5.5, 3] });
+  var PLACE = { street: 'chime bike door dog sprinkler chime dog', park: 'pecker cuckoo duck wheel ball bees duck pecker', beach: 'buoy mast flag ferry buoy mast',
+    downtown: 'car car car tram walk heels pigeon cups horn', carnival: 'prize slide popcorn strong whee toss pop popcorn' };
+  /** Play a spot unless four spot voices are already alive (each is at most three: never more than six). f(t) returns how long it lasts if over 3 s. */
+  function spot(a, t, f) {
+    for (var m = a.m, n0 = m.live, n = 0, i = a.sp.length; i--;) { if (a.sp[i][0] < t) a.sp.splice(i, 1); else n += a.sp[i][1]; }
+    if (n < 4) a.sp.push([t + (f(t) || 3), m.live - n0]);
   }
-  var WALTZ = [[3], [1, 1, 1], [2, 1], [1, 2]];
-  /** One bar of a faint carousel-organ waltz. q = { b, bars, idx } carries the phrase. Returns the bar length. */
-  function calliopeBar(m, d, t, q) {
-    var beat = 0.34, last = q.b === q.bars - 1, ch = q.b % 4 > 1 && !last ? 7 : 0, rh = last ? WALTZ[0] : WALTZ[Math.floor(rnd() * 4)], k, pos;
-    organ(m, d, KEY - 12 + ch, t, beat * 0.9, 0.5);                                         // oom
-    for (k = 1; k < 3; k++) { organ(m, d, KEY + ch + 4, t + k * beat, beat * 0.5, 0.2); organ(m, d, KEY + ch + 7, t + k * beat, beat * 0.5, 0.2); }   // pah pah
-    for (k = 0, pos = 0; k < rh.length; pos += rh[k++]) {
-      q.idx = last ? 7 : clamp(q.idx + Math.round((rnd() + rnd() - 1) * 2.4), 2, 10);       // I I V V, home on the last bar
-      organ(m, d, KEY + 12 + 12 * Math.floor(q.idx / 7) + MAJOR[q.idx % 7], t + pos * beat, rh[k] * beat * 0.95, 0.45);
-    }
-    q.b++;
-    return 3 * beat;
+  /** True when clock k falls inside this slice. A clock left behind (a new one, or after the tab slept) starts over, about first seconds ahead. */
+  function due(a, k, now, until, first) {
+    if (!(a.at[k] >= now)) a.at[k] = now + first * (0.3 + rnd());
+    return a.at[k] < until;
   }
   function ambRun(a, now, until) {
-    var m = a.m, T = a.tg, v;
-    if (a.bird < now) a.bird = now + rnd();
-    while (a.bird < until) {
-      v = T.birds || 0;
-      if (v > 0.05) bird(m, rnd() < 0.5 ? a.L : a.R, a.bird, v);
-      a.bird += 0.35 + rnd() * 2.6 / (0.3 + v);
+    var m = a.m, T = a.tg, lay = a.lay, at = a.at, w = lay.wind, W = T.gust || 0, t, s, l, k, v, lf;
+    // under the effects and the band: down fast, back slowly, so it never pumps
+    v = Math.round(20 * m.duck.gain.value * (now < m.keyEnd ? 0.8 : 1) / (1 + 0.12 * Math.min(m.fx, 8))) / 20;
+    if (v !== a.dv) { a.bus.gain.setTargetAtTime(v, now, v < a.dv ? 0.08 : 0.6); a.dv = v; }
+    if (due(a, 'bird', now, until, 1)) {
+      t = at.bird; v = T.birds || 0;
+      if (T.gulls > 0.05 && rnd() < 0.3) spot(a, t, function () { gull(m, side(a), t, 0.06 * T.gulls); });
+      else if (v > 0.05) spot(a, t, function () { BIRD[rnd() * (T.place === 'park' ? 4 : 3.4) | 0](m, side(a), t, (0.05 + 0.055 * rnd()) * Math.min(1, v + 0.4)); });
+      at.bird += 0.35 + rnd() * 2.6 / (0.3 + v);
     }
-    if (a.call < now) { a.call = now + 1 + rnd() * 2; a.cal = null; }
-    while (a.call < until) {
-      if (!(a.lay.fair && T.fair > 0.05)) { a.call = until + 1; a.cal = null; break; }
-      if (!a.cal) a.cal = { b: 0, bars: 4 + 2 * Math.floor(rnd() * 2), idx: 4 + Math.floor(rnd() * 3) };
-      a.call += calliopeBar(m, a.lay.fair.g, a.call, a.cal);
-      if (a.cal.b >= a.cal.bars) { a.cal = null; a.call += 2 + rnd() * 5; }      // a breath between phrases
+    if (T.rain > 0.5) a.wasWet = true;
+    else if (a.wasWet && !(T.rain > 0.2)) { a.wasWet = false; if (T.birds > 0.05) spot(a, now + 1.5, function (t) { BIRD[0](m, side(a), t, 0.07); }); }   // the rain stops: one brave bird
+    if (due(a, 'far', now, until, 4)) {
+      t = at.far; k = (PLACE[T.place] || '').split(' ');
+      if (T.far > 0.05 && k[0]) spot(a, t, function () { return SPOT[k[rnd() * k.length | 0]](m, a, t, 0.1 * T.far, T); });
+      at.far += (T.place === 'downtown' ? 3 : 6) * (0.6 + rnd());
     }
-    if (a.car < now) a.car = now + 1 + rnd() * 4;
-    if (a.car < until) {
-      if (T.city > 0.05) hiss(m, rnd() < 0.5 ? a.L : a.R, 'bandpass', 220 + 200 * rnd(), a.car, 3.2, 0.5 * T.city, { to: 520, q: 0.8, a: 1.3 });
-      a.car += 4 + rnd() * 8;
+    if (T.place === 'downtown' && a.p > 0.3 && a.p < 0.5 && T.p >= 0.5) spot(a, now + 0.3, function (t) { return SPOT.clock(m, a, t, 0.1, T); });
+    a.p = T.p == null ? -1 : T.p;
+    if (w && due(a, 'gust', now, until, 2)) {           // a gust: the air swells, the leaves answer
+      t = at.gust; s = 0.3 + 0.7 * rnd(); lf = (LEAF[T.place] || 0.07) * (1 - 0.5 * (T.rain || 0));
+      w.sw.gain.setTargetAtTime(0.4 + s * (0.25 + 0.5 * W), t, 0.7); w.sw.gain.setTargetAtTime(0.4, t + 1.2 + s, 1.1);
+      w.hi.gain.setTargetAtTime(lf * (0.25 + s * (0.5 + W)), t + 0.2, 0.5); w.hi.gain.setTargetAtTime(lf * 0.25, t + 1.2 + s, 0.9);
+      if (lay.city) lay.city.sw.gain.setTargetAtTime(0.45 + 0.55 * rnd(), t, 2);   // and the traffic comes and goes
+      if (T.storm > 0.5 && s * W > 0.45) spot(a, t + 0.8, function (t) {         // a storm gust: the awning flaps, the stand's own bell tings
+        grain(m, a.bus, t, 0.6, 4, 0.12, { f: [200, 700], len: 0.06, noise: 'pink' });
+        if (rnd() < 0.4) ting(m, a.bus, t + 0.3, kn(m, 36), 0.02, 1, 0, 0.8);
+      });
+      at.gust += 2.5 + 4.5 * rnd();
     }
-    if (a.gull < now) a.gull = now + 2 + rnd() * 5;
-    if (a.gull < until) {
-      if (T.gulls > 0.05) gull(m, rnd() < 0.5 ? a.L : a.R, a.gull, T.gulls);
-      a.gull += 5 + rnd() * 9;
+    if ((l = lay.surf) && due(a, 'wave', now, until, 1.5)) {   // a wave: the swell, the crash, the fizz running back over the pebbles
+      t = at.wave; s = (0.5 + 0.5 * rnd()) * (T.p > 0.78 ? 0.7 : 1) * (1 + 0.2 * (T.storm || 0));
+      l.sw.gain.setTargetAtTime(0.25 + 0.45 * s, t, 0.9); l.sw.gain.setTargetAtTime(0.25, t + 2.9, 1.6);
+      l.hi.gain.setTargetAtTime(0.5 * s, t + 2.3, 0.1); l.hi.gain.setTargetAtTime(0, t + 2.7, 0.9);
+      spot(a, t + 2.8, function (t) {
+        var d = side(a);
+        hiss(m, d, 'highpass', 4200, t, 2.6, 0.05 * s, { a: 0.5, noise: 'pink' }); grain(m, d, t + 0.5, 1.8, 10, 0.05 * s, { f: [3000, 7000], len: 0.01, bias: 0.7 });
+      });
+      at.wave += 7 + 4 * rnd();
     }
-    if (a.farT < now) a.farT = now + 6 + rnd() * 10;
-    if (a.farT < until) {
-      if (T.far > 0.05 && FAR[T.place]) FAR[T.place](m, rnd() < 0.5 ? a.L : a.R, a.farT, T.far);
-      a.farT += 11 + rnd() * 16;
+    if (lay.water) lay.water.fq.frequency.value = 2300 * (0.75 + 0.6 * rnd());   // running water never holds one note
+    if (lay.rain) lay.rain.fq.frequency.value = 1900 * (0.75 + 0.6 * rnd());
+    if (T.rain > 0.1 && due(a, 'drip', now, until, 1)) {  // drips off the awning's edge, on the band's scale
+      spot(a, at.drip, function (t) { run(m, side(a), 'sine', t, phrase(1, 0, 0.06, function () { return pstep(m, 15 + (rnd() * 5 | 0)); }, 0.6), 0.03 + 0.03 * rnd(), TG); });
+      at.drip += (1 + 2.3 * rnd()) / (0.5 + T.rain);
     }
-    if (a.boom < now) a.boom = now + 4 + rnd() * 9;
-    if (a.boom < until) {
-      if (T.storm > 0.5) SFX.thunder(m, a.far, a.boom, 1, NONE);
-      a.boom += 10 + rnd() * 16;
+    if (T.storm > 0.5 && due(a, 'boom', now, until, 6)) {
+      spot(a, at.boom, function (t) { return SPOT.thunder(m, a, t, 0.35 + 0.35 * rnd()); });
+      at.boom += 10 + 16 * rnd();
+    }
+    if (T.fire && due(a, 'fw', now, until, 2)) {
+      spot(a, at.fw, function (t) { SPOT.firework(m, a, t, 1.4); });
+      at.fw += 1.8 + 2.7 * rnd();
     }
   }
-  function ambTargets() {
-    var e = SS.env, st = SS.state, loc = (e && e.loc) || (st && st.location) || 'street';
-    var wx = (e && e.weather) || NONE, wet = clamp(wx.wet || 0, 0, 1);
-    var night = e && SS.light && typeof e.dayT === 'number' ? SS.light(e.dayT).night : 0;
+  /** What the place, the weather and the hour ask for (see ambSet). Live it reads SS.env and the state; a test may name the place,
+   *  the weather { wet, storm, heat, cloud } and o: { wind, night, p (the day so far, 0..1), fire }. */
+  function ambTargets(loc, wx, o) {
+    var e = SS.env || NONE, st = SS.state || NONE, day = st.phase === 'day' && st.today, wet, heat, cloud, night, p, wind, dusk;
+    o = o || NONE; loc = loc || e.loc || st.location || 'street'; wx = wx || e.weather || NONE;
+    wet = clamp(wx.wet || 0, 0, 1); heat = wx.heat || 0; cloud = wx.cloud || 0;
+    night = o.night != null ? o.night : SS.light && typeof e.dayT === 'number' ? SS.light(e.dayT).night : 0;
+    p = o.p != null ? o.p : day ? clamp(day.t || 0, 0, 1) : -1;
+    wind = Math.abs(o.wind != null ? o.wind : e.wind || 0);
+    dusk = Math.max(night, p > 0.9 ? 0.3 : 0);          // the first cricket before the day is out
     return {
-      birds: ({ street: 0.8, park: 1, beach: 0.25 }[loc] || 0) * (1 - wet) * (1 - night),
-      surf: loc === 'beach' ? 1 : 0,
-      city: loc === 'downtown' ? 1 : 0,
-      fair: loc === 'carnival' ? 1 : 0,
-      rain: wet,
-      wind: clamp(({ park: 0.45, beach: 0.4, downtown: 0.3, carnival: 0.2 }[loc] || 0.3) + Math.max(0, Math.abs((e && e.wind) || 0) - 0.25) * 1.2, 0, 1),
+      place: loc, night: night, p: p, storm: wx.storm || 0, heat: heat, cloud: cloud, gust: clamp(wind * (heat > 0.8 ? 0.4 : 1), 0, 1),
+      birds: clamp(({ street: 0.8, park: 1, beach: 0.25 }[loc] || 0) * (1 - wet) * (1 - night) * (1 - 0.6 * heat) * (1 - 0.9 * Math.max(0, cloud - 0.3)) * (p >= 0 && p < 0.1 ? 1.6 : p > 0.78 ? 0.6 : 1), 0, 1),   // a dawn chorus; fewer toward evening
       gulls: loc === 'beach' ? (1 - wet) * (1 - night) : 0,
-      far: (1 - 0.8 * wet) * (1 - 0.5 * night), place: loc,
-      crickets: night * (1 - 0.6 * wet) * ({ downtown: 0.3, carnival: 0.25 }[loc] || 1), night: night,
-      storm: wx.storm || 0
+      far: (1 - 0.8 * wet) * (1 - 0.5 * night),
+      wind: clamp((({ park: 0.4, beach: 0.4, downtown: 0.3, carnival: 0.2 }[loc] || 0.36) + Math.max(0, wind - 0.25) * 1.2 + 0.2 * Math.max(0, cloud - 0.4)) * (heat > 0.8 ? 0.75 : 1) * (1 - 0.5 * wet), 0, 1),   // still air in a heat wave; under rain the wind is half heard
+      surf: loc === 'beach' ? 1 : 0, city: loc === 'downtown' ? 1 : 0, fair: loc === 'carnival' ? 1 : 0, water: loc === 'park' ? 1 : 0,
+      rain: wet,                                        // a storm's is already 1.4 times a rainy day's
+      crickets: wet > 0.5 ? 0 : dusk * (1 - 0.6 * wet) * ({ downtown: 0.3, carnival: 0.25, beach: 0.6 }[loc] || 1),
+      cicada: { street: 1, park: 1, beach: 1 }[loc] ? clamp((heat - 0.5) * 2, 0, 1) * (1 - night) * (1 - wet) : 0,
+      fire: o.fire != null ? o.fire : loc === 'carnival' && st.phase === 'results' && !!st.lastResult && st.lastResult.profit > 0
     };
   }
 
@@ -1569,7 +1714,7 @@
     play: play,
     /* test hooks: render any of this through an OfflineAudioContext */
     _: { makeMix: makeMix, fire: fire, cue: cue, names: Object.keys(SFX), moods: Object.keys(MOODS), musicCreate: musicCreate, musicMood: musicMood, musicTint: musicTint, parade: function (on) { paradeOn = !!on; },
-      musicRun: musicRun, ambCreate: ambCreate, ambSet: ambSet, ambRun: ambRun, layers: Object.keys(LAYER), state: function () { return { ctx: ctx, mix: mix, mus: mus, amb: amb }; },
+      musicRun: musicRun, ambCreate: ambCreate, ambSet: ambSet, ambRun: ambRun, ambTargets: ambTargets, layers: Object.keys(LAYER), state: function () { return { ctx: ctx, mix: mix, mus: mus, amb: amb }; },
       kit: KIT, bakeAll: bakeAll }
   };
 })();
