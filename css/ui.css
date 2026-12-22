@@ -320,7 +320,7 @@
 .daybar-goal-text { overflow: hidden; text-overflow: ellipsis; }
 /* the tip pot: tips wait here all day (a Snatcher takes from it, never from cash) and are poured into cash at closing.
    A kraft tag; empty, it steps back to plain paper. ui.js bumps it for a tip and shakes it for a grab. */
-.daybar-pot { position: absolute; right: 12px; top: 0; min-height: 24px; padding: 1px 8px 1px 4px; gap: 4px; font-size: var(--fs-xs); border-color: var(--ring); transform: translateY(-50%) rotate(.8deg); transition: background-color var(--t-base), color var(--t-base); }
+.daybar-pot { position: absolute; right: 12px; top: 0; min-height: 24px; padding: 1px 8px 1px 4px; gap: 4px; font-size: var(--fs-xs); border-color: var(--ring); margin-top: -12.5px; rotate: .8deg; transition: background-color var(--t-base), color var(--t-base); }   /* no transform here: the shake (ui.js) animates it, and would drop the tag half its height */
 .daybar-pot .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
 .daybar-pot b { font-weight: 800; }
 .daybar-pot.is-empty { color: var(--ink-soft); background: var(--paper-2); }
