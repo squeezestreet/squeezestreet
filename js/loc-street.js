@@ -33,9 +33,7 @@
   var CR = ART.tones('cream'), SI = ART.tones('sienna'), CE = ART.tones('cerulean'), SAP = ART.tones('sap'), VI = ART.tones('viridian'),
     ST = ART.tones('stone'), WO = ART.tones('wood'), RO = ART.tones('rose'), OC = ART.tones('ochre'), SH = ART.tones('shade'), CO = ART.tones('cobalt');
   var AIR = '#cfd3ee';                                    // Maple Street's far plane
-  // foliage sets of art bible 8 (the World Kit's to own: take its export here once it has one)
-  var HEDGE = { under: '#457c66', mid: '#66a06e', mid2: '#508a6a', lit: '#a9cc80', rim: '#e6ec9e', cool: '#5878a4' };
-  var FAR = { under: '#8fb0a0', mid: '#a3c29c', mid2: '#94b6a6', lit: '#cbdcaa', rim: '#ecebc0', cool: '#9aaccc' };
+  var HEDGE = K.FOL.hedge, FAR = K.FOL.far;             // foliage sets of art bible 8, the World Kit's
   var ROAD = PAL.asphalt, ROAD_DK = mix(PAL.asphalt, PAL.indigo, 0.3), TYRE = SH[2];
   var BOARD = mix(WO[0], CR[0], 0.5), YARD_HEDGE = hazePal(LEAF.hedge, AIR, 0.28);   // what stands behind heads is kept pale and quiet
   var LAWN = -40, PITCH = 516, NEST0 = 388, NEST1 = 626;
@@ -389,7 +387,7 @@
     var backTrees = [treeSprite(S, 51, 330, hazePal(LEAF.deep, AIR, 0.3), true, { res: 0.7 }), treeSprite(S, 67, 300, hazePal(LEAF.fresh, AIR, 0.34), false, { res: 0.7 })];
     var lamp = S.sprite(40, 162, 8, 160, bake(S, function (g) { paintLamp(g, 'street'); }));
     var cars = [carSprite(S, PAL.coral, 'car'), carSprite(S, PAL.sky, 'car'), carSprite(S, PAL.paper2, 'van')];
-    var bike = S.sprite(112 * BIKE_K, 128 * BIKE_K, 56 * BIKE_K, 124 * BIKE_K, bake(S, function (g) { g.scale(BIKE_K, BIKE_K); paintCyclist(g); }));
+    var bike = K.bikeSprite(S);
     var wagon = S.sprite(64, 44, 32, 42, bake(S, paintWagon));
     var cat = S.sprite(34, 34, 17, 32, bake(S, paintCat));
     var casts = [];                                       // every house's cast shadows, a sprite a lot: their own pass, fading with the sun
@@ -398,7 +396,7 @@
     });
 
     /* FAR: two ridges in the place's air, far woods as touches, one small far house, haze in the valley */
-    S.strip({ name: 'hills', p: 0.22, top: 270, bot: 12, res: 0.5, rk: 0.3, paint: bake(S, function (g, a, b) {
+    S.strip({ name: 'hills', p: 0.22, top: 270, bot: 12, res: 0.5, rk: 0.3, haze: 0.34, hazeY: -22, paint: bake(S, function (g, a, b) {
       function ridge(base, amp, wl, sd, col) { for (var p = [], x = floor(a / 24) * 24 - 24; x <= b + 24; x += 24) p.push(x, ridgeTop(x, base, amp, wl, sd)); p.push(b + 40, 14, a - 40, 14); return P.paint(g, p, col, { seed: sd, rag: 2, amp: 4, tracks: 0, soft: true }); }
       var x, y, i, w, far = mix(SAP[0], AIR, 0.62), near = mix(SAP[0], AIR, 0.36);
       ridge(-176, 82, 980, 11, AIR);
@@ -420,7 +418,6 @@
         y = ridgeTop(x, -78, 56, 430, 13);
         P.mark(g, x, y - 3, 12 + H(i, 7) * 8, 6, -0.25, FAR.mid2); P.mark(g, x - 3, y - 7, 9 + H(i, 7) * 6, 4.4, 0.2, FAR.lit);
       }
-      for (x = floor(a / 240) * 240 - 240; x < b + 240; x += 240) P.dab(g, PAL.lemonPale, x + H(x / 240, 9) * 120, -22, 190, 34, 0.34);   // haze in the valley
       P.tooth(g, 0.42);
     }) });
     S.fn(0.22, function (ctx, va, vb, env) { flock(ctx, va, vb, env, 7, -360, -250, 5, lit(PAL.inkSoft)); });
@@ -436,7 +433,7 @@
         }
       });
     }
-    S.strip({ name: 'far houses', p: 0.6, top: 200, bot: 8, res: 0.75, rk: 0.6, glint: true, paint: [farTrees(0), farTrees(1), bake(S, function (g, a, b, S) {
+    S.strip({ name: 'far houses', p: 0.6, top: 200, bot: 8, res: 0.75, rk: 0.6, glint: true, haze: 0.3, hazeY: -30, paint: [farTrees(0), farTrees(1), bake(S, function (g, a, b, S) {
       var i, x, w, h, k, lean, wl = mix(CR[0], AIR, 0.35), ws = mix(CR[1], AIR, 0.35), rf = mix(SI[0], AIR, 0.38), rs = mix(SI[1], AIR, 0.38), gl = mix(CE[1], AIR, 0.2);
       for (i = floor(a / 190) - 1; i * 190 < b + 190; i++) {
         x = i * 190 + H(i, 5) * 50; w = 76 + H(i, 6) * 30; h = 48 + H(i, 7) * 24; lean = (H(i, 8) - 0.5) * 3;
@@ -453,7 +450,6 @@
         w = 76 + H(i, 6) * 30;
       }
       hedge(g, a, b, 8, 40, 77, hazePal(LEAF.hedge, AIR, 0.3), true);
-      for (x = floor(a / 300) * 300 - 300; x < b + 300; x += 300) P.dab(g, PAL.lemonPale, x + H(x / 300, 19) * 150, -30, 170, 26, 0.3);   // air at the foot of the far trees
       P.tooth(g, 0.42);
     })] });
 
@@ -552,36 +548,5 @@
     cut(g, P.blobPts(-15, -6.2, 2.8, 2.7, 7, 8, 0.05), PAL.paper2, true); cut(g, P.blobPts(15.4, -6.2, 2.8, 2.7, 8, 8, 0.05), PAL.paper2, true);
     P.tooth(g, 0.42);
   }
-  function paintCyclist(g) {                              // wheels on y=0, heading right: a neighbour on a coral bike, about as tall as the people
-    var SKIN = '#c98d62', SHIRT = PAL.sky, PANTS = PAL.skyDeep, FRAME = PAL.coral, MET = ST[1], i, k;
-    function lim(x0, y0, jx, jy, x1, y1, w, col, far) { P.limb(g, [x0, y0, jx, jy, x1, y1], w, col, far); }
-    function bar(x0, y0, x1, y1, w, col) { lim(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2, x1, y1, w, col); }
-    for (i = -1; i <= 1; i += 2) {                        // wheels: 0.68 m across; the tyre is the dark of the road's own violet
-      g.lineCap = 'round'; g.strokeStyle = MET; g.lineWidth = 0.8;
-      for (k = 0; k < 7; k++) { g.beginPath(); g.moveTo(i * 34, -21); g.lineTo(i * 34 + cos(k * 0.9 + i) * 17, -21 + sin(k * 0.9 + i) * 17); g.stroke(); }
-      g.strokeStyle = TYRE; g.lineWidth = 3.4; P.trace(g, P.blobPts(i * 34, -21, 18.6, 18.4, i + 3, 20, 0.012), true); g.stroke();
-      cut(g, P.blobPts(i * 34, -21, 2.8, 2.8, 4, 8, 0.05), TYRE, true);
-    }
-    bar(-34, -21, -6, -21, 3.2, FRAME); bar(-6, -21, -14, -54, 3.2, FRAME); bar(-14, -54, -34, -21, 3.2, FRAME);     // frame
-    bar(-14, -54, 20, -57, 3.2, FRAME); bar(-6, -21, 20, -57, 3.2, FRAME); bar(20, -57, 34, -21, 3.2, FRAME);
-    bar(20, -57, 18, -68, 2.6, MET); bar(13, -68, 26, -67, 2.6, MET);
-    bar(-6, -21, 4, -15, 2.2, MET); bar(-6, -21, -16, -27, 2.2, MET);                                              // cranks
-    lim(-14, -58, 2, -40, -16, -27, 8.4, ART.rim(PANTS), true);                                                    // far leg, bent at the knee
-    cut(g, [-25, -57, -23, -61.6, -8, -61, -6, -57.4, -15, -55.6], TYRE, true);                                    // saddle
-    lim(-14, -58, 12, -47, 4, -16, 8.6, PANTS);                                                                    // near leg
-    cut(g, [-2.6, -12.4, -1, -17.6, 6, -18.4, 12, -15, 11.6, -12], PAL.paper2, true); cut(g, [-2.6, -12.6, 11.6, -12.2, 11.2, -10.6, -2, -11], PANTS);   // a bean of a shoe, darker sole
-    g.save(); g.translate(-8, -74); g.rotate(0.45);       // torso, leaning into the ride
-    cut(g, [-12, -15, -8, -18, 6, -18.4, 12.6, -13, 12, 12, 7, 18, -8, 18.4, -12.6, 12], SHIRT, true); g.restore();
-    lim(0, -88, 14, -74, 22, -68, 6.6, SHIRT);            // arm to the bars
-    cut(g, [19.4, -70.6, 23, -72, 26.4, -69.6, 25.4, -65.6, 21, -65], SKIN, true);                                 // a mitten on the grip
-    cut(g, [-6.4, -104, -4.4, -113, 4, -118, 14, -117, 21.6, -110, 23, -101, 19, -92.4, 10, -88.6, 0, -90.6, -5, -96], SKIN, true);   // head: an egg, chin forward
-    cut(g, [-8.6, -100, -6, -112, 2, -119.6, 13, -120.4, 22, -114, 25.6, -105.4, 15, -108.6, 3, -108, -3, -103], PAL.coral, true);     // helmet
-    cut(g, [21, -109.4, 30.4, -106.6, 30, -104, 22, -105], PAL.coralDeep, true);                                   // its peak
-    cut(g, [-8, -101, -4, -104, -1, -98, -5, -93], '#4a3328', true);                                               // hair at the nape
-    g.fillStyle = PAL.ink; g.beginPath(); g.ellipse(15.6, -100.6, 1.5, 2.4, 0.1, 0, PI * 2); g.fill();             // one eye: a tall bean
-    P.mark(g, 15.6, -93.6, 5, 1.5, 0.35, mix(SKIN, PAL.umber, 0.6));                                               // and half a smile
-    P.lightSprite(g.canvas, { rim: 0.45, tex: 0.14, shade: 0.2 });
-  }
-
   SS.Backdrops.register('street', street);
 })();

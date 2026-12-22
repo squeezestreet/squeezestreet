@@ -442,9 +442,9 @@
   var VENDOR_M = { skin: '#b9845c', hair: '#3a2a24', style: 'curly', wear: 'tee', legs: 'trousers', shirt: ART.pig.cream.c, shirt2: TB.paper2, pants: TB.skyDeep,
     shoe: PAPER, eye: 1, glasses: null, freckles: false, blush: true, s: 0.86, apron: TB.lemon, hat: 'capBack', hatCol: TB.lemon };   // Meyer
   // the helper: a little sibling (level 1: the vendor's hair and freckles), then a best friend (level 2)
-  var SIB = { skin: '#eabf9c', hair: '#b0683a', style: 'pigtails', wear: 'stripe', legs: 'trousers', shirt: TB.sky, shirt2: PAPER, pants: TB.skyDeep,
+  var SIB = AK.SIB || { skin: '#eabf9c', hair: '#b0683a', style: 'pigtails', wear: 'stripe', legs: 'trousers', shirt: TB.sky, shirt2: PAPER, pants: TB.skyDeep,
     shoe: PAPER, eye: 2, glasses: null, freckles: true, blush: true, s: 0.72, apron: ART.pig.cream.c, cap: TB.lemon, prop: TB.berry };
-  var PAL = { skin: '#b07a4f', hair: '#2b2118', style: 'crop', wear: 'tee', legs: 'trousers', shirt: TB.leaf, shirt2: PAPER, pants: TB.skyDeep,
+  var PAL = AK.BUDDY || { skin: '#b07a4f', hair: '#2b2118', style: 'crop', wear: 'tee', legs: 'trousers', shirt: TB.leaf, shirt2: PAPER, pants: TB.skyDeep,
     shoe: PAPER, eye: 1, glasses: null, freckles: false, blush: true, s: 0.84, apron: ART.pig.cream.c, cap: TB.lemon };
   var V_FEET = -54, V_SH = V_FEET - 0.655 * W.CHAR_H * VENDOR.s, REACH = 0.288 * W.CHAR_H * VENDOR.s, TOP = -82, LEMONS = [2, 3, 3, 4];
   var VESSEL = [[26, 32], [32, 35], [38, 34], [46, 36]];     // pitcher, glass jug, party dispenser, mega tank: width and height (the big ones grow wide, so their mouths stay in reach)
@@ -514,14 +514,11 @@
     within(0.06 * H, sy, (bx - x) / k, by - feet, R);
     armOf(ctx, l, 0.06 * H, sy, 0, 0, 0.15 * H, 0.145 * H, aw, false, true, KF.x, KF.y, 1); handAt(ctx, l, HAND.x, HAND.y, aw, true);
     at.bx = x + HAND.x * k; at.by = feet + HAND.y;
-    rr(ctx, -g.bw + 1.5, hip - 4, g.bw * 2 - 3, 44, 4); ctx.fillStyle = l.pants; ctx.fill();   // legs: the counter hides all but the top of them
+    rr(ctx, -g.bw + 1.5, hip - 4, g.bw * 2 - 3, 44, 4); ctx.fillStyle = AK.lit(l.pants); ctx.fill();   // legs: the counter hides all but the top of them
     ctx.save(); ctx.translate(0, hip); part(ctx, l, 'T' + lit, -0.3 * H, -0.44 * H, 0.27 * H, 0.25 * H, torsoArt, 'vendor', lit, false);
     ctx.translate(0.012 * H, g.hy - g.hip); hairTails(ctx, r, l.style, l.hair, Math.sin(breath * 0.5) * 0.2, l.prop || '#7a5cff');
     part(ctx, l, expr + lit, -(1.7 * r + 6), -(1.66 * r + 18), 1.75 * r + 5, 2 * r + 4, headArt, 'vendor', expr, lit);
-    if (blink && expr === 'smile') {                        // eyelids, as person() draws them
-      a = 0.14 * r + 0.5; ctx.beginPath(); oval(ctx, 0.2 * r, 0.04 * r, 1.4 * a, 1.55 * a, 0); oval(ctx, 0.66 * r, 0.04 * r, 1.3 * a, 1.5 * a, 0); ctx.fillStyle = l.skin; ctx.fill();
-      ctx.beginPath(); arcAt(ctx, 0.2 * r, -0.2 * a, 1.05 * a, 0.15 * Math.PI, 0.85 * Math.PI); arcAt(ctx, 0.66 * r, -0.2 * a, a, 0.15 * Math.PI, 0.85 * Math.PI); ctx.strokeStyle = TB.umber; ctx.lineWidth = 1.6; ctx.stroke();
-    }
+    if (blink && expr === 'smile') AK.lids(ctx, r, l);      // eyelids, as person() draws them (its eyes, its toned skin)
     ctx.restore();
     within(-0.05 * H, sy, (fx - x) / k, fy - feet, R);
     armOf(ctx, l, -0.05 * H, sy, 0, 0, 0.15 * H, 0.145 * H, aw, false, false, KF.x, KF.y, 1); handAt(ctx, l, HAND.x, HAND.y, aw, false);

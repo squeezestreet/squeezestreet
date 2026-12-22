@@ -591,7 +591,7 @@
   }
   function label(g, t, x, y) { g.fillStyle = PAL.ink; g.font = '600 10px ' + ART.font.body; g.fillText(t, x, y); }   // a sheet's caption is paper, not a sign: it may use a font
   [1, 2].forEach(function (dpr) {
-    var Wd = 660, Hd = 300 + PLACES.length * 208 + 150 + 96, c = mk(Wd * dpr, Hd * dpr), g = c.getContext('2d'), i, b, y, p, s;
+    var Wd = 660, Hd = 300 + PLACES.length * 208 + 150 + 166, c = mk(Wd * dpr, Hd * dpr), g = c.getContext('2d'), i, b, y, p, s;
     c.style.width = Wd + 'px'; c.style.height = Hd + 'px';
     g.setTransform(dpr, 0, 0, dpr, 0, 0); if (AK) AK.Z = dpr;
     g.fillStyle = PAL.paper; g.fillRect(0, 0, Wd, Hd);
@@ -621,13 +621,17 @@
       who(g, i % 2 ? 'parent' : 'elder', 5, null, 36 + (i % 10) * 65, y + 20 + (i / 10 | 0) * 62 + 150, 160, EXPR[i]); g.restore();
       label(g, EXPR[i], 8 + (i % 10) * 65, y + 78 + (i / 10 | 0) * 62);
     }
-    /* D. both Squeezers. The cast files keep the vendor's look to themselves (VENDOR in js/actors-stand.js) and the second
-          Squeezer is not painted yet: two ruled slots, for the character builder to fill through an export */
+    /* D. both Squeezers, lent by js/actors-people.js (AK.VENDOR_F, AK.VENDOR_M), at 110 and 61 px on Maple Street's hush band */
     y += 150;
-    label(g, 'D. The Squeezers at 110 and 61 px: js/actors-stand.js does not export them yet (slots for the character builder)', 8, y + 14);
-    g.strokeStyle = PAL.pencil; g.lineWidth = 1; g.setLineDash([4, 4]);
-    [[8, 'Squeezer, female'], [170, 'Squeezer, male']].forEach(function (q) { g.strokeRect(q[0] + 0.5, y + 22.5, 150, 66); label(g, q[1], q[0] + 8, y + 40); });
-    g.setLineDash([]);
+    label(g, 'D. The Squeezers at 110 and 61 px: Reka (female) and Meyer (male)', 8, y + 14);
+    g.fillStyle = PLACES[0][1]; g.fillRect(0, y + 22, 340, 134); g.fillStyle = PLACES[0][2]; g.fillRect(0, y + 144, 340, 16);
+    if (AK && AK.VENDOR_F && AK.VENDOR_M) [[AK.VENDOR_F, 60], [AK.VENDOR_M, 220]].forEach(function (q) {
+      [110, 61].forEach(function (h, j) {
+        try { g.save(); g.translate(q[1] + j * 70, y + 150); g.scale(h / SS.W.CHAR_H, h / SS.W.CHAR_H); AK.person(g, q[0], { kind: 'vendor', mood: 0.4, cache: false }); g.restore(); }
+        catch (e) { g.restore(); who.err = 1; note.insertAdjacentHTML('beforeend', ' <b>a Squeezer threw: ' + String(e.message).replace(/</g, '&lt;') + '</b>'); }
+      });
+    });
+    else note.insertAdjacentHTML('beforeend', ' <b>AK.VENDOR_F / AK.VENDOR_M are missing: section D is empty.</b>');
     el.appendChild(c); el.insertAdjacentHTML('beforeend', '<div class="ms">' + dpr + 'x</div>');
   });
   if (window.__gallery) window.__gallery.lookdev = !who.err && !!(AK && AK.person);

@@ -92,6 +92,8 @@
   }
 
   function boot() {
+    // paper surfaces of the page take the scene's own grain (css/base.css reads --paper-tex; flat paper if this fails)
+    try { document.documentElement.style.setProperty('--paper-tex', 'url(' + SS.Paint.paperURL(192 * Math.min(2, Math.round(window.devicePixelRatio || 1))) + ')'); } catch (e) { console.error('[SS] paper grain failed', e); }
     tryInit('Render', SS.Render);
     tryInit('Sim', SS.Sim);
     document.getElementById('game').classList.toggle('reduced', SS.reduced());   // Render.init ran before Sim loaded the saved settings

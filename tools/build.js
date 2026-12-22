@@ -15,6 +15,9 @@ if (process.argv[2] === '--doc' && !docOut) throw new Error('usage: node tools/b
 const css = (p) => read(p).replace(/url\(\.\.\/fonts\/([^)]+\.woff2)\)/g, (_, f) =>
   `url(data:font/woff2;base64,${fs.readFileSync(path.join(root, 'fonts', f)).toString('base64')})`);
 
+// one palette for the canvas and the page, or no build
+if (require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'check-palette.js')], { stdio: 'inherit' }).status) throw new Error('tools/check-palette.js failed');
+
 let html = read('index.html');
 html = html.replace(/<link rel="preload" href="fonts\/[^"]+"[^>]*>\n?/g, '');
 html = html.replace(/<link rel="stylesheet" href="(css\/[^"]+)">/g, (_, p) => `<style>\n${css(p)}\n</style>`);
