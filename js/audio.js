@@ -20,6 +20,12 @@
  *                              whistle parade goldbell cheer (the Golden Bell Parade: the drum major's whistle, the band
  *                              striking up, the bell turning gold, a group served)
  *                              megaphone windchime rainbow friendly golden ringend (the special rings) itemget swap exchange (items)
+ *                              phoneUp appOpen appBack (the morning phone) squeezer ({ kind: 'male' | 'female' }: the Squeezer's whistle)
+ *                              toss potcoin potpour potback (the tip pot) bark growl yip pant whine dogsigh dogpet dogtag dogget
+ *                              dogsit dogpaw dogroll dogstay doggrad graduate (the dog and its five lessons)
+ *                              rac- gull- fox- + warn sneak wind grab away caught shoo (the three Snatchers, seven sounds each)
+ *                              samarrive samsour samsmug samsulk samwha samhappy samcoin samchalk samscore sammascot samsale
+ *                              samsign samjingle showdown showwin showlose samjoin (Sour Sam and the Street Showdown)
  * }
  * Listens to the bus by itself (sales, bells, weather, phases, settings, pause) and runs the
  * generative music and the location / weather ambience on a lookahead scheduler.
@@ -1708,6 +1714,513 @@
   });
   on('settings', levels);
   on('pause', levels);
+
+  /* ------------------------------------------------------------------ *
+   * The new cast: the tip pot, the three Snatchers, the dog and its lessons, Sour Sam and the Street Showdown, the phone, the
+   * Squeezer's whistle. Same rules as the effects above: fn(mix, dest, time, pitch, opts), notes from the band's key, a little
+   * different every time, little room. Each animal has one voice nobody else has, so it is known without looking: the raccoon
+   * chitters (dry chirps, 25 a second) and scuffs its cardboard box; the gull cries, long and falling, and beats its wings; the fox
+   * yips, three high and sharp, hums "mm-hm" and tiptoes; the dog barks low and never changes key. Sam is a kazoo.
+   * ------------------------------------------------------------------ */
+  /** Noise struck at set times on one voice: steps, flaps, knocks, puffs, a drum roll.
+   *  hits: [[seconds after t, level, hz, length, hz it sweeps to]...] in time order.   o: { f, len, q, type, noise, a } for what a hit leaves out */
+  function pats(m, d, t, hits, g, o) {
+    if (m.live > m.hard || !(g > 0) || !hits.length) return;
+    o = o || NONE;
+    var src = nz(m, o.noise), flt = bq(m.ctx, o.type || 'bandpass', o.f || 900, o.q || 1.2), amp = gn(m.ctx, 0), p = amp.gain, e = t, i, h, s, len, lv;
+    for (i = 0; i < hits.length; i++) {
+      h = hits[i]; s = Math.max(t + h[0], e); len = h[3] || o.len || 0.05; e = s + len; lv = g * (h[1] == null ? 1 : h[1]);
+      flt.frequency.setValueAtTime(h[2] || o.f || 900, s);   // steps while the gain is shut
+      if (h[4]) flt.frequency.exponentialRampToValueAtTime(h[4], e);
+      p.setValueAtTime(0, s);
+      p.linearRampToValueAtTime(lv, s + Math.min(o.a || 0.004, len * 0.3));
+      p.exponentialRampToValueAtTime(lv * 0.003 + 1e-6, e - len * 0.1);
+      p.linearRampToValueAtTime(0, e);
+    }
+    chain(src, flt, amp, d);
+    src.start(t, rnd() * 1.9); src.stop(e + 0.01);
+    track(m, src, amp);
+  }
+  /** A voice with a buzz in it (a bark, a yip, a gull's cry, Sam's kazoo): one oscillator through two resonances, every note bending.
+   *  notes: [[seconds after t, hz, length, level, hz it reaches a quarter of the way in, hz it ends on]...] in time order.
+   *  F: [hz, q, hz, q]   o: { w: 'kz' (a kazoo's quarter pulse; a soft buzz if left out), a, hold, vib: [hz, depth in hz] } */
+  function buzz(m, d, t, notes, g, F, o) {
+    if (m.live > m.hard || !(g > 0) || !notes.length) return;
+    o = o || NONE;
+    var c = m.ctx, osc = c.createOscillator(), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, k = o.w || 'glot', e = t, i, n, s, a, lv, w;
+    if (!m[k]) { w = new Float32Array(25); for (i = 1; i < 25; i++) w[i] = k === 'kz' ? Math.sin(Math.PI * i / 4) / i : Math.pow(i, -1.6); m[k] = c.createPeriodicWave(new Float32Array(25), w); }
+    osc.setPeriodicWave(m[k]);
+    for (i = 0; i < notes.length; i++) {
+      n = notes[i]; s = Math.max(t + n[0], e); e = s + n[2]; a = Math.min(o.a || 0.008, n[2] * 0.3); lv = g * (n[3] == null ? 1 : n[3]);
+      fr.setValueAtTime(n[1], s);
+      if (n[4]) { fr.exponentialRampToValueAtTime(n[4], s + n[2] * 0.25); fr.exponentialRampToValueAtTime(n[5] || n[4], e); }
+      p.setValueAtTime(0, s);
+      p.linearRampToValueAtTime(lv, s + a);
+      p.setValueAtTime(lv, s + a + (n[2] - a) * (o.hold || 0.4));
+      p.linearRampToValueAtTime(0, e);
+    }
+    if (o.vib) { w = os(c, 'sine', o.vib[0]); chain(w, gn(c, o.vib[1]), fr); w.start(t); w.stop(e + 0.02); }
+    chain(osc, bq(c, 'bandpass', F[0], F[1]), amp, d); chain(osc, bq(c, 'bandpass', F[2], F[3]), gn(c, 0.6), amp);
+    osc.start(t); osc.stop(e + 0.02);
+    track(m, osc, amp);
+  }
+  /** Somebody whistling, not a machine: each note is scooped up into, the pitch wavers unevenly once the note is held (no two
+   *  wavers alike), and the breath is heard in it.   notes: [[seconds after t, hz, length, level]...]   air: how breathy, 0..1 */
+  function whis(m, d, t, notes, g, air) {
+    if (m.live > m.hard || !(g > 0) || !notes.length) return;
+    var c = m.ctx, osc = os(c, 'sine', 880), src = nz(m), bp = bq(c, 'bandpass', 880, 6), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, e = t, up = 1, i, n, s, f, x, lv;
+    for (i = 0; i < notes.length; i++) {
+      n = notes[i]; s = Math.max(t + n[0], e); e = s + n[2]; f = n[1]; lv = g * (n[3] == null ? 1 : n[3]) * (0.85 + 0.15 * rnd());
+      fr.setValueAtTime(f * (0.965 + 0.015 * rnd()), s); fr.exponentialRampToValueAtTime(f, s + 0.05);
+      for (x = s + 0.15; x < e - 0.04; x += 0.075 + 0.04 * rnd()) fr.linearRampToValueAtTime(f * (1 + (up = -up) * (0.002 + 0.007 * rnd())), x);
+      bp.frequency.setValueAtTime(f, s);
+      p.setValueAtTime(0, s);
+      p.linearRampToValueAtTime(lv, s + Math.min(0.04, n[2] * 0.3));
+      p.linearRampToValueAtTime(lv * 0.9, s + n[2] * 0.6);
+      p.linearRampToValueAtTime(0, e);
+    }
+    chain(osc, amp, d); chain(src, bp, gn(c, 6 * air), amp);
+    osc.start(t); osc.stop(e + 0.02); src.start(t, rnd() * 1.9); src.stop(e + 0.02);
+    track(m, osc, amp);
+  }
+  function coins(m, d, t, n, span, g, fall) {   // loose coins on one voice: n small rings over span seconds, thinning (fall under 1: each lower than the last)
+    for (var i = 0, L = [], f = 3200 + 900 * rnd(); i < n; i++) L.push([span * i / n + 0.012 * rnd(), f * (1 + 0.3 * rnd()) * Math.pow(fall || 1, i), Math.min(0.06, span / n), 1 - 0.6 * i / n]);
+    run(m, d, 'sine', t, L, g, TG);
+  }
+
+  /* The tip pot */
+  SFX.toss = function (m, d, t, v) {   // a coin flicked off a thumb, ringing as it turns over in the air
+    hiss(m, d, 'bandpass', 2400, t, 0.07, 0.3, { to: 5000, q: 1.5, a: 0.015 });
+    run(m, d, 'sine', t + 0.03, [[0, 3100 * v, 0.3, 1, 4400 * v]], 0.1, { a: 0.02, vib: [34, 240] });
+  };
+  SFX.potcoin = function (m, d, t, v, o) {   // it lands in the pot: the pot's own ring, lower and duller the fuller it is (o.fill 0..1), and the coins in it shift
+    var k = clamp(o.fill || 0, 0, 1), f = 1900 * (1 - 0.2 * k) * v;
+    bell(m, d, t, f, 0.24 - 0.1 * k, 0.2, [[1, 1, 1], [1.74, 0.6 - 0.45 * k, 0.6]]);
+    tone(m, d, 'triangle', f * 0.25, t, 0.05, 0.1 + 0.1 * k, { a: 0.002 });
+    grain(m, d, t + 0.025, 0.1, 1 + Math.round(3 * k), 0.07, { f: [2400 - 600 * k, 5600 - 2400 * k], len: 0.014, bias: 1.4 });
+  };
+  SFX.potpour = function (m, d, t, v, o) {   // closing time: the pot knocks on the till and o.n coins (12 to 24) pour out, thinning, to the till's bell. n 0: it is empty, only the knock
+    var n = clamp(o.n | 0, 0, 24), L = [], i;
+    tone(m, d, 'triangle', 330, t, 0.06, 0.25, { to: 210, a: 0.003 });
+    hiss(m, d, 'bandpass', 900, t, 0.03, 0.12, { q: 2, a: 0.002 });
+    if (!n) return;
+    for (i = 0; i < n; i++) L.push([0.1 + 0.85 * Math.pow(i / n, 1.3) + 0.01 * rnd(), pstep(m, 12 + (i * 2 + (rnd() * 3 | 0)) % 8), 0.035, 0.45 + 0.55 * rnd()]);
+    run(m, d, 'sine', t, L, 0.16, TG);
+    run(m, d, 'sine', t, L.map(function (x) { return [x[0], 4200 + 1400 * rnd(), 0.03, x[3]]; }), 0.035, TG);
+    grain(m, d, t + 0.1, 0.9, n, 0.06, { f: [3000, 7000], len: 0.012, bias: 1.2 });
+    bell(m, d, t + 1.08, kn(m, 43), 0.7, 0.14);
+  };
+  SFX.potback = function (m, d, t, v) {   // the coins come back: one, two, three into the pot, and two notes up. Safe
+    [0, 0.09, 0.17].forEach(function (at, i) { SFX.potcoin(m, d, t + at, v * (1 - 0.04 * i), { fill: 0.3 + 0.2 * i }); });
+    pluck(m, d, kn(m, 31), t + 0.3, 0.15, 0.2); pluck(m, d, kn(m, 36), t + 0.42, 0.5, 0.24);
+  };
+
+  /* The Snatchers. Each kind has seven sounds: warn (it shows up), sneak (o.duration long; stops when the sneak does), wind (the
+     tell before the grab, o.duration long), grab (o.n coins), away (it got off with them), caught (tapped with its arms full), shoo
+     (chased off with nothing). */
+  var MUTE = { a: 0.004, flt: ['lowpass', 1500, 0.7] }, SQK = [2000, 2, 3400, 3], GUL = [1700, 3, 3100, 4], FOX = [1300, 2.5, 2700, 3.5], DOG = [900, 2, 1500, 3];
+  function chit(m, d, t, n, f, to, g) { run(m, d, 'triangle', t, phrase(n, 0.04, 0.026, f, to, 0.3), g, TG); }   // the raccoon's chitter
+  function box(m, d, t, hits, g) { pats(m, d, t, hits, g * 2, { f: 420, q: 1.1, len: 0.05, noise: 'pink' }); }       // and its cardboard box
+  SFX.racwarn = function (m, d, t, v) {   // a box that was not there scuffs down; something inside chitters; muted plucks tiptoe down by half steps
+    box(m, d, t, [[0, 1, 300, 0.09], [0.13, 0.5, 520]], 0.5);
+    chit(m, d, t + 0.32, 5 + (rnd() * 3 | 0), 2300 * v, 0.72, 0.14);
+    run(m, d, 'triangle', t + 0.75, [0, 1, 2, 3].map(function (i) { return [i * 0.19, kn(m, 22 - i), 0.08]; }), 0.3, MUTE);
+  };
+  SFX.racsneak = function (m, d, t, v, o) {   // the box shuffles in bursts, three quick steps and a freeze, a pluck lower each time; once it cannot help chittering
+    var D = clamp(o.duration || 4.6, 1, 6), n = Math.floor(D / 0.55), H = [], L = [], i, k;
+    for (i = 0; i < n; i++) { for (k = 0; k < 3; k++) H.push([i * 0.55 + k * 0.1, 0.5 + 0.5 * rnd(), 380 + 120 * rnd()]); L.push([i * 0.55 + 0.3, kn(m, 22 - i % 4), 0.07]); }
+    box(m, d, t, H, 0.3);
+    run(m, d, 'triangle', t, L, 0.14, MUTE);
+    chit(m, d, t + 0.55 * (n >> 1) + 0.38, 4, 2100 * v, 0.75, 0.1);
+    m.held = d;
+  };
+  SFX.racwind = function (m, d, t, v, o) {   // the tell: off comes the box, ten fingers wiggle, the chitter climbs
+    var D = clamp(o.duration || 0.65, 0.2, 1.2), n = Math.max(3, Math.round(D / 0.04) - 1), L = [], i, f;
+    box(m, d, t, [[0, 1, 520, 0.035]], 0.4);
+    for (i = 0; i < n; i++) { f = 1700 * v * Math.pow(1.9, i / n); L.push([0.04 + i * 0.04, f, 0.027, 0.5 + 0.5 * i / n, f * 0.8]); }
+    run(m, d, 'triangle', t, L, 0.2, TG);
+  };
+  SFX.racgrab = function (m, d, t, v, o) {   // both arms scoop: the coins scrape out of the pot, a swipe, a pleased chirrup
+    coins(m, d, t, 3 + 2 * clamp(o.n | 0 || 2, 1, 3), 0.3, 0.2, 0.93);
+    hiss(m, d, 'bandpass', 900, t, 0.16, 0.25, { to: 2600, q: 1, a: 0.05, noise: 'pink' });
+    chit(m, d, t + 0.32, 3, 2500 * v, 0.8, 0.1);
+  };
+  SFX.racaway = function (m, d, t, v) {   // gone under its box: a cheeky rising trill, the coins jingling off
+    chit(m, d, t, 9, 2000 * v, 1.25, 0.14);
+    coins(m, d, t + 0.3, 7, 0.8, 0.12);
+    box(m, d, t + 0.25, [[0, 0.6], [0.14, 0.5], [0.28, 0.35], [0.42, 0.2]], 0.3);
+  };
+  SFX.raccaught = function (m, d, t, v) {   // caught with its arms full: the coins go back one at a time, three small sorry notes, and it slinks off under the box
+    coins(m, d, t + 0.1, 3, 0.36, 0.2);
+    run(m, d, 'triangle', t + 0.55, [[0, 1500 * v, 0.09, 1, 1150 * v], [0.14, 1300 * v, 0.1, 0.8, 950 * v], [0.3, 1100 * v, 0.14, 0.6, 780 * v]], 0.16, SOFT);
+    box(m, d, t + 0.95, [[0, 0.6], [0.12, 0.5], [0.24, 0.35]], 0.3);
+  };
+  SFX.racshoo = function (m, d, t, v) {   // it jumps out of its skin: a squeak, the box flies off, a scurry
+    buzz(m, d, t, [[0, 1400 * v, 0.13, 1, 2200 * v, 900 * v]], 0.3, SQK);
+    box(m, d, t + 0.14, [[0, 1, 300, 0.08], [0.2, 0.5, 520]], 0.45);
+    grain(m, d, t + 0.2, 0.5, 8, 0.45, { f: [1500, 3200], len: 0.016, bias: 0.8 });
+  };
+  /** The gull: n cries, each jumping up and falling away. up over 1: a laughing run that climbs. */
+  function kyow(m, d, t, n, f, g, gap, up) {
+    for (var i = 0, L = [], x; i < n; i++) { x = f * Math.pow(up || 1, i) * (0.96 + 0.08 * rnd()); L.push([i * gap, x * 0.7, gap * 0.82, 0.7 + 0.3 * rnd(), x, x * 0.62]); }
+    buzz(m, d, t, L, g, GUL, { a: 0.02, hold: 0.3 });
+  }
+  function flap(m, d, t, n, hz, g, fade) {   // wing beats: thumps of air, and the feathers over them (which a phone can play)
+    for (var i = 0, H = [], F = [], lv; i < n; i++) { lv = (0.8 + 0.2 * rnd()) * Math.pow(fade || 1, i); H.push([i / hz, lv, 260 + 80 * rnd(), 0.6 / hz]); F.push([i / hz, lv, 1100, 0.4 / hz]); }
+    pats(m, d, t, H, g * 2.5, { q: 0.7, a: 0.03, noise: 'pink' });
+    pats(m, d, t + 0.01, F, g * 0.75, { q: 1, a: 0.02 });
+  }
+  SFX.gullwarn = function (m, d, t, v) {   // a gull flaps down, folds its wings, and cries once at the sky
+    flap(m, d, t, 4, 7, 0.5, 0.9);
+    kyow(m, d, t + 0.72, 1, 1500 * v, 0.14, 0.36);
+  };
+  SFX.gullsneak = function (m, d, t, v, o) {   // it does not sneak, it loiters: flat feet slapping sideways, a muttering in its throat
+    var D = clamp(o.duration || 2.5, 0.8, 4), H = [], L = [], i;
+    for (i = 0; i * 0.25 < D - 0.1; i++) { H.push([i * 0.25, 0.5 + 0.5 * rnd(), 1500 + 300 * (i & 1), 0.03]); if (i % 3 === 1) L.push([i * 0.25 + 0.1, 620 * v, 0.07, 0.6 + 0.4 * rnd(), 700 * v, 560 * v]); }
+    pats(m, d, t, H, 0.7, { q: 1.5 });
+    buzz(m, d, t, L, 0.14, GUL);
+    m.held = d;
+  };
+  SFX.gullwind = function (m, d, t, v, o) {   // the tell: up onto the counter, the neck stretches, the beak opens: a swoop of air and a squawk that climbs
+    var D = clamp(o.duration || 0.35, 0.15, 1);
+    hiss(m, d, 'bandpass', 3000, t, D * 0.6, 0.3, { to: 600, q: 1.2, a: 0.03 });
+    buzz(m, d, t + D * 0.3, [[0, 800 * v, D * 0.7, 1, 1100 * v, 1900 * v]], 0.3, GUL, { a: 0.03, hold: 0.7 });
+  };
+  SFX.gullgrab = function (m, d, t, v, o) {   // one peck: the beak clacks twice, the coin clinks in it
+    pats(m, d, t, [[0, 1, 1900, 0.025], [0.07, 0.7, 2100, 0.025]], 0.5, { q: 6, a: 0.001 });
+    coins(m, d, t + 0.05, 1 + clamp(o.n | 0 || 1, 1, 3), 0.15, 0.2);
+  };
+  SFX.gullaway = function (m, d, t, v) {   // off over the rooftops, laughing
+    kyow(m, d, t, 6, 1150 * v, 0.2, 0.15, 1.05);
+    flap(m, d, t + 0.1, 6, 6, 0.3, 0.8);
+  };
+  SFX.gullcaught = function (m, d, t, v) {   // an outraged squawk, the coin pops out of its beak, every feather stands on end
+    buzz(m, d, t, [[0, 950 * v, 0.28, 1, 1000 * v, 720 * v]], 0.3, GUL, { a: 0.01, hold: 0.6, vib: [42, 90] });
+    tone(m, d, 'sine', 500, t + 0.3, 0.07, 0.2, { to: 1100 });
+    coins(m, d, t + 0.36, 2, 0.14, 0.2);
+    hiss(m, d, 'bandpass', 2600, t + 0.45, 0.25, 0.12, { q: 0.8, a: 0.08, noise: 'pink' });
+  };
+  SFX.gullshoo = function (m, d, t, v) {   // straight up in a burst of feathers, squawking
+    buzz(m, d, t, [[0, 900 * v, 0.24, 1, 980 * v, 700 * v]], 0.3, GUL, { a: 0.01, hold: 0.6, vib: [42, 90] });
+    flap(m, d, t + 0.12, 7, 9, 0.5, 0.82);
+  };
+  function yips(m, d, t, n, f, g, gap) {   // the fox: n sharp yips, each a little higher
+    for (var i = 0, L = []; i < n; i++) L.push([i * gap, f * 0.75, 0.05, 0.7 + 0.3 * rnd(), f * (1 + 0.12 * i), f * 0.8]);
+    buzz(m, d, t, L, g, FOX, { a: 0.004, hold: 0.3 });
+  }
+  function rustle(m, d, t, g) { grain(m, d, t, 0.45, 10, g, { f: [2500, 5400], len: 0.03, noise: 'pink', bias: 0.75 }); }   // leaves
+  SFX.foxwarn = function (m, d, t, v) {   // a leafy branch rises from nowhere; behind it a sly "mm-hm"; the tail tip flicks twice
+    rustle(m, d, t, 0.35);
+    hum(m, d, t + 0.5, [[0, 0.16, 300 * v, 290 * v, 'm'], [0.2, 0.3, 357 * v, 380 * v, 'm']], 0.06);
+    pats(m, d, t + 1.1, [[0, 0.7, 4000, 0.06, 7000], [0.16, 1, 4000, 0.06, 7000]], 0.3, { q: 1.5, a: 0.02 });
+  };
+  SFX.foxsneak = function (m, d, t, v, o) {   // tiptoe on the pads, four at a time, and a sly note that never settles (the tonic, then a minor third over it)
+    var D = clamp(o.duration || 3.2, 1, 5), H = [], L = [], i;
+    for (i = 0; i * 0.16 < D - 0.1; i++) { if (i % 6 < 4) H.push([i * 0.16, 0.85 + 0.15 * rnd(), 650 + 150 * rnd(), 0.035]); else if (i % 6 === 4) L.push([i * 0.16, kn(m, i % 12 === 4 ? 24 : 27), 0.12]); }
+    pats(m, d, t, H, 0.55, { q: 0.9, noise: 'pink' });
+    run(m, d, 'sine', t, L, 0.2, TG);
+    m.held = d;
+  };
+  SFX.foxwind = function (m, d, t, v, o) {   // the tell, the quietest of the three: the branch drops, the rear wiggles twice, and a music box glints a tritone
+    var D = clamp(o.duration || 0.45, 0.15, 1);
+    bell(m, d, t, kn(m, 36), D + 0.2, 0.2); bell(m, d, t + D * 0.45, kn(m, 42), D * 0.55 + 0.25, 0.22);
+    pats(m, d, t, [[0, 0.6, 3500, 0.06, 6000], [D * 0.4, 0.8, 3500, 0.06, 6000]], 0.3, { q: 1.5, a: 0.02 });
+  };
+  SFX.foxgrab = function (m, d, t, v, o) {   // a snap of teeth, a swish of silk, a coin
+    pats(m, d, t, [[0, 1, 2600, 0.02], [0.03, 0.5, 4000, 0.09, 8000]], 0.4, { q: 2, a: 0.002 });
+    coins(m, d, t + 0.06, clamp(o.n | 0 || 1, 1, 3), 0.12, 0.2);
+  };
+  SFX.foxaway = function (m, d, t, v) {   // a last flick of the tail, one sour note hummed, and a yip from far off
+    hiss(m, d, 'bandpass', 4000, t, 0.12, 0.3, { to: 7500, q: 1.5, a: 0.03 });
+    hum(m, d, t + 0.1, [[0, 0.34, kn(m, 18), kn(m, 18) * 0.97, 'm', 'u']], 0.06);
+    yips(m, d, t + 0.55, 2, 1150 * v, 0.14, 0.13);
+  };
+  SFX.foxcaught = function (m, d, t) {   // it drops the pouch, sits, looks away and pretends to whistle
+    tone(m, d, 'sine', 240, t, 0.08, 0.3, { to: 140, a: 0.004 });
+    coins(m, d, t + 0.03, 3, 0.18, 0.16);
+    whis(m, d, t + 0.4, [[0, kn(m, 36), 0.2], [0.24, kn(m, 31), 0.16], [0.44, kn(m, 33), 0.34]], 0.12, 0.25);
+  };
+  SFX.foxshoo = function (m, d, t, v) {   // a four-legged spring, three sharp yips, and the bushes close behind it
+    yips(m, d, t, 3, 1000 * v, 0.3, 0.085);
+    rustle(m, d, t + 0.25, 0.45);
+  };
+
+  /* The dog. One dog, one voice: it does not follow the band's key. */
+  /** n barks. k: how high (1 the bark, 1.55 a yip); up: each one that much higher than the last. */
+  function arf(m, d, t, n, g, k, gap, up) {
+    for (var i = 0, L = [], H = [], x = k; i < n; i++, x *= up || 1) { L.push([i * gap, 300 * x, 0.11 / Math.sqrt(x), 0.8 + 0.2 * rnd(), 430 * x * (1 + 0.04 * rnd()), 250 * x]); H.push([i * gap, 1, 1800, 0.03]); }
+    buzz(m, d, t, L, g, DOG, { a: 0.006, hold: 0.35 });
+    pats(m, d, t, H, g * 0.3, { q: 0.8, a: 0.002 });   // the breath on the front of each
+  }
+  function tag(m, d, t, g) { run(m, d, 'sine', t, phrase(3 + (rnd() * 2 | 0), 0.055, 0.05, 3600, 1, 0.25), g, TG); }   // the tag on its collar
+  SFX.bark = function (m, d, t, v, o) { arf(m, d, t, clamp(o.n | 0 || 1, 1, 3), 0.4, 1, 0.33); };
+  SFX.growl = function (m, d, t) {   // it has seen something: a rumble in the chest, soft and funny, and a "wuf"
+    buzz(m, d, t, [[0, 104, 0.5, 1, 112, 98]], 0.4, [420, 1.5, 840, 2], { a: 0.08, hold: 0.6, vib: [27, 9] });
+    arf(m, d, t + 0.56, 1, 0.22, 0.85, 1);
+  };
+  SFX.yip = function (m, d, t) { arf(m, d, t, 2, 0.3, 1.55, 0.13, 1.335); tag(m, d, t + 0.05, 0.04); };   // happy: two yips, the second a fourth up, and the collar jingles
+  SFX.pant = function (m, d, t, v) {   // tongue out: quick breaths, out and in, five a second
+    for (var H = [], i = 0; i < 12; i++) H.push([i * 0.1, i & 1 ? 0.45 : 1, (i & 1 ? 1700 : 2300) * v, 0.085]);
+    pats(m, d, t, H, 0.3, { q: 1.4, a: 0.03 });
+  };
+  SFX.whine = function (m, d, t, v) { buzz(m, d, t, [[0, 850 * v, 0.5, 1, 1250 * v, 780 * v]], 0.3, [1100, 2, 2300, 3], { a: 0.06, hold: 0.5, vib: [9, 22] }); };   // sorry: up, and sadly down
+  SFX.dogsigh = function (m, d, t, v) {   // asleep: one long breath out through the nose, with a little whistle in it
+    hiss(m, d, 'bandpass', 1500, t, 0.9, 0.3, { to: 800, q: 0.9, a: 0.3, noise: 'pink' });
+    tone(m, d, 'sine', 1250 * v, t + 0.15, 0.6, 0.05, { to: 900 * v, a: 0.2 });
+  };
+  SFX.dogpet = function (m, d, t) {   // petted: it leans in with a happy grumble, a back leg drums the ground, and a yip
+    buzz(m, d, t, [[0, 210, 0.36, 1, 250, 300]], 0.3, DOG, { a: 0.05, hold: 0.6, vib: [21, 7] });
+    for (var H = [], i = 0; i < 6; i++) H.push([i / 9, 0.6 + 0.4 * rnd(), 520, 0.04]);
+    pats(m, d, t + 0.25, H, 0.9, { q: 1, noise: 'pink' });
+    arf(m, d, t + 0.98, 1, 0.22, 1.55, 1);
+  };
+  SFX.dogtag = function (m, d, t) { tag(m, d, t, 0.2); tag(m, d, t + 0.22, 0.14); };   // a new name on the collar
+  SFX.dogget = function (m, d, t) {   // adopted: the collar goes on, two yips, the first notes of the Lemon Theme, and a bark to seal it
+    tag(m, d, t, 0.1);
+    arf(m, d, t + 0.15, 2, 0.25, 1.55, 0.13, 1.335);
+    CALL.slice(0, 5).forEach(function (n) { pluck(m, d, kn(m, n[0] + 12), t + 0.5 + n[1] * 0.045, n[2] * 0.09 + 0.1, 0.2); });
+    arf(m, d, t + 1.35, 1, 0.3, 1, 1);
+  };
+  /* Dex's lessons: the trainer's clicker, the trick, then the more notes up the scale (and the higher) the further the dog has come, and a yip. A lesson never fails. */
+  function click2(m, d, t) { run(m, d, 'triangle', t, [[0, 2400, 0.012], [0.04, 3100, 0.012, 0.8]], 0.3, { a: 0.001 }); }
+  function learnt(m, d, t, k) {
+    for (var i = 0; i < k + 2; i++) pluck(m, d, pstep(m, 9 + k + i), t + i * 0.075, i === k + 1 ? 0.5 : 0.14, 0.2);
+    arf(m, d, t + (k + 2) * 0.075 + 0.06, 1, 0.25, 1.55, 1);
+  }
+  SFX.dogsit = function (m, d, t) {   // sit: the rear drops to the ground
+    click2(m, d, t);
+    tone(m, d, 'sine', 260, t + 0.14, 0.1, 0.4, { to: 150, a: 0.006 });
+    box(m, d, t + 0.14, [[0, 1, 600, 0.06]], 0.3);
+    learnt(m, d, t + 0.4, 1);
+  };
+  SFX.dogpaw = function (m, d, t) {   // paw: up it comes, and a hand meets it
+    click2(m, d, t);
+    tone(m, d, 'sine', 420, t + 0.14, 0.12, 0.3, { to: 760, a: 0.01 });
+    pats(m, d, t + 0.3, [[0, 1, 1500, 0.03]], 0.3, { q: 1.5 });
+    learnt(m, d, t + 0.42, 2);
+  };
+  SFX.dogroll = function (m, d, t) {   // roll over: a tumble down the scale and up again, and the shake afterwards
+    click2(m, d, t);
+    run(m, d, 'triangle', t + 0.14, [0, 1, 2, 3, 4, 5, 6, 7].map(function (i) { return [i * 0.065, pstep(m, 13 - (i < 4 ? i : 7 - i)), 0.06]; }), 0.25);
+    tag(m, d, t + 0.68, 0.1);
+    learnt(m, d, t + 0.9, 3);
+  };
+  SFX.dogstay = function (m, d, t) {   // stay: a held breath, quivering, a lemon slice on its nose... then the flip, and the snap
+    click2(m, d, t);
+    tone(m, d, 'sine', kn(m, 31), t + 0.14, 0.7, 0.12, { a: 0.05, hold: 0.5, vib: [12, 7] });
+    tone(m, d, 'sine', 500, t + 0.9, 0.09, 0.2, { to: 1300 });
+    pats(m, d, t + 1.02, [[0, 1, 2200, 0.02]], 0.3, { q: 3, a: 0.001 });
+    learnt(m, d, t + 1.12, 4);
+  };
+  SFX.doggrad = function (m, d, t) {   // the fifth lesson: the clicker and a drum roll (the graduation follows it)
+    click2(m, d, t);
+    for (var H = [], i = 0; i < 14; i++) H.push([0.12 + i * 0.034, 0.3 + 0.7 * i / 14, 1700 + 400 * (i & 1), 0.03]);
+    pats(m, d, t, H, 1.2, { q: 1.2, a: 0.002 });
+  };
+  SFX.graduate = function (m, d, t) {   // graduation: up goes the cap, down over one ear, every trick in a blur, then chest out: the dog's own fanfare (up a fourth and back) and two proud barks
+    tone(m, d, 'sine', 500, t, 0.42, 0.2, { to: 1700, a: 0.03 });
+    tone(m, d, 'sine', 1300, t + 0.48, 0.2, 0.2, { to: 520, a: 0.01 });
+    pats(m, d, t + 0.69, [[0, 1, 1400, 0.03]], 0.3, { q: 3 });
+    for (var i = 0; i < 8; i++) pluck(m, d, pstep(m, 10 + i), t + 0.78 + i * 0.055, 0.2, 0.16);
+    run(m, d, 'sawtooth', t + 1.26, [[0, kn(m, 31), 0.1], [0.11, kn(m, 36), 0.1], [0.22, kn(m, 31), 0.1]], 0.2, BR);
+    [24, 28, 31].forEach(function (s, j) { brass(m, d, kn(m, s), t + 1.62, 0.9, 0.11, j === 2); });
+    tone(m, d, 'triangle', kn(m, 0), t + 1.62, 0.9, 0.2, { a: 0.01, hold: 0.4 });
+    sparkle(m, d, t + 1.66, 8, 0.7);
+    arf(m, d, t + 1.78, 2, 0.4, 1, 0.3);
+  };
+
+  /* Sour Sam: a kazoo-bassoon. His tune is the Sour Note (audio plan 5.1): 1 b3 7 1 #4 where the Lemon Theme has its sweet octave. */
+  var NY = { w: 'kz', a: 0.012, hold: 0.55 }, TIN = [[1, 1, 1], [2.41, 0.5, 0.5]];   // TIN: his tin cup and his cheap little bell
+  var SOUR = [[12, 0, 3], [15, 4, 2], [11, 8, 2], [12, 10, 2], [18, 14, 2]], SOUR2 = [[19, 0, 6], [17, 6, 2], [14, 8, 2], [11, 10, 2], [7, 12, 4]], SWEET = [[12, 0, 3], [16, 4, 2], [11, 8, 2], [12, 10, 2], [19, 14, 4]];
+  function KZ(m) { var r = kn(m, 0) / 174.6; return [900 * r, 1.5, 1800 * r, 2]; }   // its two resonances move with the key: as loud in C as in F
+  /** A written figure (as line() takes it) on the kazoo, every note scooped into. */
+  function kz(m, d, t, fig, u, g) { buzz(m, d, t, fig.map(function (n) { var f = kn(m, n[0]); return [n[1] * u, f * 0.94, n[2] * u * 0.82, 1, f]; }), g, KZ(m), NY); }
+  function nyeh(m, d, t, notes, o) { buzz(m, d, t, notes, 0.3, KZ(m), o || NY); }
+  function oom(m, d, t, notes) { run(m, d, 'triangle', t, notes, 0.12, { a: 0.012, hold: 0.5, flt: ['lowpass', 900, 0.7] }); }   // his tuba
+  SFX.samarrive = function (m, d, t) {   // Sour Sam sets up across the street: his crate thumps down, the slate clacks against it, and the kazoo says who is here
+    tone(m, d, 'triangle', 150, t, 0.12, 0.5, { to: 80, a: 0.004 });
+    pats(m, d, t, [[0, 1, 500, 0.06], [0.28, 0.7, 1900, 0.03]], 0.4, { q: 2 });
+    kz(m, d, t + 0.5, SOUR, 0.1, 0.3);
+  };
+  SFX.samsour = function (m, d, t, v) { nyeh(m, d, t, [[0, kn(m, 5) * v, 0.2, 1, kn(m, 4) * v, kn(m, 0) * v]]); };   // his everyday face: a low "hmph"
+  SFX.samsmug = function (m, d, t, v, o) {   // "heh-heh" (o.n 1: one "heh", when somebody picks his stand over yours)
+    for (var L = [], i = 0, n = o.n || 2; i < n; i++) L.push([i * 0.15, kn(m, 16 - 2 * i) * v, 0.1, 1 - 0.2 * i, kn(m, 17 - 2 * i) * v, kn(m, 12 - 2 * i) * v]);
+    nyeh(m, d, t, L);
+  };
+  SFX.samsulk = function (m, d, t, v) { nyeh(m, d, t, [[0, kn(m, 12) * v, 0.75, 1, kn(m, 12) * v, kn(m, 5) * v]], { w: 'kz', a: 0.05, hold: 0.6, vib: [6, 5] }); };   // sulking: one long falling whine
+  SFX.samwha = function (m, d, t, v) { nyeh(m, d, t, [[0, kn(m, 7) * v, 0.3, 1, kn(m, 9) * v, kn(m, 19) * v]]); };   // shocked (your bell): "wha?"
+  SFX.samhappy = function (m, d, t) { pluck(m, d, kn(m, 24), t, 0.5, 0.2); pluck(m, d, kn(m, 28), t + 0.02, 0.6, 0.2); };   // the smallest smile in the game: one warm third
+  SFX.samcoin = function (m, d, t, v) { bell(m, d, t, 1250 * v, 0.1, 0.2, TIN); tone(m, d, 'triangle', 310, t, 0.04, 0.1, { a: 0.002 }); };   // a sale at his stand: a coin in a tin cup
+  SFX.samchalk = function (m, d, t) {   // he rubs out his price and chalks up another
+    pats(m, d, t, [[0, 0.5, 2000, 0.12, 2600], [0.2, 1, 3600, 0.07], [0.3, 0.9, 4200, 0.06], [0.4, 1, 3800, 0.09]], 0.3, { q: 3, a: 0.01 });
+    tone(m, d, 'sine', 2700, t + 0.42, 0.05, 0.05, { to: 3300 });
+  };
+  SFX.samscore = function (m, d, t, v, o) {   // the Showdown board at closing: two chalk taps and a note: up if you lead (o.lead), down if he does
+    pats(m, d, t, [[0, 1, 3400, 0.04], [0.09, 0.8, 3900, 0.04]], 0.3, { q: 3 });
+    run(m, d, 'triangle', t + 0.2, [[0, kn(m, 24), 0.08], [0.09, kn(m, o.lead > 0 ? 28 : o.lead < 0 ? 21 : 24), 0.2]], 0.2);
+  };
+  /* his stunts ('sam:trick'); your bell ends them */
+  SFX.sammascot = function (m, d, t, v) {   // his lemon mascot waddles out: a toy horn, twice, on squeaky shoes
+    nyeh(m, d, t, [[0, kn(m, 19), 0.13], [0.18, kn(m, 19), 0.22, 1, kn(m, 19), kn(m, 18)]], { w: 'kz', a: 0.01, hold: 0.7 });
+    run(m, d, 'sine', t + 0.5, [0, 1, 2, 3].map(function (i) { return [i * 0.17, (i & 1 ? 1500 : 1250) * v, 0.07, 0.8, (i & 1 ? 2100 : 1800) * v]; }), 0.14, SOFT);
+  };
+  SFX.samsale = function (m, d, t) {   // "SALE!": a cheap hand bell rattled, and a kazoo ta-da that lands on the sour note
+    ting(m, d, t, 2100, 0.14, 6, 0.07, 0.2);
+    kz(m, d, t + 0.5, [[12, 0, 2], [18, 2, 5]], 0.07, 0.3);
+  };
+  SFX.samsign = function (m, d, t, v) {   // his arrow sign spins, round, round, round, and stops with a clack, pointing his way
+    pats(m, d, t, [0, 1, 2, 3].map(function (i) { return [i * 0.2 - 0.02 * i * i, 0.5 + 0.15 * i, 700 * v, 0.14, 2200 * v]; }), 0.8, { q: 1.2, a: 0.05, noise: 'pink' });
+    pats(m, d, t + 0.8, [[0, 1, 1700, 0.03]], 0.4, { q: 3 });
+    bell(m, d, t + 0.84, kn(m, 30), 0.3, 0.15, TIN);
+  };
+  SFX.samjingle = function (m, d, t, v, o) {   // his jingle, for as long as the stunt lasts (o.duration; your bell cuts it off): the Sour Note round and round, a tuba under it, a wood block ticking
+    var D = clamp(o.duration || 8, 2, 12), n = Math.max(1, Math.round(D / 4.2)), u = D / n / 32, T = SOUR.concat(SOUR2.map(function (x) { return [x[0], x[1] + 16, x[2]]; })), i, at, H;
+    for (i = 0; i < n; i++) {
+      at = t + i * 32 * u;
+      kz(m, d, at, T, u, 0.3);
+      oom(m, d, at, [[0, kn(m, 0), 2 * u], [8 * u, kn(m, 0), 2 * u], [16 * u, kn(m, -5), 2 * u], [24 * u, kn(m, -5), 2 * u]]);
+      for (H = [], at += 4 * u; H.length < 8; ) H.push([H.length * 4 * u, 0.6, H.length & 1 ? 900 : 1250, 0.03]);
+      pats(m, d, at, H, 0.8, { q: 6, a: 0.001 });
+    }
+    m.held = d;
+  };
+  SFX.showdown = function (m, d, t) {   // Showdown week begins: a drum roll swells, the brass plays the Lemon call, the kazoo answers with the Sour Note, and the chord hangs, unresolved
+    for (var H = [], i = 0; i < 44; i++) H.push([i * 0.034, (0.15 + 0.85 * i / 44) * (0.9 + 0.1 * rnd()), 1700 + 500 * (i & 1), 0.03]);
+    pats(m, d, t, H, 1.1, { q: 1.2, a: 0.002 });
+    line(m, d, 'sawtooth', t + 0.5, CALL.slice(0, 5), 0.05, 12, 0.1, BR);
+    line(m, d, 'triangle', t + 0.5, CALL.slice(0, 5), 0.05, 0, 0.12, { a: 0.012, hold: 0.5 });
+    kz(m, d, t + 1.42, SOUR, 0.045, 0.22);
+    [24, 29, 31].forEach(function (s, j) { brass(m, d, kn(m, s), t + 2.2, 1, 0.11, j === 2); });
+    tone(m, d, 'triangle', kn(m, 0), t + 2.2, 0.9, 0.2, { a: 0.01, hold: 0.4 });
+    tone(m, d, 'sine', 150, t + 2.2, 0.3, 0.3, { to: 62, glide: 0.12 });
+  };
+  SFX.showwin = function (m, d, t, v) {   // you won the week: the Lemon Theme's answer with everyone playing, the glockenspiel on top, and the street cheers
+    SFX.fanfare(m, d, t, v);
+    line(m, d, 'sine', t, ANSWER, 0.042, 24, 0.08, TG);
+    var q = gn(m.ctx, 0.35);
+    q.connect(d);
+    SFX.cheer(m, q, t + 1.02, v);
+  };
+  SFX.showlose = function (m, d, t) {   // Sam took the week: the second bar of his tune on kazoo and tuba, and then one kind third. Next week
+    kz(m, d, t, SOUR2, 0.075, 0.3);
+    oom(m, d, t, [[0, kn(m, 7), 0.3], [0.6, kn(m, 7), 0.25], [0.9, kn(m, 0), 0.4]]);
+    pluck(m, d, kn(m, 24), t + 1.5, 0.6, 0.22); pluck(m, d, kn(m, 28), t + 1.53, 0.8, 0.22);
+  };
+  SFX.samjoin = function (m, d, t) {   // Sam joins your stand: his own tune turned sweet (the sour fourth is gone) under the Lemon call, and a chord for two
+    var u = 0.07, e = t + 19 * u;
+    kz(m, d, t, SWEET, u, 0.22);
+    CALL.slice(0, 5).forEach(function (n) { pluck(m, d, kn(m, n[0] + 12), t + n[1] * u, n[2] * u + 0.15, 0.2); });
+    [24, 28, 31].forEach(function (s, j) { brass(m, d, kn(m, s), e, 0.9, 0.11, j === 2); });
+    tone(m, d, 'triangle', kn(m, 0), e, 0.9, 0.2, { a: 0.01, hold: 0.4 });
+    sparkle(m, d, e + 0.04, 8, 0.7);
+  };
+
+  /* The phone (morning prep; the interface calls these by name), and the Squeezer */
+  SFX.phoneUp = function (m, d, t) {   // the phone comes up: glass, two notes rising a fifth
+    hiss(m, d, 'bandpass', 700, t, 0.12, 0.08, { to: 1800, q: 1, a: 0.05, noise: 'pink' });
+    bell(m, d, t + 0.04, kn(m, 36), 0.25, 0.2, TING); bell(m, d, t + 0.13, kn(m, 43), 0.4, 0.2, TING);
+  };
+  SFX.appOpen = function (m, d, t) {   // an app opens: a soft pop and a third up
+    tone(m, d, 'sine', 300, t, 0.05, 0.2, { to: 620, a: 0.003 });
+    run(m, d, 'triangle', t + 0.03, [[0, kn(m, 24), 0.05], [0.05, kn(m, 28), 0.13]], 0.2);
+  };
+  SFX.appBack = function (m, d, t) {   // and closes: the pop falls, a third down
+    tone(m, d, 'sine', 560, t, 0.05, 0.2, { to: 280, a: 0.003 });
+    run(m, d, 'triangle', t + 0.03, [[0, kn(m, 28), 0.05], [0.05, kn(m, 24), 0.13]], 0.2);
+  };
+  SFX.squeezer = function (m, d, t, v, o) {   // the Squeezer whistles the start of the Lemon Theme (o.n notes of it): Reka high, Meyer (o.kind 'male') an octave under her and breathier
+    var lo = o.kind === 'male', u = 0.075;
+    whis(m, d, t, CALL.slice(0, clamp(o.n | 0 || 5, 2, 8)).map(function (n) { return [n[1] * u, kn(m, n[0] + (lo ? 0 : 12)), n[2] * u * 0.95]; }), 0.2, lo ? 0.5 : 0.3);
+  };
+
+  /* Their rows in the per-effect tables. NEWLEVEL is set from the offline table like LEVEL (a name already in LEVEL keeps the value there). */
+  var NEWLEVEL = { phoneUp: 0.189, appOpen: 0.3, appBack: 0.3, toss: 0.784, pant: 0.525, whine: 0.21, yip: 0.241, dogsigh: 0.762, dogpet: 0.375, dogtag: 0.54, racsneak: 0.634, gullsneak: 0.367, foxsneak: 0.434, samsour: 0.921, samsmug: 0.594, samsulk: 0.577, samwha: 0.548, samhappy: 0.318, samcoin: 0.411, samchalk: 0.623, samscore: 0.444, squeezer: 0.337, potcoin: 0.52, potpour: 0.767, potback: 0.395, racwarn: 0.476, gullwarn: 0.461, foxwarn: 0.791, racaway: 1.04, gullaway: 0.613, foxaway: 0.832, growl: 0.393, racwind: 1.1, gullwind: 0.546, foxwind: 0.579, racgrab: 1.07, gullgrab: 1.09, foxgrab: 1.06, racshoo: 0.551, gullshoo: 0.501, foxshoo: 0.646, raccaught: 1.01, gullcaught: 0.892, foxcaught: 0.927, bark: 0.686, dogsit: 0.462, dogpaw: 0.655, dogroll: 0.742, dogstay: 0.801, doggrad: 0.429, dogget: 0.609, samarrive: 0.555, sammascot: 1.11, samsale: 1.04, samsign: 0.901, samjingle: 0.681, graduate: 0.548, showdown: 0.575, showwin: 0.447, showlose: 0.94, samjoin: 0.546 };
+  (function (add, k) {
+    for (k in NEWLEVEL) if (LEVEL[k] == null) LEVEL[k] = NEWLEVEL[k];
+    add(VAR, { pant: 0.1, whine: 0.08, dogsigh: 0.1, samsour: 0.03, samsmug: 0.03, samsulk: 0.03, samwha: 0.03, samcoin: 0.08, toss: 0.1 });
+    add(GAP, { toss: 0.1, potcoin: 0.5, potpour: 2, potback: 0.5, bark: 0.2, growl: 2, yip: 0.5, pant: 2, whine: 1.5, dogsigh: 4, dogpet: 1.2, dogtag: 0.5, dogget: 2, graduate: 2, samarrive: 3, samsour: 0.8, samsmug: 0.4, samsulk: 0.8, samwha: 0.8, samhappy: 0.8, samcoin: 0.5, samchalk: 1, samscore: 1, showdown: 5, showwin: 3, showlose: 3, samjoin: 3, phoneUp: 0.2, appOpen: 0.08, appBack: 0.08, squeezer: 0.6 });
+    'rac gull fox'.split(' ').forEach(function (a) { 'warn sneak wind grab away caught shoo'.split(' ').forEach(function (b) { GAP[a + b] = 0.5; VAR[a + b] = 0.09; }); DUCK[a + 'wind'] = 0.5; DUCK[a + 'grab'] = 0.4; });   // the tell and the grab always get through, and the band steps back for them
+    'dogsit dogpaw dogroll dogstay doggrad sammascot samsale samsign samjingle'.split(' ').forEach(function (a) { GAP[a] = 1; });
+    add(DUCK, { dogget: 1.6, graduate: 2.5, samarrive: 1.4, showdown: 3.1, showwin: 2.3, showlose: 2.2, samjoin: 2.3 });
+    (function (S) { for (var a in S) S[a].split(' ').forEach(function (n) { SEND[n] = +a; }); })({
+      0: 'phoneUp appOpen appBack samchalk samscore', 0.03: 'toss pant dogtag samcoin potcoin potpour potback racsneak gullsneak foxsneak',
+      0.1: 'racwarn gullwarn foxwarn bark growl whine dogsigh dogget squeezer foxcaught', 0.14: 'racaway gullaway foxaway samarrive graduate showdown showwin showlose samjoin' });
+  })(function (T, S) { for (var k in S) T[k] = S[k]; });
+
+  /* The new cast on the bus. Sim events as the rules name them (core.js); the art's own (snatcher:windup, tip:toss, tip:land,
+     dog:bark, dog:idle, dog:pet) never reach the sim. A sound that follows something on screen (a sneak, Sam's jingle) is kept in
+     mix.held, and hush() stops it when the thing on screen stops. */
+  var SNK = { raccoon: 'rac', gull: 'gull', fox: 'fox' }, snSide = 0, samAt = -9e9, hehAt = -9e9, endAt = -9e9, idle = 0, whAt = 0, potArt = 0, potFill = 0;
+  function still() { return !!(SS.reduced && SS.reduced()); }
+  function near(dx) { return SS.W && SS.W.STAND_X != null ? SS.W.STAND_X + dx : null; }   // a spot at the stand (the pot +81, the dog's bed +104), for the pan
+  function hush() { if (mix && mix.held) { mix.held.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mix.held = null; } }
+  function sn(p, what, o) {                             // a Snatcher's sound, from where it is
+    var s = SS.Sim && SS.Sim.snatcherInfo && SS.Sim.snatcherInfo();
+    o = o || {};
+    if (s && s.x != null) o.x = s.x; else o.pan = 0.4 * snSide;
+    play((SNK[p.kind] || 'rac') + what, o);
+  }
+  on('tip:toss', function (p) { if (!still()) play('toss', { x: p.x != null ? p.x : p.c && p.c.x }); });
+  on('tip:land', function (p) { potArt = 1; play('potcoin', { fill: p.fill != null ? p.fill : potFill, x: near(81) }); });   // the coin is seen to land: the clink belongs to that moment
+  on('tips', function (p) {                             // the sim's word that money went into the pot or came back. It clinks for itself only until the art has ever landed a coin
+    potFill = p.pot / (10 * (SS.state && SS.state.price || 1));
+    if (p.reason === 'tip') { if (!potArt) play('potcoin', { fill: potFill, delay: 0.28, gain: 0.8, x: near(81) }); }
+    else if (p.reason === 'return' && p.delta > 0) play('potback', { x: near(81) });
+  });
+  on('tips:bank', function (p) { if (p.amount > 0 || p.stolen > 0) play('potpour', { n: p.amount > 0 ? 12 + Math.min(12, Math.round(p.amount)) : 0, delay: 0.9 }); });   // after the closing chime
+  on('snatcher:warn', function (p) {
+    snSide = p.side < 0 ? -1 : 1;
+    sn(p, 'warn');
+    if (SS.state && SS.state.dog) play('growl', { delay: 0.5, x: near(104) });   // the dog has noticed too: a fair tell, it changes no odds
+  });
+  on('snatcher:sneak', function (p) {
+    var Q = SS.DATA && SS.DATA.snatch, K = Q && Q.kinds && Q.kinds[p.kind];
+    if (!still()) sn(p, 'sneak', { duration: K ? Q.enter / K.speed * 0.86 : 0 });   // the last stretch belongs to the wind-up
+  });
+  on('snatcher:windup', function (p) { hush(); sn(p, 'wind', { duration: p.len }); });
+  on('snatcher:grab', function (p) { var k = p.loot / (SS.state && SS.state.price || 1); hush(); sn(p, 'grab', { n: k > 3 ? 3 : k > 1 ? 2 : 1 }); });
+  on('snatcher:escape', function (p) { sn(p, 'away'); });
+  on('snatcher:caught', function (p) { sn(p, 'caught', { gain: p.by === 'close' ? 0.6 : 1 }); });
+  on('snatcher:chased', function (p) {
+    var dog = p.by === 'dog';
+    hush();
+    if (dog) play('bark', { n: 2, x: near(104) });
+    sn(p, 'shoo', { delay: dog ? 0.3 : 0, gain: dog || p.by === 'tap' ? 1 : 0.6 });
+  });
+  var DOGMOOD = { happy: 'yip', yip: 'yip', play: 'yip', wag: 'yip', pant: 'pant', hot: 'pant', whine: 'whine', sad: 'whine', sorry: 'whine', sleep: 'dogsigh', sigh: 'dogsigh', alert: 'growl', growl: 'growl', bark: 'bark', shake: 'dogtag', tag: 'dogtag' };
+  on('dog:bark', function (p) { play('bark', { n: p.n, x: near(104) }); });
+  on('dog:idle', function (p) { if (DOGMOOD[p.mood]) play(DOGMOOD[p.mood], { x: near(104) }); });
+  on('dog:pet', function () { play('dogpet', { x: near(104) }); });
+  on('dog:miss', function () { play('whine', { delay: 0.7, x: near(104) }); });   // after the grab: sorry
+  on('dog:adopt', function () { play('dogget', { delay: 0.2 }); });
+  on('dog:name', function () { play('dogtag'); });
+  on('dog:train', function (p) { play(SFX['dog' + p.trick] ? 'dog' + p.trick : ['dogsit', 'dogpaw', 'dogroll', 'dogstay', 'doggrad'][(p.level | 0) - 1] || 'dogsit'); });
+  on('dog:graduate', function () { play('graduate', { delay: 0.62 }); });   // after the fifth lesson's drum roll
+  var SAMMOOD = { sour: 'samsour', smug: 'samsmug', sulking: 'samsulk', shocked: 'samwha', happy: 'samhappy' };
+  function sam(name, o) { o = o || {}; o.x = SS.W && SS.W.SAM_X; play(name, o); }   // from his side of the street
+  on('sam:arrive', function () { samAt = ms(); sam('samarrive', { delay: 0.5 }); });
+  on('sam:mood', function (p) { if (SAMMOOD[p.mood]) sam(SAMMOOD[p.mood]); });
+  on('sam:price', function () { sam('samchalk'); });
+  on('sam:sale', function () { sam('samcoin'); });
+  on('sam:queue', function (p) { if (p.why === 'choice' && ms() - hehAt > 2000) { hehAt = ms(); sam('samsmug', { n: 1, gain: 0.6 }); } });
+  on('sam:trick', function (p) { hush(); if (p.on) sam('sam' + p.id, { duration: p.len / speed() }); });
+  on('phase', function (p) {
+    hush();
+    if (p.to === 'prep') setTimeout(function () {       // 'sam:arrive' follows its morning's 'phase': on that day his arrival goes first
+      var s = SS.Sim && SS.Sim.samInfo && SS.Sim.samInfo();
+      if (s && s.present && s.week && s.week.day === 0) play('showdown', { delay: ms() - samAt < 500 ? 2.6 : 0.6 });
+    }, 0);
+  });
+  on('showdown:day', function (p) { if (p.day < (SS.DATA && SS.DATA.sam && SS.DATA.sam.week || 7)) sam('samscore', { delay: 2.8, lead: p.you - p.sam }); });
+  on('showdown:end', function (p) { endAt = ms(); if (p.winner === 'you' || p.winner === 'sam') play(p.winner === 'you' ? 'showwin' : 'showlose', { delay: 2.8 }); });   // after the pot is poured. Nobody sold a cup: no contest, no sound
+  on('sam:join', function () { play('samjoin', { delay: ms() - endAt < 500 ? 5.4 : 0.3 }); });
+  on('settings', function (p) { if (p.key === 'squeezer') play('squeezer', { kind: p.value }); });
+  if (doc) setInterval(function () {                    // nobody in line for a while: the Squeezer whistles a few notes of the tune
+    var st = SS.state, td = st && st.phase === 'day' && st.today, now;
+    if (!mix || !td || SS.paused || td.closing || (td.queue && td.queue.length) || td.serving != null) { idle = 0; return; }
+    now = ctx.currentTime;
+    if (++idle > 3 && now > whAt && !(mix.duckEnd > now)) { whAt = now + 26 + 20 * rnd(); play('squeezer', { kind: st.settings && st.settings.squeezer, n: 3 + (rnd() * 3 | 0), gain: 0.6, x: near(0) }); }
+  }, 2000);
 
   SS.Audio = {
     unlock: unlock,
