@@ -88,7 +88,8 @@ const INIT = `(function () {
   document.addEventListener = function (type, fn, o) { if (type === 'DOMContentLoaded') dcl.push(fn); else addDoc(type, fn, o); };
   addDoc('DOMContentLoaded', function () {
     // CSS motion runs on the real clock: hold every animated element at its resting look
-    var st = document.createElement('style'); st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';
+    var st = document.createElement('style'); st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' +
+      '.res-step.is-in,.res-stars-delta.is-in{opacity:1!important}';   // the results ledger rests at opacity 0 and is shown only by its animation's end state: without this every results frame is an empty sheet
     document.head.appendChild(st);
     // the mascot's <img> carries its own animated SVG: ask for the still one
     var m = window.SS && SS.Mascot, f = m && m.src;
