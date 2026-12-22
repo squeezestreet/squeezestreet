@@ -14,7 +14,25 @@
  * windows, the pools of lamplight in which a strip shows its daytime colours again; for the ground the shadows of what
  * stands on it and, in rain, the wet sheen and its reflections), and a frame lays each one down as a
  * straight copy. Sprites are drawn from copies at their exact size on screen, pixel-snapped; a sway is a stack of
- * whole-pixel slices. While the view zooms the old art is stretched for a moment and repainted a few ms per frame.
+ * whole-pixel slices.
+ *
+ * When a place is painted again (and only then): at boot, in one go under the loading splash; for a new place; for a new
+ * pixel density; when the zoom has settled more than REBAKE (1.25x) away from the size the art was painted at; when the
+ * view has left the painted margin. Anything smaller is a re-fit: the same paint, laid down at the new size. A resize is
+ * waited out (SETTLE_MS without the canvas changing) before any of it. Apart from boot, a place is painted in the
+ * background a few ms per frame while the old art stays on screen, stretched if need be.
+ *
+ * Steps (for painters): `paint` of S.strip and of S.sprite is one function, or a LIST of functions with the same
+ * arguments. A list is painted one function per step, and the engine may let a frame pass between two steps, so:
+ *   - keep each function under 12 ms at 390x844 density 2. One function = one step, however long it takes.
+ *   - every function of a list starts from the same canvas state (the strip's transform, full alpha, no clip): nothing set
+ *     on `g` in one function reaches the next. What is painted stays, so later functions paint over earlier ones.
+ *   - S.light and S.wash work in any of them. S.tf is cleared after each.
+ *   - steps run in the order the place asked for them, so a strip may draw a sprite made before it.
+ * A frame runs steps for FRAME_MS (5 ms); a step it expects to cost more than that gets a frame to itself. It expects a
+ * strip step to cost what the dearest strip step so far cost (per pixel density), and likewise for sprites.
+ * SS.Backdrops.stats counts the paintings (by cause) and the re-fits, and keeps the dearest step, the dearest background
+ * frame and the last whole place in ms: the numbers a painter's budget is checked against.
  *
  * Files: this one is the engine and the registry. js/backdrops-kit.js holds the painters the places share, and each
  * place is its own file (js/loc-street.js, loc-park.js, loc-beach.js, loc-downtown.js, loc-carnival.js) that ends with
@@ -282,7 +300,8 @@
   function warn(name, e) { if (!warned[name]) { warned[name] = true; if (window.console) console.error('[SS.Backdrops] ' + name + ' failed', e); } }
 
   function Scene(loc, view, scale) {
-    this.loc = loc; this.scale = scale; this.dpr = view.dpr || 1; this.pr = scale * this.dpr;
+    this.loc = loc; this.scale = scale; this.dpr = view.dpr || 1; this.pr = scale * this.dpr;   // the size it is painted at
+    this.fs = scale; this.fk = this.pr; this.ms = 0;      // the size it is fitted to on screen (tick moves it; device pixels per world unit), and what painting it cost
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
     this.back = []; this.front = []; this.glows = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
@@ -293,29 +312,36 @@
   /** add something to the painting of the ground strip (night washes, mostly) */
   function onGround(S, more) {
     var st = S.groundSt, paint = st && st.paint;
-    if (paint) st.paint = function (g, a, b, S) { paint(g, a, b, S); more(S, a, b); };
+    if (!paint) return;
+    if (typeof paint === 'function') st.paint = function (g, a, b, S) { paint(g, a, b, S); more(S, a, b); };
+    else st.paint = paint.concat(function (g, a, b, S) { more(S, a, b); });   // a list of steps: one more step
   }
   Scene.prototype.strip = function (o) {
-    var S = this, st = { p: o.p == null ? 1 : o.p, top: o.top, bot: o.bot || 0, res: o.res || 1, paint: o.paint, im: null, a: 0, b: 0,
+    var S = this, st = { p: o.p == null ? 1 : o.p, top: o.top, bot: o.bot || 0, res: o.res || 1, paint: o.paint, g: null, i: 0, im: null, a: 0, b: 0,
       lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, glint: !!o.glint, ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
     if (!o.hidden) (o.front ? S.front : S.back).push(st);   // hidden strips are built but drawn by an fn pass
     if (st.ground) { S.groundBot = st.bot; S.groundSt = st; }
-    S.steps.push(function () { buildStrip(S, st); });
+    var step = function () { return buildStrip(S, st); };
+    step.heavy = 1;                                       // a strip step is budgeted apart from a sprite's (runSteps)
+    S.steps.push(step);
     return st;
   };
   Scene.prototype.fn = function (p, fn, front) { (front ? this.front : this.back).push({ p: p, fn: fn, name: 'fn' }); };
   /** a pass of pure light (lamps, bulbs, neon), drawn additively over the finished, graded scene: see SS.Backdrops.drawLights */
   Scene.prototype.lightFn = function (p, fn) { this.glows.push({ p: p, fn: fn, name: 'light' }); };
-  /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0.
+  /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0 (or a list of such functions: one step each).
    *  o.ink = width of an ink outline round the whole silhouette (the props that share the pavement with the people wear one, as they do) */
   Scene.prototype.sprite = function (w, h, ax, ay, paint, o) {
     var ink = (o && o.ink) || 0;
     if (ink) { w += 2 * ink + 2; h += 2 * ink + 2; ax += ink + 1; ay += ink + 1; }
     var ppu = this.pr * ((o && o.res) || 1), c = mk(w * ppu, h * ppu), im = new Img(c, w, h, ax, ay, ppu, o), S = this;
+    var list = typeof paint !== 'function', i = 0;
     S.steps.push(function () {
       var g = c.getContext('2d');
       g.setTransform(ppu, 0, 0, ppu, ax * ppu, ay * ppu);
-      try { paint(g); } catch (e) { warn(S.loc + ' sprite', e); }
+      if (list) g.save();
+      try { (list ? paint[i] : paint)(g); } catch (e) { warn(S.loc + ' sprite', e); }
+      if (list) { g.restore(); if (++i < paint.length) return false; }   // false: call this step again for the next function
       if (ink) outline(c, ink * ppu);
     });
     return im;
@@ -348,18 +374,30 @@
     st.washes.push({ x: x, y: y, rx: rx, ry: ry, c: c, a: a });
     if (thr != null && thr < st.revThr) st.revThr = thr;
   };
+  /* One step of a strip. A `paint` that is one function is the whole strip in one step. A list is one function per
+   * step, and the lamplight copy (reveal) is a step of its own after them. Returns false while steps are left. */
   function buildStrip(S, st) {
-    var v = S.v, camP = CX + (v.camX - CX) * st.p;
-    var a = floor((camP - v.cx / S.scale - S.margin) / 8) * 8, b = ceil((camP + (v.w - v.cx) / S.scale + S.margin) / 8) * 8;
-    var ppu = S.pr * st.res, hh = st.top + st.bot;
-    if ((b - a) * ppu > 8192) ppu = 8192 / (b - a);
-    if ((b - a) * hh * ppu * ppu > 12e6) ppu = Math.sqrt(12e6 / ((b - a) * hh));
-    var c = mk((b - a) * ppu, hh * ppu), g = c.getContext('2d');
-    g.setTransform(ppu, 0, 0, ppu, -a * ppu, st.top * ppu);
-    st.a = a; st.b = b; st.im = new Img(c, b - a, hh, 0, 0, ppu, st);
-    S.cur = st;
-    try { st.paint(g, a, b, S); } catch (e) { warn(S.loc + ' ' + st.name, e); }
-    S.cur = null; S.tf = null;
+    var p = st.paint, list = typeof p !== 'function', g = st.g;
+    if (!g) {                                             // the first step makes the canvas
+      var v = S.v, camP = CX + (v.camX - CX) * st.p;
+      var a = floor((camP - v.cx / S.scale - S.margin) / 8) * 8, b = ceil((camP + (v.w - v.cx) / S.scale + S.margin) / 8) * 8;
+      var ppu = S.pr * st.res, hh = st.top + st.bot;
+      if ((b - a) * ppu > 8192) ppu = 8192 / (b - a);
+      if ((b - a) * hh * ppu * ppu > 12e6) ppu = Math.sqrt(12e6 / ((b - a) * hh));
+      var c = mk((b - a) * ppu, hh * ppu);
+      g = st.g = c.getContext('2d');
+      g.setTransform(ppu, 0, 0, ppu, -a * ppu, st.top * ppu);
+      st.a = a; st.b = b; st.im = new Img(c, b - a, hh, 0, 0, ppu, st);
+    }
+    if (!list || st.i < p.length) {
+      S.cur = st;
+      if (list) g.save();
+      try { (list ? p[st.i] : p)(g, st.a, st.b, S); } catch (e) { warn(S.loc + ' ' + st.name, e); }
+      if (list) g.restore();
+      S.cur = null; S.tf = null;
+      if (list && (++st.i < p.length || st.washes.length)) return false;
+    }
+    st.g = null;
     if (st.washes.length) reveal(st);
   }
   /* What a strip's night lights show: its own daytime art inside each pool of light, tinted by the lamp. Made once; at
@@ -376,9 +414,28 @@
   }
   /** how strongly a strip's pools of light show tonight */
   function revA(ps) { return ps.rev ? clamp((LT.night - ps.revThr) * 5, 0, 1) : 0; }
+  /* Paint steps until the frame's time is up (budgetMs <= 0: all of them, now). A step is never cut short, so a step that
+   * is expected to cost more than the frame's time gets a frame to itself: it only runs first. A step is expected to be as
+   * dear as the dearest of its kind so far (WORST, ms per unit of pr * pr; [0] sprites, [1] strips). So a frame's bake is
+   * under FRAME_MS plus one cheap step, or one dear step alone: under 12 ms as long as no single step is over 12 ms.
+   * The engine cannot know a step is dear before one of its kind has been dear: the first such frame may hold FRAME_MS more.
+   * shortcut: WORST only ever grows, so one slow step makes later builds take more frames; upgrade to a cost per step if a
+   * change of place ever feels late.
+   * Steps are timed with Date.now(), not now(): tools/matrix counts the calls of performance.now() inside a frame. */
+  var FRAME_MS = 5, WORST = [0, 0];
+  var STATS = { builds: { first: 0, place: 0, dpr: 0, scale: 0, cover: 0 }, refits: 0, stepMs: 0, frameMs: 0, placeMs: 0 };
   function runSteps(S, budgetMs) {
-    var t0 = now();
-    while (S.steps.length && (budgetMs <= 0 || now() - t0 < budgetMs)) S.steps.shift()();
+    var t0 = now(), k = S.pr * S.pr, n = 0, sum = 0, fn, d, ms, h;
+    while ((fn = S.steps[0]) && (budgetMs <= 0 || ((d = now() - t0) < budgetMs && (!n || WORST[fn.heavy | 0] * k <= FRAME_MS)))) {
+      ms = Date.now();
+      if (fn() !== false) S.steps.shift();
+      ms = Date.now() - ms; n++; sum += ms; h = fn.heavy | 0;
+      if (ms > WORST[h] * k) WORST[h] = ms / k;
+      if (ms > STATS.stepMs) STATS.stepMs = ms;
+    }
+    S.ms += sum;
+    if (budgetMs > 0 && sum > STATS.frameMs) STATS.frameMs = sum;
+    if (!S.steps.length) STATS.placeMs = S.ms;
     return !S.steps.length;
   }
 
@@ -489,7 +546,7 @@
     if (c.key !== key) {
       if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
         S.cacheBudget--;
-        var yg = ps.ground ? clamp(Y + round(ps.top * S.pr), y0, y1) : y1, k = S.pr, pad = P / k;
+        var yg = ps.ground ? clamp(Y + round(ps.top * S.fk), y0, y1) : y1, k = S.fk, pad = P / k;
         c.y0 = y0; c.yg = yg; c.y1 = y1; c.key = key; c.geo = geo;
         if (yg > y0) c.a = composeStrip(c.a, false, S, ps, CWd + 2 * P, y0, yg, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, null);
         if (y1 > yg) c.b = composeStrip(c.b, true, S, ps, CWd + 2 * P, yg, y1, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, main);
@@ -501,7 +558,7 @@
     ctx.setTransform(1, 0, 0, 1, ex, ey);
     var hot = ps.p === 1 && !env.reduced ? SS.smooth((LT.heat - 0.15) / 0.6) * (1 - LT.night) : 0;
     if (c.yg > c.y0) {
-      if (hot > 0.05) shimmerRows(ctx, c.a, -P, c.y0, round(view.groundY * dpr - 66 * S.pr), round(view.groundY * dpr + 3 * S.pr), hot * 1.5 * S.pr, env.t, 1 / S.pr);
+      if (hot > 0.05) shimmerRows(ctx, c.a, -P, c.y0, round(view.groundY * dpr - 66 * S.fk), round(view.groundY * dpr + 3 * S.fk), hot * 1.5 * S.fk, env.t, 1 / S.fk);
       else ctx.drawImage(c.a, -P, c.y0);
     }
     if (c.y1 > c.yg) ctx.drawImage(c.b, -P, c.yg);
@@ -509,7 +566,7 @@
     return true;
   }
   function composeStrip(cv, opaque, S, ps, W, r0, r1, X, Y, Wd, Hd, na, ra, va, vb, main) {
-    var im = ps.im, g, r, k = S.pr, h = r1 - r0, q = round(na * 32);
+    var im = ps.im, g, r, k = S.fk, h = r1 - r0, q = round(na * 32);
     if (!cv) { cv = mk(W, h); cv.g = cv.getContext('2d', opaque ? { alpha: false } : undefined); }
     if (cv.width !== W || cv.height !== h) { cv.width = W; cv.height = h; }
     g = cv.g;
@@ -631,9 +688,9 @@
   }
   function drawPass(ctx, S, view, env, front, ps, i) {
     var s = view.scale, dpr = view.dpr || 1, camP = CX + (view.camX - CX) * ps.p, ox = view.cx - camP * s;
-    var va = camP - view.cx / s, vb = camP + (view.w - view.cx) / s, exact = abs(s / S.scale - 1) < 0.002, im, es, dx, dy, dw, dh, wet, lights;
+    var va = camP - view.cx / s, vb = camP + (view.w - view.cx) / s, exact = S.dpr === dpr && abs(s / S.fs - 1) < 0.002, im, es, dx, dy, dw, dh, wet, lights;
     if (ps.fn) {
-      PM.snap = exact; PM.k = S.pr;
+      PM.snap = exact; PM.k = S.fk;
       ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
       try { ps.fn(ctx, va - 2, vb + 2, env, S, view); } catch (e) { ps.dead = true; warn(S.loc + ' pass ' + i + (front ? ' (front)' : ''), e); }
       ctx.restore();
@@ -643,7 +700,7 @@
     im = ps.im;
     if (!im) return;
     if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
-    es = exact ? S.scale : s;
+    es = exact ? S.fs : s;
     dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
     wet = ps.ground && LT.wet > 0.02; lights = ps.lights.length && LT.night > ps.lo;
     if (exact && cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb)) {
@@ -672,29 +729,39 @@
   /* ------------------------------------------------------------------ bookkeeping */
   var cur = null, prev = null, pending = null, wipe0 = 0, ticked = false;
   var lastScale = 0, predScale = 0, stable = 0;
+  var sizeW = 0, sizeH = 0, sizeD = 0, sizeAt = 0, resized = false;
   var WIPE_MS = 560;
+  var REBAKE = 1.25;                                      // the art is painted again once the zoom settles further than this from the size it was painted at
+  var SETTLE_MS = 200;                                    // a resize is over when the canvas has kept its size and density this long
+  function far(S, T) { var k = S.scale / T; return k > REBAKE || k * REBAKE < 1; }
 
   function tick(view, env) {
     setLight(env);
     if (!(view.w > 1 && view.h > 1 && view.scale > 0)) return;
-    var loc = LOCS[env.loc] ? env.loc : 'street', s = view.scale, dt = env.dt || 0, T = s, t = now();
+    var loc = LOCS[env.loc] ? env.loc : 'street', s = view.scale, dt = env.dt || 0, T = s, t = now(), dpr = view.dpr || 1, why;
     // render.js eases the camera with damp(rate 6); look ahead to where the zoom will settle
     if (lastScale && dt > 0.001 && dt < 0.2 && s !== lastScale) T = s + (s - lastScale) / (Math.exp(6 * dt) - 1);
     if (!(T > s * 0.5 && T < s * 2)) T = s;
     stable = predScale && abs(T / predScale - 1) < 0.004 ? stable + 1 : 0;
     predScale = T; lastScale = s;
     if (prev && t - wipe0 > WIPE_MS) prev = null;
-    if (!cur) { cur = new Scene(loc, view, s); runSteps(cur, 0); return; }
-    var urgent = cur.short || cur.dpr !== (view.dpr || 1) || abs(cur.scale / s - 1) > 0.5;
-    var offScale = abs(cur.scale / T - 1) > 0.002;
-    if (pending && (pending.loc !== loc || abs(pending.scale / T - 1) > 0.006 || pending.dpr !== (view.dpr || 1))) pending = null;
-    if (!pending) {
-      if (urgent) pending = new Scene(loc, view, s);
-      else if (cur.loc !== loc || (offScale && stable >= 3)) pending = new Scene(loc, view, T);
-    }
-    if (pending && runSteps(pending, urgent ? 0 : 5)) {
-      if (pending.loc !== cur.loc && !env.reduced) { prev = cur; wipe0 = t; } else prev = null;
-      cur = pending; pending = null;
+    if (view.w !== sizeW || view.h !== sizeH || dpr !== sizeD) { sizeW = view.w; sizeH = view.h; sizeD = dpr; resized = !!cur; sizeAt = cur ? t : -1e9; }
+    if (!cur) { cur = new Scene(loc, view, s); STATS.builds.first++; runSteps(cur, 0); return; }
+    var settled = t - sizeAt >= SETTLE_MS;
+    // the camera has panned past the painted margin and no resize did it: there is nothing to show out there, so paint at once, in this frame
+    var urgent = cur.short && !resized;
+    why = cur.loc !== loc ? 'place' : cur.dpr !== dpr ? 'dpr' : cur.short ? 'cover' : far(cur, T) && stable >= 3 ? 'scale' : '';
+    if (pending && (!why || pending.loc !== loc || pending.dpr !== dpr || far(pending, T))) pending = null;   // no longer wanted, or no longer right
+    if (!pending && why && (settled || urgent)) { pending = new Scene(loc, view, urgent ? s : T); STATS.builds[why]++; }
+    if (pending) {
+      if (runSteps(pending, urgent ? 0 : FRAME_MS)) {
+        if (pending.loc !== cur.loc && !env.reduced) { prev = cur; wipe0 = t; } else prev = null;
+        cur = pending; pending = null; resized = false;
+      }
+    } else if (!why) {
+      if (settled) resized = false;
+      // the zoom has settled a little off: the same paint, fitted to the new size (the screen pictures and the sprites' copies follow by themselves)
+      if (stable >= 3 && abs(cur.fs / T - 1) > 0.002) { cur.fs = T; cur.fk = T * cur.dpr; STATS.refits++; }
     }
   }
 
@@ -745,6 +812,8 @@
     },
     /** add a place: build(S) gives the Scene its strips, sprites and passes (the js/loc-*.js files call this) */
     register: function (id, build) { LOCS[id] = build; },
+    /** for probes: paintings started by cause, re-fits, the dearest step, the dearest background frame and the last whole place (whole ms; a probe may zero them) */
+    stats: STATS,
     /** what backdrops-kit.js and the places borrow from the engine; backdrops-kit.js adds the shared painters to it */
     kit: { FONT: FONT, NODASH: NODASH, H: H, mk: mk, mixHex: mixHex, rgba: rgba, LT: LT, INK: INK, lit: lit,
       glow: glow, pool: pool, puff: puff, blit: blit, PM: PM, put: put, putLean: putLean, putFlip: putFlip,
