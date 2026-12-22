@@ -78,9 +78,29 @@
   function rgba(h, a) { var A = rgb(h); return 'rgba(' + A[0] + ',' + A[1] + ',' + A[2] + ',' + a + ')'; }
 
   /* Light for this frame, shared by every pass. */
-  var LT = { night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, cloud: 0, storm: 0, side: 1, budget: 0, q: -1, d: 0.5, shA: 0, shX: 0, shY: 0, gold: 0 };
+  var TONE_PX = 170000, stripsWait = false;
+  var LT = { tone: 0, night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, cloud: 0, storm: 0, side: 1, budget: 0, q: -1, d: 0.5, shA: 0, shX: 0, shY: 0, gold: 0 };
   var INK = SS.ART.ink;
   var LL = P.light(null), DPR = 1, litMemo = {}, litKey = '';   // the town's light this frame (SS.Paint.light), the view's pixel density
+  /* THE TOWN'S LIGHT MOVES IN FEWER STEPS THAN THE KIT'S CLOCK. Every step of Paint.light's key makes every strip and every
+   * sprite of the place be toned again, and a played day has 39 of them. So the town holds the light it has until the
+   * clock is two steps away in a channel (or the bucket, plain daylight or the night's lift changes), which halves the
+   * steps while the hour runs; once the clock has stood on one key for HOLD_FRAMES the town takes it exactly, so a still
+   * hour (a frozen frame, the title, a long rain) is the bible's colour to the bit. */
+  var HOLD_FRAMES = 240, heldKey = '', heldN = 0;
+  function lightFar(a, b) {
+    var A = a.key.split('.'), B = b.key.split('.'), i;
+    if (A[0] !== B[0] || !a.mul !== !b.mul || abs(A[4] - B[4]) >= 2) return true;
+    for (i = 1; i < 4; i++) if (abs(A[i] - B[i]) > 12) return true;
+    return false;
+  }
+  function townLight(env) {
+    var n = P.light(env);
+    if (n.key === LL.key) { heldKey = ''; return n; }
+    heldN = n.key === heldKey ? heldN + 1 : 0; heldKey = n.key;
+    if (!litKey || heldN >= HOLD_FRAMES || lightFar(LL, n)) { heldKey = ''; return n; }
+    return LL;
+  }
   /** a flat colour under this hour's light, toned as the town's art is (the multiply, then the night's lift); k = how much
    *  of the tone it takes, 0..1. Memoised until the light moves a step: safe every frame */
   function lit(hex, k) {
@@ -93,7 +113,7 @@
   }
   function setLight(env) {
     var l = SS.light(env.dayT || 0), w = env.weather || {}, d = (((env.dayT || 0) % 1.6) + 1.6) % 1.6;
-    LL = P.light(env);
+    LL = townLight(env);
     if (LL.key !== litKey) { litKey = LL.key; litMemo = {}; }
     LT.night = l.night; LT.warm = l.warm; LT.sun = l.sun; LT.d = d;
     // art starts to dim a little before the lamps come on, so sunset reads as sunset
@@ -101,13 +121,18 @@
     LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1); LT.cloud = clamp(w.cloud || 0, 0, 1); LT.storm = clamp(w.storm || 0, 0, 1);
     // cast shadows: long at sunrise and sunset, short at noon, lying away from the sun and toward us; faint under cloud, gone in rain
     // and at night; in a heatwave a fifth shorter and a little stronger. 0.3 of the violet lands the pale stage at value 70
-    var len = lerp(1.5, 0.3, SS.smooth(l.sun * 1.15)) * (1 - 0.2 * LT.heat), lat = d <= 1 ? cos(PI * d) : 0;
+    // The sun keeps to the left of the stand from dawn to dusk (sky.js draws its disc there), so every shadow falls to the
+    // right all day: far to the right at dawn, toward us and a little right by evening
+    var len = lerp(1.5, 0.3, SS.smooth(l.sun * 1.15)) * (1 - 0.2 * LT.heat), lat = d <= 1 ? lerp(1, 0.3, d) : 0;
     LT.shA = 0.3 * (1 + 0.15 * LT.heat) * clamp(l.sun * 8, 0, 1) * (1 - clamp(l.night * 2.2, 0, 1)) * (1 - clamp(LT.wet * 1.5, 0, 1)) * (1 - 0.75 * SS.smooth((LT.cloud - 0.3) / 0.6));
     LT.shX = lat * 0.6 * len; LT.shY = 0.08 + 0.3 * len * (0.55 + 0.45 * abs(lat));
     LT.rim = l.warm * 0.7 * (1 - 0.85 * clamp(w.cloud || 0, 0, 1)) * (1 - l.night * 0.7);
-    LT.side = d < 0.5 || d > 1.45 ? -1 : 1;              // which side the low sun is on
+    LT.side = -1;                                         // which side the low sun is on: the left, always (see above)
     LT.gold = round(l.warm * (1 - 0.8 * LT.cloud) * (1 - l.night * 0.6) * 8) * (LT.side < 0 ? -1 : 1);   // golden hour, in eight steps: the low sun in the windows
-    LT.budget = 5;                                        // tinted or fitted copies we may make this frame
+    LT.budget = 5;                                        // fitted copies we may make this frame
+    // RE-LIGHTING IS SPREAD OUT: when the light steps, one strip a frame is composed again (cacheStrip) while the others
+    // keep their old picture, and only when no strip is waiting are sprites toned again, TONE_PX of them a frame
+    LT.tone = stripsWait ? 0 : TONE_PX; stripsWait = false;
     LT.q = round(LT.dark * 48);                           // a step of the dusk, for a place's own caches
   }
 
@@ -150,8 +175,8 @@
     var L = im.live ? LL.p : LL, n;
     if (!im.nk || (!L.mul && !(L.liftA > 0))) return im.c;
     if (im.nq === L.key && im.n) return im.n;
-    if (LT.budget <= 0 && (im.n || LT.dark < 0.18)) return im.n || im.c;   // a step behind for a frame or two (but never a daylight sprite in the dark)
-    LT.budget--;
+    if (LT.tone <= 0 && (im.n || LT.dark < 0.18)) return im.n || im.c;   // a step behind for a few frames (but never a daylight sprite in the dark)
+    LT.tone -= im.c.width * im.c.height;
     n = im.n || (im.n = mk(im.c.width, im.c.height));
     tone(n.getContext('2d'), im.c, L, im.nk, false);
     im.nq = L.key;
@@ -284,7 +309,7 @@
     this.fs = scale; this.fk = this.pr; this.ms = 0;      // the size it is fitted to on screen (tick moves it; device pixels per world unit), and what painting it cost
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
-    this.back = []; this.front = []; this.glows = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
+    this.back = []; this.front = []; this.glows = []; this.steps = []; this.imgs = []; this.strips = []; this.slim = false; this.cur = null; this.tf = null; this.short = false;
     this.frontCol = PAL.asphalt; this.wetCol = PAL.indigo; this.air = '#cfd3ee'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1;
     this.cast = []; this.castN = 0; this.spr = []; this.sprN = 0; this.sprP = []; this.sprPN = 0;   // this frame's shadow casters: trees (caster), sprites (cast), and last frame's sprites
     try { LOCS[loc](this); } catch (e) { warn(loc + ' setup', e); }
@@ -303,6 +328,7 @@
       haze: o.haze != null ? o.haze : (o.p == null ? 1 : o.p) < 1 && !o.front ? 0.26 : 0,   // air at the foot of every plane behind the main one ...
       hy: o.hazeY != null ? o.hazeY : lerp(-88, -22, clamp(((o.p == null ? 1 : o.p) - 0.2) / 0.4, 0, 1)) };   // ... about where the plane in front hides it (hazeY: its height, world units)
     if (!o.hidden) (o.front ? S.front : S.back).push(st);   // hidden strips are built but drawn by an fn pass
+    st.hidden = !!o.hidden; S.strips.push(st);
     if (st.ground) { S.groundBot = st.bot; S.groundSt = st; }
     var step = function () { return buildStrip(S, st); };
     step.heavy = 1;                                       // a strip step is budgeted apart from a sprite's (runSteps)
@@ -318,6 +344,7 @@
   Scene.prototype.sprite = function (w, h, ax, ay, paint, o) {
     var ppu = this.pr * ((o && o.res) || 1), c = mk(w * ppu, h * ppu), im = new Img(c, w, h, ax, ay, ppu, o), S = this;
     var list = typeof paint !== 'function', i = 0;
+    S.imgs.push(im);
     S.steps.push(function () {
       var g = c.getContext('2d');
       g.setTransform(ppu, 0, 0, ppu, ax * ppu, ay * ppu);
@@ -373,12 +400,12 @@
       try { (list ? p[st.i] : p)(g, st.a, st.b, S); } catch (e) { warn(S.loc + ' ' + st.name, e); }
       if (list) g.restore();
       S.cur = null; S.tf = null;
-      if (list && (++st.i < p.length || st.washes.length)) return false;
+      if (list && ++st.i < p.length) return false;
     }
     st.g = null;
-    if (st.washes.length) reveal(st);
   }
-  /* What a strip's night lights show: its own daytime painting inside each pool of light, warmed by the lamp. Made once;
+  /* What a strip's night lights show: its own daytime painting inside each pool of light, warmed by the lamp. Made the
+   * first evening it is wanted (it is a second picture as large as the strip) and given back in the morning;
    * at night it is laid over the toned strip, so lit ground and lit canvas keep their colour and their brushwork: a warm
    * hole in the violet. A pool is a soft dab and shows at most REVEAL of the day, or the ground would outshine the people. */
   var REVEAL = 0.6;
@@ -392,7 +419,27 @@
     st.rev = c;
   }
   /** how strongly a strip's pools of light show tonight */
-  function revA(ps) { return ps.rev ? clamp((LT.night - ps.revThr) * 5, 0, 1) : 0; }
+  function revA(ps) { return ps.washes.length && ps.im && ps.im.c.width ? clamp((LT.night - ps.revThr) * 5, 0, 1) : 0; }
+  function revOf(ps) { if (!ps.rev) reveal(ps); return ps.rev; }
+  function zero(c) { if (c && c.width) { c.width = 0; c.height = 0; } }
+  /* GIVING MEMORY BACK. A canvas is only freed for sure when it is made empty: a browser may keep a dropped one a long
+   * while, and at a tablet's size a place is 200 MB of them (Safari caps the total).
+   *   slimScene: before the NEXT place is painted, the place on screen gives up every strip's painting, toned copy and
+   *     lamplight copy and goes on being drawn from its screen pictures (cacheStrip) alone, so two places are never held
+   *     whole. Its sprites stay (they are small and still drawn).
+   *   freeScene: a place that has left the screen gives back everything.
+   * shortcut: a slim place cannot follow the camera or the light (it has nothing to compose from): it shows its last
+   * screen picture until the new place takes over, about a second. Upgrade if a change of place ever zooms as well. */
+  function slimStrip(st) { var im = st.im; if (!im || st.hidden) return; zero(im.c); zero(im.n); im.n = null; im.nq = ''; zero(st.rev); st.rev = null; st.slim = true; }
+  function slimScene(S) { if (S.steps.length) return; S.slim = true; S.strips.forEach(slimStrip); }
+  function freeImg(im) { var k; if (!im) return; zero(im.c); zero(im.n); im.n = null; for (k in im.fits) freeImg(im.fits[k]); im.fits = null; im.fitN = 0; }
+  function freeScene(S) {
+    if (!S || S === cur || S === prev || S === pending) return;
+    S.steps.length = 0; S.slim = true;
+    S.strips.forEach(function (st) { var c = st.cache; st.slim = true; freeImg(st.im); zero(st.rev); st.rev = null; if (c) { zero(c.a); zero(c.b); c.a = c.b = null; c.key = c.want = c.geo = null; } });
+    S.imgs.forEach(freeImg);
+    if (S.cloudIm) freeImg(S.cloudIm);
+  }
   /* Paint steps until the frame's time is up (budgetMs <= 0: all of them, now). A step is never cut short, so a step that
    * is expected to cost more than the frame's time gets a frame to itself: it only runs first. A step is expected to be as
    * dear as the dearest of its kind so far (WORST, ms per unit of pr * pr; [0] sprites, [1] strips). So a frame's bake is
@@ -415,7 +462,7 @@
     if (n) P.end();                                       // the kit's bake the steps were painted in (bake): its colour tiles served all of this frame's steps
     S.ms += sum;
     if (budgetMs > 0 && sum > STATS.frameMs) STATS.frameMs = sum;
-    if (!S.steps.length) STATS.placeMs = S.ms;
+    if (!S.steps.length) { STATS.placeMs = S.ms; if (KIT.freeScratch) KIT.freeScratch(); }
     return !S.steps.length;
   }
 
@@ -515,6 +562,7 @@
   }
   function cacheStrip(ctx, S, view, env, ps, dx, dy, dw, dh, va, vb) {
     var dpr = view.dpr || 1, CWd = round(view.w * dpr), CHd = round(view.h * dpr), P = round(SHAKE_PAD * dpr), im = ps.im;
+    if (ps.slim) { if (ps.cache) layCache(ctx, S, view, env, ps, ps.cache, P); return true; }   // the place is leaving: its last screen picture, as it is
     var X = round(dx * dpr), Y = round(dy * dpr), Wd = round(dw * dpr), Hd = round(dh * dpr);
     var y0 = max(-P, Y), y1 = ps.ground ? CHd + P : min(CHd + P, Y + Hd);
     if (y1 - y0 < 1) return true;                         // nothing of it on screen
@@ -524,26 +572,35 @@
     var key = geo + '|' + (im.nk ? LL.key : 0) + '|' + (ps.glint ? LT.gold : 0) + '|' + (ps.haze ? round(ps.haze * hazeA() * 20) + hazeCol(S.air) : 0) + '|' + (ps.lights.length && LT.night > ps.lo ? round(LT.night * 60) : 0) + '|' + round(revA(ps) * 24) +
       (ps.ground ? '|' + round(LT.wet * 16) + '|' + (LT.shA > 0.02 ? round(LT.shA * 48) + ',' + round(LT.shX * 14) + ',' + round(LT.shY * 14) + ',' + S.castN + ',' + S.sprPN : 0) + (main && main.cache ? '|' + main.cache.key : '') : '');
     if (c.key !== key) {
-      if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
-        S.cacheBudget--;
+      // composed when it has been the same for two frames running (the camera is still), one strip a frame, the old picture
+      // staying up meanwhile; a strip's very first picture is composed at once, so a place never starts by toning whole strips
+      if (c.key === null || (c.want === key && S.cacheBudget > 0)) {
+        if (c.key !== null) S.cacheBudget--;
         var yg = ps.ground ? clamp(Y + round(ps.top * S.fk), y0, y1) : y1, k = S.fk, pad = P / k;
         c.y0 = y0; c.yg = yg; c.y1 = y1; c.key = key; c.geo = geo;
         if (yg > y0) c.a = composeStrip(c.a, false, S, ps, CWd + 2 * P, y0, yg, X + P, Y, Wd, Hd, va - pad, vb + pad, null);
         if (y1 > yg) c.b = composeStrip(c.b, true, S, ps, CWd + 2 * P, yg, y1, X + P, Y, Wd, Hd, va - pad, vb + pad, main);
       }
       c.want = key;
+      if (c.key !== key && c.geo === geo) stripsWait = true;   // still to do, and the camera is not why: sprites wait their turn (setLight)
       if (c.geo !== geo) return false;                    // the camera moved: drawn live until it settles
     }
-    var m = ctx.getTransform ? ctx.getTransform() : null, ex = m ? round(m.e) : 0, ey = m ? round(m.f) : 0;
+    if (im.n && c.key === key) { zero(im.n); im.n = null; im.nq = ''; }   // the whole strip's toned copy was only for the moving camera: given back
+    if (ps.rev && LT.night < 0.01) { zero(ps.rev); ps.rev = null; }      // and the lamplight copy in the morning
+    layCache(ctx, S, view, env, ps, c, P);
+    return true;
+  }
+  function layCache(ctx, S, view, env, ps, c, P) {
+    var dpr = view.dpr || 1, m = ctx.getTransform ? ctx.getTransform() : null, ex = m ? round(m.e) : 0, ey = m ? round(m.f) : 0;
+    if (!c.a && !c.b) return;
     ctx.setTransform(1, 0, 0, 1, ex, ey);
     var hot = ps.p === 1 && !env.reduced ? SS.smooth((LT.heat - 0.15) / 0.6) * (1 - LT.night) : 0;
-    if (c.yg > c.y0) {
+    if (c.yg > c.y0 && c.a) {
       if (hot > 0.05) shimmerRows(ctx, c.a, -P, c.y0, round(view.groundY * dpr - 66 * S.fk), round(view.groundY * dpr + 3 * S.fk), hot * 1.5 * S.fk, env.t, 1 / S.fk);
       else ctx.drawImage(c.a, -P, c.y0);
     }
-    if (c.y1 > c.yg) ctx.drawImage(c.b, -P, c.yg);
+    if (c.y1 > c.yg && c.b) ctx.drawImage(c.b, -P, c.yg);
     if (m) ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
-    return true;
   }
   var toneC = null;
   function composeStrip(cv, opaque, S, ps, W, r0, r1, X, Y, Wd, Hd, va, vb, main) {
@@ -561,7 +618,7 @@
     t.drawImage(im.c, X, Y - r0, Wd, Hd);
     if (lightOn) tone(g, toneC, LL, im.nk, opaque);
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = revA(ps);
-    if (g.globalAlpha > 0.01) g.drawImage(ps.rev, X, Y - r0, Wd, Hd);
+    if (g.globalAlpha > 0.01) g.drawImage(revOf(ps), X, Y - r0, Wd, Hd);
     g.globalAlpha = 1;
     var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > ps.lo;
     var glints = LT.gold && ps.glint && ps.lights.length, hz = ps.haze && hazeA() > 0.04;
@@ -698,6 +755,10 @@
     }
     im = ps.im;
     if (!im) return;
+    if (ps.slim) {                                        // nothing left to draw from but its screen picture
+      cacheStrip(ctx, S, view, env, ps, 0, 0, 0, 0, va, vb);
+      return;
+    }
     if (va < ps.a - 0.5 || vb > ps.b + 0.5) S.short = true;
     es = exact ? S.fs : s;
     dx = ox + ps.a * s; dy = view.groundY - ps.top * s; dw = im.c.width * es / im.ppu; dh = im.c.height * es / im.ppu;
@@ -708,7 +769,7 @@
     }
     if (exact) { dx = round(dx * dpr) / dpr; dy = round(dy * dpr) / dpr; }
     blit(ctx, im, dx, dy, dw, dh);
-    if (revA(ps) > 0.01) { ctx.globalAlpha = revA(ps); ctx.drawImage(ps.rev, dx, dy, dw, dh); ctx.globalAlpha = 1; }
+    if (revA(ps) > 0.01) { ctx.globalAlpha = revA(ps); ctx.drawImage(revOf(ps), dx, dy, dw, dh); ctx.globalAlpha = 1; }
     if (ps.ground) {                                      // flat colour on to the bottom of the canvas, then rain
       var gy = dy + dh - 1;
       if (gy < view.h) { ctx.fillStyle = lit(S.frontCol, im.nk); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
@@ -738,25 +799,30 @@
     DPR = view.dpr || 1;
     setLight(env);
     if (!(view.w > 1 && view.h > 1 && view.scale > 0)) return;
-    var loc = LOCS[env.loc] ? env.loc : 'street', s = view.scale, dt = env.dt || 0, T = s, t = now(), dpr = view.dpr || 1, why;
+    var loc = LOCS[env.loc] ? env.loc : 'street', s = view.scale, dt = env.dt || 0, T = s, t = now(), dpr = view.dpr || 1, why, old;
     // render.js eases the camera with damp(rate 6); look ahead to where the zoom will settle
     if (lastScale && dt > 0.001 && dt < 0.2 && s !== lastScale) T = s + (s - lastScale) / (Math.exp(6 * dt) - 1);
     if (!(T > s * 0.5 && T < s * 2)) T = s;
     stable = predScale && abs(T / predScale - 1) < 0.004 ? stable + 1 : 0;
     predScale = T; lastScale = s;
-    if (prev && t - wipe0 > WIPE_MS) prev = null;
+    if (prev && t - wipe0 > WIPE_MS) { old = prev; prev = null; freeScene(old); }
     if (view.w !== sizeW || view.h !== sizeH || dpr !== sizeD) { sizeW = view.w; sizeH = view.h; sizeD = dpr; resized = !!cur; sizeAt = cur ? t : -1e9; }
     if (!cur) { cur = new Scene(loc, view, s); STATS.builds.first++; runSteps(cur, 0); return; }
     var settled = t - sizeAt >= SETTLE_MS;
     // the camera has panned past the painted margin and no resize did it: there is nothing to show out there, so paint at once, in this frame
     var urgent = cur.short && !resized;
-    why = cur.loc !== loc ? 'place' : cur.dpr !== dpr ? 'dpr' : cur.short ? 'cover' : far(cur, T) && stable >= 3 ? 'scale' : '';
-    if (pending && (!why || pending.loc !== loc || pending.dpr !== dpr || far(pending, T))) pending = null;   // no longer wanted, or no longer right
-    if (!pending && why && (settled || urgent)) { pending = new Scene(loc, view, urgent ? s : T); STATS.builds[why]++; }
+    why = cur.loc !== loc ? 'place' : cur.dpr !== dpr ? 'dpr' : cur.short || cur.slim ? 'cover' : far(cur, T) && stable >= 3 ? 'scale' : '';   // slim: it gave its paintings up for a place that was then not wanted
+    if (pending && (!why || pending.loc !== loc || pending.dpr !== dpr || far(pending, T))) { old = pending; pending = null; freeScene(old); }   // no longer wanted, or no longer right
+    if (!pending && why && (settled || urgent)) {
+      if (why === 'place' && !prev) slimScene(cur);       // two places are never held whole (see slimScene)
+      pending = new Scene(loc, view, urgent ? s : T); STATS.builds[why]++;
+    }
     if (pending) {
       if (runSteps(pending, urgent ? 0 : FRAME_MS)) {
-        if (pending.loc !== cur.loc && !env.reduced) { prev = cur; wipe0 = t; } else prev = null;
+        old = prev; prev = null; freeScene(old);
+        if (pending.loc !== cur.loc && !env.reduced) { prev = cur; wipe0 = t; old = null; } else old = cur;
         cur = pending; pending = null; resized = false;
+        freeScene(old);
       }
     } else if (!why) {
       if (settled) resized = false;

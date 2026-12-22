@@ -134,6 +134,7 @@
     done(g, s);
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(LC, 0, 0, w, h, dx, dy, w, h); g.restore();
   }
+  K.freeScratch = function () { if (LC) { LC.width = 0; LC.height = 0; LC = null; } };   // the engine calls this when a place is finished: the scratch is as large as the largest tree
   /** leaf marks sized to the mass they are on (m = its smaller radius): big leaves on a big crown, small on a bush */
   function leafOpts(m, gl, soft) { var len = clamp(m * 0.2, 3.6, 10.5); return { gl: gl, len: len, w: len * 0.56, d: len * len * 0.24, rd: len * len * (soft ? 2 : 0.75) }; }
 
@@ -146,32 +147,46 @@
     }
     leaves(g, cl, fol(c), seed, leafOpts(m, [cx, cy, rx, ry]));
   }
-  /* a broad-leaf tree, trunk base at 0,0: the wood, then the crown. The two halves are separate so a sprite can paint them as two steps */
-  function leafyWood(g, seed, ht, pal, wide) {
-    var s = units(g), W3 = ART.tones('wood'), tw = ht * 0.05, th = ht * 0.5, cw = ht * (wide ? 0.44 : 0.36), ln = (H(seed, 31) - 0.5) * tw * 1.4, f = fol(pal);
-    P.paint(g, [-tw * 0.5 + ln, -th * 0.8, -cw * 0.5 - tw * 0.3, -th * 1.22, -cw * 0.5 + tw * 0.3, -th * 1.27, tw * 0.2 + ln, -th * 0.92], W3[1], { seed: seed + 3, rag: 1, tracks: 0.3, amp: 0.8 });   // two limbs go up into the leaves
-    P.paint(g, [-tw * 0.1 + ln, -th * 0.88, cw * 0.46, -th * 1.3, cw * 0.46 + tw * 0.55, -th * 1.26, tw * 0.6 + ln, -th * 0.8], W3[1], { seed: seed + 4, rag: 1, tracks: 0.3, amp: 0.8 });
-    P.paint(g, [-tw * 1.55, 0, -tw * 0.8, -th * 0.3, -tw * 0.62 + ln, -th, tw * 0.62 + ln, -th, tw * 0.82, -th * 0.3, tw * 1.65, 0], W3[0],
+  /* a broad-leaf tree, trunk base at 0,0: the wood, then the crown. The two halves are separate so a sprite can paint them as two steps.
+   * off = how far the crown stands to the side of the foot (world units): the trunk leans out to it, as a tree by a house does */
+  function leafyWood(g, seed, ht, pal, wide, off) {
+    off = off || 0;
+    var s = units(g), W3 = ART.tones('wood'), tw = ht * 0.05, th = ht * 0.5, cw = ht * (wide ? 0.44 : 0.36), ln = (H(seed, 31) - 0.5) * tw * 1.4 + off * 0.62, f = fol(pal);
+    P.paint(g, [-tw * 0.5 + ln, -th * 0.8, -cw * 0.5 - tw * 0.3 + off, -th * 1.22, -cw * 0.5 + tw * 0.3 + off, -th * 1.27, tw * 0.2 + ln, -th * 0.92], W3[1], { seed: seed + 3, rag: 1, tracks: 0.3, amp: 0.8 });   // two limbs go up into the leaves
+    P.paint(g, [-tw * 0.1 + ln, -th * 0.88, cw * 0.46 + off, -th * 1.3, cw * 0.46 + tw * 0.55 + off, -th * 1.26, tw * 0.6 + ln, -th * 0.8], W3[1], { seed: seed + 4, rag: 1, tracks: 0.3, amp: 0.8 });
+    P.paint(g, [-tw * 1.55, 0, -tw * 0.8 + ln * 0.12, -th * 0.3, -tw * 0.62 + ln, -th, tw * 0.62 + ln, -th, tw * 0.82 + ln * 0.2, -th * 0.3, tw * 1.65, 0], W3[0],
       { seed: seed, rag: 1, tracks: 0.5, dir: PI / 2, turn: 0.6, shade: W3[1], amp: 1 });                   // the trunk: its right side is in its own shade
-    P.dry(g, [tw * 0.5, -th * 0.12, tw * 0.36 + ln * 0.6, -th * 0.9], tw * 0.3, W3[2], { seed: seed + 5, a: 0.6 });   // bark: two long dry strokes, as on every piece of wood
-    P.dry(g, [-tw * 0.2, -th * 0.2, -tw * 0.16 + ln * 0.5, -th * 0.72], tw * 0.2, W3[2], { seed: seed + 6, a: 0.4 });
-    P.dry(g, [-tw * 0.95, -th * 0.1, -tw * 0.5 + ln * 0.7, -th * 0.84], tw * 0.24, PAL.kraft, { seed: seed + 7, a: 0.7 });   // and the sun down its left side
-    P.paint(g, P.blobPts(cw * 0.04, -ht * 0.515, cw * 0.4, ht * 0.045, seed + 8, 12, 0.2), mixHex(f.under, PAL.indigo, 0.3), { seed: seed + 8, rag: 2, tracks: 0, soft: true });   // the dark under the crown
+    P.dry(g, [tw * 0.5 + ln * 0.1, -th * 0.12, tw * 0.36 + ln * 0.8, -th * 0.9], tw * 0.3, W3[2], { seed: seed + 5, a: 0.6 });   // bark: two long dry strokes, as on every piece of wood
+    P.dry(g, [-tw * 0.2 + ln * 0.12, -th * 0.2, -tw * 0.16 + ln * 0.7, -th * 0.72], tw * 0.2, W3[2], { seed: seed + 6, a: 0.4 });
+    P.dry(g, [-tw * 0.95 + ln * 0.08, -th * 0.1, -tw * 0.5 + ln * 0.8, -th * 0.84], tw * 0.24, PAL.kraft, { seed: seed + 7, a: 0.7 });   // and the sun down its left side
+    P.paint(g, P.blobPts(cw * 0.04 + off, -ht * 0.515, cw * 0.4, ht * 0.045, seed + 8, 12, 0.2), mixHex(f.under, PAL.indigo, 0.3), { seed: seed + 8, rag: 2, tracks: 0, soft: true });   // the dark under the crown
     done(g, s);
   }
-  function leafyClumps(seed, ht, wide) {
-    var cw = ht * (wide ? 0.44 : 0.36);
+  function leafyClumps(seed, ht, wide, off) {
+    var cw = ht * (wide ? 0.44 : 0.36), o = off || 0;
     function j(k) { return 0.92 + 0.16 * H(seed, k + 60); }
-    return [[-0.12 * cw * j(1), -0.74 * ht, 0.78 * cw * j(2), 0.2 * ht * j(3)], [0.56 * cw, -0.6 * ht * j(4), 0.5 * cw * j(5), 0.13 * ht],
-      [-0.62 * cw, -0.58 * ht * j(6), 0.42 * cw * j(7), 0.11 * ht], [0.3 * cw * j(8), -0.86 * ht, 0.4 * cw, 0.085 * ht * j(9)], [0.05 * cw, -0.53 * ht, 0.36 * cw * j(10), 0.075 * ht]];
+    return [[-0.12 * cw * j(1) + o, -0.74 * ht, 0.78 * cw * j(2), 0.2 * ht * j(3)], [0.56 * cw + o, -0.6 * ht * j(4), 0.5 * cw * j(5), 0.13 * ht],
+      [-0.62 * cw + o, -0.58 * ht * j(6), 0.42 * cw * j(7), 0.11 * ht], [0.3 * cw * j(8) + o, -0.86 * ht, 0.4 * cw, 0.085 * ht * j(9)], [0.05 * cw + o, -0.53 * ht, 0.36 * cw * j(10), 0.075 * ht]];
   }
-  function leafyCrown(g, seed, ht, pal, wide, holes) {
-    var cw = ht * (wide ? 0.44 : 0.36);
-    leaves(g, leafyClumps(seed, ht, wide), fol(pal), seed, leafOpts(ht * 0.18, [0, -ht * 0.7, cw * 1.05, ht * 0.27]), holes && function (q) {
-      var i, n = 3 + (H(seed, 40) < 0.5 ? 1 : 0), x, y, l, a;   // sky holes: the crown is not a lid (they cut the leaves only, so wood and sky show through)
-      q.globalCompositeOperation = 'destination-out';
+  /* core = how much of the crown's planned dark it carries, 0..1 (art bible 2.4.8: the tree's core is one of the three places
+   * the frame's darks live). It is leaf-shaped touches of the deepest green low in the crown on the side away from the sun,
+   * laid on the leaves only: thick at the heart, thinning out, so the dark has no edge of its own. */
+  function leafyCrown(g, seed, ht, pal, wide, holes, off, core) {
+    var cw = ht * (wide ? 0.44 : 0.36), f = fol(pal);
+    off = off || 0; core = core == null ? 1 : core;
+    leaves(g, leafyClumps(seed, ht, wide, off), f, seed, leafOpts(ht * 0.18, [off, -ht * 0.7, cw * 1.05, ht * 0.27]), function (q) {
+      var i, n = 3 + (H(seed, 40) < 0.5 ? 1 : 0), x, y, l, a, m = round(90 * core), u, v, lf = clamp(ht * 0.036, 3.6, 10.5), c1 = ART.shade(f.under, 0.5), c2 = ART.shade(f.under, 0.96);
+      if (m) {                                            // first the turn toward the dark, spread wide; then the dark itself, close to the heart
+        q.globalCompositeOperation = 'source-atop';
+        for (i = 0; i < m * 2; i++) {
+          a = i < m ? 1 : 0.56; u = H(seed, i + 300) + H(seed, i + 400) - 1; v = H(seed, i + 500) + H(seed, i + 600) - 1; l = lf * (0.9 + 0.7 * H(seed, i + 700));
+          mark(q, off + cw * (0.16 + 0.6 * a * u), -ht * (0.612 + 0.082 * a * v + 0.03 * u), l, l * 0.46, -0.5 + 1.1 * H(seed, i + 800), i < m ? c1 : c2);
+        }
+      }
+      if (!holes) { q.globalCompositeOperation = 'source-over'; return; }
+      q.globalCompositeOperation = 'destination-out';     // sky holes: the crown is not a lid (they cut the leaves only, so wood and sky show through)
       for (i = 0; i < n; i++) {                           // each a few leaf-shaped gaps together
-        x = cw * ([-0.4, 0.34, 0.12, -0.06][i] + (H(seed, i + 41) - 0.5) * 0.14); y = -ht * ([0.63, 0.7, 0.6, 0.83][i] + (H(seed, i + 45) - 0.5) * 0.03);
+        x = off + cw * ([-0.4, 0.34, 0.12, -0.06][i] + (H(seed, i + 41) - 0.5) * 0.14); y = -ht * ([0.63, 0.7, 0.6, 0.83][i] + (H(seed, i + 45) - 0.5) * 0.03);
         l = cw * (0.1 + 0.06 * H(seed, i + 49)); a = -0.5 + H(seed, i + 53);
         mark(q, x, y, l, l * 0.42, a, PAPER); mark(q, x + l * 0.5, y + l * 0.3, l * 0.7, l * 0.3, a + 0.7, PAPER); mark(q, x - l * 0.45, y + l * 0.12, l * 0.55, l * 0.24, a - 0.5, PAPER);
       }
@@ -180,9 +195,10 @@
   }
   /** a broad-leaf tree, trunk base at 0,0, `ht` tall */
   function paintLeafy(g, seed, ht, pal, wide) { leafyWood(g, seed, ht, pal, wide); leafyCrown(g, seed, ht, pal, wide, true); }
+  /** the same as a sprite. o = the sprite's options, and: off (the crown's offset, see leafyWood), core (see leafyCrown) */
   function treeSprite(S, seed, ht, pal, wide, o) {
-    var w = ht * (wide ? 1.2 : 1.02), h = ht * 1.03;
-    return S.sprite(w, h, w / 2, h - 1, [function (g) { leafyWood(g, seed, ht, pal, wide); }, function (g) { leafyCrown(g, seed, ht, pal, wide, true); }], o);
+    var w = ht * (wide ? 1.2 : 1.02), h = ht * 1.03, off = o && o.off, core = o && o.core;
+    return S.sprite(w, h, w / 2, h - 1, [function (g) { leafyWood(g, seed, ht, pal, wide, off); }, function (g) { leafyCrown(g, seed, ht, pal, wide, true, off, core); }], o);
   }
   /** a bush w wide and h tall standing on (x, y): one body and two or three bumps of unlike size on it */
   function bush(g, x, y, w, h, seed, pal) {
@@ -230,23 +246,28 @@
     }
     leaves(g, cl, f, seed, leafOpts(h * 0.8, [(xa + xb) / 2, y - h * 0.5, max(L * 2, 300), h * 0.5], soft));
   }
-  /* A picket fence left almost bare paper, cut crisp: the pickets are not alike (width, height and gap vary, now and then
-   * one leans or is gone), and each has a violet shade side away from the sun. Anchored to the world, so a strip cut
-   * anywhere paints the same fence. */
+  /* A picket fence left almost bare paper, cut crisp. It was set out by eye, not with a rule: between two posts stand eight
+   * pickets whose spacing runs from a fifth under to a quarter over (so the gaps go from a sliver to nearly a picket),
+   * no two the same width or height, and about one in twelve leans or is gone. Each has a violet shade side away from
+   * the sun. Anchored to the world, so a strip cut anywhere paints the same fence. */
   var FENCE_SH = '#d5cce4', FENCE_RAIL = '#b9acd4';
   function pickets(g, xa, xb, y, h) {
-    var s = units(g), x, k, w, top, ln, x0, pass, post;
+    var s = units(g), x, k, w, top, ln, x0, pass, post, tot, cum, id;
     P.paint(g, [xa, y - h * 0.72, xb, y - h * 0.72, xb, y - h * 0.72 + 2.6, xa, y - h * 0.72 + 2.6], FENCE_RAIL, { seed: 5, ragPx: 0.5, tracks: 0.25, amp: 0.5 });
     P.paint(g, [xa, y - h * 0.3, xb, y - h * 0.3, xb, y - h * 0.3 + 2.6, xa, y - h * 0.3 + 2.6], FENCE_RAIL, { seed: 6, ragPx: 0.5, tracks: 0.25, amp: 0.5 });
     for (pass = 0; pass < 2; pass++) {                      // all the paper in one path, then all the shade sides in one
       g.fillStyle = pass ? FENCE_SH : PAPER; g.beginPath();
-      for (x = ceil(xa / 7) * 7; x < xb - 3; x += 7) {
-        k = round(x / 7); post = ((x % 63) + 63) % 63;
-        if (H(k, 706) < 0.045 && post > 7 && post < 56) continue;   // one gone
-        x0 = x + (H(k, 701) - 0.5) * 1.3; w = 4.6 * (0.84 + 0.32 * H(k, 702)); top = y - h + (H(k, 703) - 0.5) * 2.6; ln = H(k, 704) < 0.08 ? (H(k, 705) - 0.5) * 3 : 0;
-        if (pass) { g.moveTo(x0 + w - 1, y); g.lineTo(x0 + ln + w - 1, top + 3.4); g.lineTo(x0 + ln + w, top + 3.2); g.lineTo(x0 + w, y); }
-        else { g.moveTo(x0, y); g.lineTo(x0 + ln, top + 3.2); g.lineTo(x0 + ln + w / 2, top); g.lineTo(x0 + ln + w, top + 3.2); g.lineTo(x0 + w, y); }
-        g.closePath();
+      for (post = floor(xa / 63); post * 63 < xb; post++) {   // one bay, post to post
+        for (k = 0, tot = 0; k < 9; k++) tot += 0.8 + 0.45 * H(post * 9 + k, 707);
+        for (k = 0, cum = 0; k < 8; k++) {
+          id = post * 9 + k; cum += 0.8 + 0.45 * H(id, 707);
+          w = 4.6 * (0.82 + 0.36 * H(id, 702)); x0 = post * 63 + 2.2 + 63 * cum / tot - w / 2;
+          if (x0 < xa || x0 + w > xb - 1 || H(id, 706) < 0.04) continue;   // one gone
+          ln = H(id, 704) < 0.05 ? (H(id, 705) < 0.5 ? -1 : 1) * (1.5 + 1.6 * H(id, 708)) : 0; top = y - h + (H(id, 703) - 0.5) * 3.2 + abs(ln) * 0.5;
+          if (pass) { g.moveTo(x0 + w - 1, y); g.lineTo(x0 + ln + w - 1, top + 3.4); g.lineTo(x0 + ln + w, top + 3.2); g.lineTo(x0 + w, y); }
+          else { g.moveTo(x0, y); g.lineTo(x0 + ln, top + 3.2); g.lineTo(x0 + ln + w / 2, top); g.lineTo(x0 + ln + w, top + 3.2); g.lineTo(x0 + w, y); }
+          g.closePath();
+        }
       }
       g.fill();
     }
@@ -288,14 +309,82 @@
     if (o.box) { quad(g, x - 3, y + h + 3, w + 6, 6, o.box, sd + 5, 1); rect(g, x - 3, y + h + 7.6, w + 6, 1.4, P.shaded(o.box, 0.8)); flowers(g, x - 1, y + h + 4, w + 2, sd, BLOOMS, 7); }
   }
 
+  /* ------------------------------------------------------------------ a building's parts (art bible 8)
+   * The recipes every place builds its houses, shops, huts and booths from, so the five places paint one dialect. Each takes
+   * its PIGMENT as an argument, as [lit, shade, dark] (SS.ART.tones), and a mapper M: a flat list of the building's own
+   * (u, v) pairs in, world points out, so the place owns the lean, the scale and the sag. sd = the building's seed.
+   * Call them inside the place's own bake (they paint with SS.Paint in the units that bake began). */
+  /** a wall: tone 0 faces the sun (the under-colour peeks at its edge), 1 is turned away. The brush runs along the boards */
+  function wallOf(g, M, pts, pig, tone, sd, o) {
+    o = o || {};
+    return P.paint(g, M(pts), pig[tone], { seed: sd + pts[0], rag: 1, amp: 1.3, under: tone ? null : o.under || null, tracks: tone ? 0.65 : 0.4, dir: o.dir == null ? 0.03 : o.dir });
+  }
+  /** a roof plane: the brush runs down the slope (dir) */
+  function roofOf(g, M, pts, pig, tone, sd, o) {
+    o = o || {};
+    return P.paint(g, M(pts), pig[tone], { seed: sd, rag: 1, amp: 2, under: tone ? null : o.under || null, tracks: tone ? 0.65 : 0.5, dir: o.dir });
+  }
+  /** clapboards inside the wall wp (what wallOf returned): one dry line a board, never ruled, some stop short; then a
+   *  charge of another colour dragged in (o.charge). o.shade: the wall is a shade shape, so it also takes the pencil,
+   *  hatched ALONG the boards at twice their spacing, and nowhere else (hatching lives only inside shade) */
+  function boardsOf(g, M, wp, u0, u1, v0, v1, pig, sd, o) {
+    o = o || {};
+    P.inside(g, wp, function () {
+      var j = 0, vv = v0 + 9, col = ART.shade(pig[o.shade ? 1 : 0], o.shade ? 0.32 : 0.5), a, b;
+      for (; vv < v1; j++, vv += (10 + 5 * H(sd + j, 61)) * (o.shade ? 1.9 : 1)) P.dry(g, M([u0 + H(sd + j, 62) * 30, vv, (u0 + u1) / 2 + (H(sd + j, 63) - 0.5) * 40, vv + (H(sd + j, 64) - 0.5) * 2.2, u1 - H(sd + j, 65) * 44, vv + (H(sd + j, 66) - 0.5) * 2.2]), 1.1, col, { seed: sd + j, den: 'dry', a: o.shade ? 0.5 : 0.75 });
+      if (o.shade) {
+        a = M([u0, v0, u1, v0]); b = Math.atan2(a[3] - a[1], a[2] - a[0]);
+        P.hatch(g, M([u0, v0, u0, v1, u1, v1, u1, v0]), { seed: sd + 13, dir: b, gap: 14, a: 0.22, shade: true });
+      }
+      if (o.charge) P.scum(g, M([u0, v0, u0 + (u1 - u0) * 0.5, v0 + (v1 - v0) * 0.42, u0 + (u1 - u0) * 0.3, v0 + (v1 - v0) * 0.7, u0, v0 + (v1 - v0) * 0.6]), o.charge, { seed: sd + 14, den: 'thin', dir: 0.3, a: 0.5 });
+    });
+  }
+  /** roof courses inside the plane wp: a few sagging dry strokes, the sunny end scumbled lighter, one patch of newer tiles */
+  function tilesOf(g, M, wp, u0, u1, v0, v1, pig, sd) {
+    P.inside(g, wp, function () {
+      for (var j = 1; j < 4; j++) { var vv = lerp(v0, v1, j / 4 + (H(sd + j, 71) - 0.5) * 0.08); P.dry(g, M([u0 - 6, vv - 2, (u0 + u1) / 2, vv - 4 - H(sd + j, 72) * 3, u1 + 6, vv + 1]), 1.5, ART.shade(pig[0], 0.5), { seed: sd + j + 30, den: 'dry', a: 0.8 }); }
+      P.scum(g, M([u0 - 8, v0, u0 + (u1 - u0) * 0.55, v0 + 4, u0 + (u1 - u0) * 0.4, v1 - 8, u0, v1]), ART.tint(pig[0], 0.3), { seed: sd + 17, den: 'dry', dir: 0.05, a: 0.75 });
+      P.scum(g, M([u1 - 60, v0 + 14, u1 - 30, v0 + 16, u1 - 34, v0 + 34, u1 - 58, v0 + 30]), pig[1], { seed: sd + 18, den: 'dry', dir: 1.3, a: 0.6 });
+    });
+  }
+  /** a chimney from v0 up to v1 with its left foot at u: a lit face, a shade side, a cap in `cap`'s shade. Returns [u, v] of its mouth (for smoke) */
+  function chimneyOf(g, M, u, v0, v1, pig, cap, sd) {
+    P.paint(g, M([u + 11, v0, u + 11, v1 + 1, u + 17, v1 - 1, u + 17, v0]), pig[1], { seed: sd + 3, ragPx: 0, amp: 0.5, tracks: 0 });
+    P.paint(g, M([u, v0, u, v1, u + 11, v1 + 1, u + 11, v0]), pig[0], { seed: sd + 2, rag: 1, amp: 1, tracks: 0.3, dir: 1.5 });
+    P.paint(g, M([u - 3, v1 - 1, u - 3, v1 + 4, u + 20, v1 + 4, u + 20, v1 - 2]), cap[1], { seed: sd + 4, ragPx: 0, amp: 0.5, tracks: 0 });
+    return [u + 8, v1 + 8];
+  }
+  /** a front door, foot at (u, v0), wd wide and ht tall, on two steps. o = { pig: the leaf's pigment, shady: it stands in
+   *  shade (under a porch), frame, step: [lit, shade, dark] of the frame and the steps, kx, ky: the building's scale }.
+   *  A DOORWAY IS ONE OF THE FRAME'S PLANNED DARKS: the frame's reveal and the upper half of the leaf, its glass, are the
+   *  dark tone; the knob is one gold touch. Its lantern and its glass are night lights on the strip being painted. */
+  function doorOf(g, S, M, u, v0, wd, ht, sd, o) {
+    var D = o.pig, ST = o.step, t = o.shady ? 1 : 0, a, DK = mixHex(ART.tones('wood')[2], PAL.indigo, 0.3);
+    function cutq(pts, col, s, amp) { P.paint(g, M(pts), col, { seed: sd + s, ragPx: 0, amp: amp == null ? 0.5 : amp, tracks: 0 }); }
+    cutq([u - 3, v0, u - 3, v0 + ht + 3, u + wd + 3, v0 + ht + 3, u + wd + 3, v0], o.shady ? ST[1] : o.frame || PAPER, 50, 0.6);
+    cutq([u - 0.8, v0, u - 0.8, v0 + ht + 0.8, u + wd + 0.8, v0 + ht + 0.8, u + wd + 0.8, v0], DK, 57, 0.4);                 // the reveal: the leaf sits back in the dark
+    P.paint(g, M([u + 0.6, v0, u + 0.6, v0 + ht - 0.6, u + wd - 0.4, v0 + ht - 0.6, u + wd - 0.4, v0]), D[t], { seed: sd + 51, rag: 1, amp: 0.6, tracks: 0.5, dir: 1.55 });
+    cutq([u + 3.5, v0 + ht * 0.5, u + 3.5, v0 + ht - 4, u + wd - 3.5, v0 + ht - 4, u + wd - 3.5, v0 + ht * 0.5], DK, 52);    // the glass: the hall behind it is dark by day
+    cutq([u + wd / 2 - 0.7, v0 + ht * 0.5, u + wd / 2 - 0.5, v0 + ht - 4, u + wd / 2 + 0.7, v0 + ht - 4, u + wd / 2 + 0.6, v0 + ht * 0.5], D[t], 58, 0.3);
+    cutq([u + 3.5, v0 + 6, u + 3.5, v0 + ht * 0.42, u + wd - 3.5, v0 + ht * 0.42, u + wd - 3.5, v0 + 6], D[t + 1], 53);       // the lower panel, sunk
+    a = M([u + wd - 4.6, v0 + ht * 0.46]); mark(g, a[0], a[1], 3, 1.6, 0.4, PAL.gold);
+    cutq([u - 9, v0 + ht * 0.6, u - 9, v0 + ht * 0.6 + 9, u - 5, v0 + ht * 0.6 + 9, u - 5, v0 + ht * 0.6], ART.tones('shade')[2], 54);
+    a = M([u - 8.6, v0 + ht * 0.6 + 8]); S.light(a[0], a[1], 3.2 * (o.kx || 1), 6 * (o.ky || 1), { thr: 0.3, c: LAMP, g: 30, gc: LAMP });
+    a = M([u + 3.5, v0 + ht - 4]); S.light(a[0], a[1], (wd - 7) * (o.kx || 1), (ht * 0.5 - 4) * (o.ky || 1), { thr: 0.32 + H(sd, 21) * 0.2, c: LAMP, k: 0.8 });
+    cutq([u - 9, v0 - 8, u - 9, v0 - 3, u + wd + 9, v0 - 3, u + wd + 9, v0 - 8], ART.tint(ST[0], 0.4), 55, 0.6);
+    cutq([u - 13, v0 - 13, u - 13, v0 - 8, u + wd + 13, v0 - 8, u + wd + 13, v0 - 13], ST[0], 56, 0.6);
+  }
+
   /* ---- vehicles (origin: middle of the wheelbase on the road, facing right) ---- */
   /** a car in `col`: 'car', 'van' or 'taxi'. Two painted shapes (cabin, body), then cut details: no outline anywhere */
   function paintCar(g, col, kind) {
-    var s = units(g), van = kind === 'van', dk = P.shaded(col, 1.15), lt = P.tinted(col, 0.34), CE = ART.tones('cobalt'), ST = ART.tones('stone'), TY = PAL.indigo, i, sg, gls;
+    var s = units(g), van = kind === 'van', dk = P.shaded(col, 1.15), lt = P.tinted(col, 0.34), CE = ART.tones('cobalt'), ST = ART.tones('stone'), TY = mixHex(PAL.umber, PAL.indigo, 0.5), i, sg, gls;   // tyres: umber into indigo, value 25: rubber, never navy
     P.paint(g, van ? [-74, -34, -74, -67, -69, -72, 34, -72, 47, -68, 62, -40, 62, -34] : [-58, -32, -53, -47, -44, -57, -28, -60, 18, -60, 31, -57, 43, -46, 56, -33], col,
       { seed: 3, rag: 1, tracks: 0.3, amp: 0.7, turn: 0.16, shade: dk });
     P.paint(g, [-80, -27, -78, -34, -70, -38, 70, -38, 78, -34, 80, -27, 80, -17, 76, -9, -76, -9, -80, -17], col, { seed: 5, rag: 1, tracks: 0.45, amp: 0.7, turn: 0.34, shade: dk });
-    rect(g, -68, -37.4, 136, 2, lt);                        // the sun along the shoulder
+    P.dry(g, [-66, -36.2, -8, -36.9, 66, -36], 2.6, lt, { seed: 21, den: 'dry' });                           // the sun along the shoulder: one dry stroke that skips
+    P.dry(g, [-58, -24.5, 6, -25.4, 62, -24], 4.4, lt, { seed: 22, den: 'thin', a: 0.7 });                   // and a second, thinner, dragged along the flank
+    P.paint(g, [-77, -16.5, -40, -18.4, 4, -17, 44, -18.6, 77, -16.4, 75, -9, -75, -9], mixHex(dk, PAL.coolShade, 0.34), { seed: 23, rag: 1, tracks: 0.3, amp: 0.8 });   // the sills turn under, away from the sky: one shade shape
     gls = van ? [[12, -66, 46, -66, 46, -42, 12, -42], [-22, -66, 8, -66, 8, -42, -22, -42], [-68, -66, -28, -66, -28, -42, -68, -42]]
       : [[-48, -36, -40, -53, -30, -55, -6, -55, -6, -36], [-1, -36, -1, -55, 17, -55, 28, -50, 44, -36]];
     for (i = 0; i < gls.length; i++) poly(g, gls[i], CE[0]);
@@ -306,10 +395,12 @@
     quad(g, -84, -17, 16, 7, ST[1], 11, 0.8); quad(g, 68, -17, 16, 7, ST[1], 12, 0.8);                        // bumpers
     quad(g, 72, -31, 8, 8, LAMP, 13, 0.8); rect(g, 73, -30, 3, 3, PAPER); quad(g, -80, -31, 6, 8, PAL.coral, 14, 0.8);   // head and tail lights
     if (kind === 'taxi') { quad(g, -12, -67, 22, 8, PAL.paper2, 15, 0.8); rect(g, -78, -27, 156, 3, TY); for (i = -76; i < 76; i += 6) rect(g, i, -27, 3, 3, PAPER); }
-    for (sg = -1; sg <= 1; sg += 2) {                       // wheels: the arch in the body's shade, a violet-dark tyre with the sun on its upper left, a pale hub
-      circ(g, sg * 48, -13, 16, dk); circ(g, sg * 48, -13, 13.2, TY);
-      g.strokeStyle = '#6a63a8'; g.lineWidth = 1.6; g.lineCap = 'round'; g.beginPath(); g.arc(sg * 48, -13, 11.6, PI * 1.05, PI * 1.5); g.stroke(); g.lineCap = 'butt';
-      circ(g, sg * 48, -13, 7.4, ST[0]); g.beginPath(); g.arc(sg * 48, -13, 7.4, -0.5, PI - 0.9); g.closePath(); g.fillStyle = ST[1]; g.fill(); circ(g, sg * 48, -13, 2.4, TY);
+    for (sg = -1; sg <= 1; sg += 2) {                       // wheels: the arch in the body's shade, a tyre with a brushed (medium) edge, a stone hub with its lower half turned from the sun
+      P.paint(g, P.blobPts(sg * 48, -13.6, 16.4, 15.6, sg + 31, 14, 0.05), mixHex(dk, PAL.coolShade, 0.5), { seed: sg + 31, ragPx: 0.6, tracks: 0, amp: 0.4 });
+      P.paint(g, P.blobPts(sg * 48, -12.6, 13, 12.8, sg + 33, 14, 0.04), TY, { seed: sg + 33, rag: 1, tracks: 0.3, dir: 0.6, amp: 0.5 });
+      poly(g, P.blobPts(sg * 48, -12.6, 6.6, 6.5, sg + 35, 10, 0.05), ST[0]);
+      poly(g, [sg * 48 - 6.4, -11, sg * 48 - 2, -9.6, sg * 48 + 6.2, -13.8, sg * 48 + 5.4, -8.8, sg * 48 + 1, -6.2, sg * 48 - 4.4, -7.6], ST[1]);
+      poly(g, P.blobPts(sg * 48, -12.6, 2, 2, sg + 37, 7, 0.08), TY);
     }
     done(g, s);
   }
@@ -476,7 +567,7 @@
   var add = { rect: rect, rr: rr, poly: poly, circ: circ, ell: ell, seg: seg, vgrad: vgrad, hgrad: hgrad, mark: mark, quad: quad,
     speckle: speckle, ridgeY: ridgeY, ridge: ridge, ridgeTop: ridgeTop, LEAF: LEAF, FOL: FOL, fol: fol, hazePal: hazePal, crown: crown,
     paintLeafy: paintLeafy, treeSprite: treeSprite, bush: bush, tuft: tuft, flowers: flowers, hedge: hedge,
-    pickets: pickets, win: win, paintCar: paintCar, CAR_K: CAR_K, BIKE_K: BIKE_K, carSprite: carSprite, paintCyclist: paintCyclist, bikeSprite: bikeSprite,
+    pickets: pickets, win: win, wallOf: wallOf, roofOf: roofOf, boardsOf: boardsOf, tilesOf: tilesOf, chimneyOf: chimneyOf, doorOf: doorOf, paintCar: paintCar, CAR_K: CAR_K, BIKE_K: BIKE_K, carSprite: carSprite, paintCyclist: paintCyclist, bikeSprite: bikeSprite,
     putCar: putCar, carLights: carLights, flock: flock, butterflies: butterflies, smoke: smoke, calmAt: calmAt,
     BLOOMS: BLOOMS, paintLamp: paintLamp, lampGlow: lampGlow, wetTwin: wetTwin, lampRow: lampRow, treeRow: treeRow,
     flag: flag, beamSpr: beamSpr };
