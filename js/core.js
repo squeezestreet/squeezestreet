@@ -893,13 +893,16 @@
    *   it could no longer get away before closing time (so none ever starts that cannot finish).
    *   A parade that turns ready sends a 'warn' / 'sneak' Snatcher away. Closing time (the moment the clock runs out, even while
    *   a line still holds the day open, and Close up early) settles a running one in the player's favour: loot in flight returns.
-   *   The day's loss can never pass maxLoss of the day's tips. No Snatcher ever changes a customer.
+   *   The day's loss can never pass maxLoss of the day's tips. No Snatcher ever changes a customer (but see the dog's side effect).
    *   Sim.setHold freezes Snatchers and Sam's stunts but NOT the stand: a menu that covers the street must pause the day like
    *   a modal does, or keeping it open is a free guard.
    *
    * THE LITTLE GUARD DOG is bought once in the Shop (DATA.dog.cost, from day firstDay), named by the player, and kept through
    *   every franchise. state.dog = null | { name, train: 0..5, days, saves }   (days = business days at your side, saves = Snatchers stopped)
    *   It changes ONE thing: at the grab, the Snatcher succeeds with chance DATA.dog.success[train] (no dog: always).
+   *   (One side effect, with Sam on the street only: a Snatcher has the street while it is about, and one that is chased off, by
+   *   the dog or by a tap, is gone sooner than one that gets away. A stunt of Sam's that was waiting for a free street may then
+   *   start a few seconds earlier, or start at all, and reach other walkers. Without Sam the customers never differ.)
    *   90 / 72 / 54 / 36 / 18 / 0 percent: an untrained dog is no guarantee, a graduate stops every one. It never scares, slows
    *   or pleases a customer and never changes tips; petting it is art only and must never change the odds.
    *   Dex teaches one trick a visit (state.dealer.trained marks the visit), five in all, at fixed prices; a lesson never fails.
@@ -1018,7 +1021,7 @@
    *   A LOSS GIVES AN EASIER REMATCH: state.sam.ease goes up one step (at most easeMax). Each step: his capacity, his own trade
    *   and his stunt cups -ease.cap, his choice cap -ease.pull, his undercut +ease.undercut. At easeMax he also takes it easy: no
    *   trade of his own, no stunt cups, and he only serves while he is behind you, so any week in which you sell one cup is
-   *   yours. Nobody can lose more than easeMax weeks in a row.
+   *   yours. Nobody can lose more than easeMax weeks in a row: two, by the boss's ruling, whatever the price on the sign.
    *   Sam never touches cash, stock, stars or regulars: he can never make a run unwinnable.
    *
    * HE JOINS. Win a Showdown whose `week` days were all at the last location and Sam becomes your partner (state.sam.joined):
@@ -1073,7 +1076,7 @@
   SS.W.SAM_SERVE_X = 262; SS.W.SAM_GAP = 40;       // his line runs to the RIGHT of him: 262, 302, 342
   SS.W.SAM_QUEUE_LANE = 0.28;                      // one lane-step behind your line
   DATA.sam = {
-    firstDay: 6, week: 7, easeMax: 3, helper: 0.6,
+    firstDay: 6, week: 7, easeMax: 2, helper: 0.6,
     queueMax: 3,                                   // people at his stand, counting the one being served
     react: 5, reactGap: 10, shock: 4,              // sim seconds
     floor: 0.7, ceil: 1.2,                         // his price limits, x tier.fair

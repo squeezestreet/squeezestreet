@@ -60,7 +60,7 @@
  *   trick:mascot     he starts a stunt now: mascot | sale | sign | jingle (trick:off ends it); put it after 'start' or 'scene'
  *   samq:3           put 3 walkers in his line (0..3); with 'scene' they are already standing there
  *   samsale          today is his Big Sale (the 'rival' news day, retitled)
- *   week:6           the Street Showdown is on day 6 of 7      score:120-90   the week's cups, you-Sam      ease:2   rematch ease 0..3
+ *   week:6           the Street Showdown is on day 6 of 7      score:120-90   the week's cups, you-Sam      ease:2   rematch ease 0..2
  *   trophy:you       who holds the trophy: you | sam | none
  *   showdown         tonight is the last night of the Showdown (week:7). samwin / samlose (or showdown:win / showdown:lose) also
  *                    fix who wins it; at the carnival samwin counts the whole week as played there, so he joins that night
