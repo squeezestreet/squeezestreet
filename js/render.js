@@ -38,7 +38,7 @@
     // the pixel cap: no canvas over 3.2 million pixels (every art cache is sized from this one; a 2x tablet held 330 MB of canvas without it, 213 with).
     // Snapped down to sixteenths so dragging a window edge does not change it every frame: a new density rebuilds the whole scene.
     var cap = Math.sqrt(3.2e6 / (view.w * view.h));
-    if (cap < dpr) dpr = Math.floor(cap * 16) / 16;
+    if (cap < dpr) dpr = Math.max(Math.min(dpr, 1), Math.floor(cap * 16) / 16);   // never below 1: a 1x monitor is not upscaled (it looked soft)
     view.dpr = dpr;
     [scene, fx].forEach(function (c) { c.width = Math.round(view.w * dpr); c.height = Math.round(view.h * dpr); });
     insetAt = -1;
