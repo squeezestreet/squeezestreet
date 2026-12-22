@@ -151,6 +151,7 @@
       { 'aria-label': 'Menu', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
     hud.menu = h('div', { class: 'hud-menu panel', role: 'menu', hidden: true });
     R.hud.replaceChildren(hud.day, hud.sub, hud.deals, hud.stats, hud.btns, hud.menuBtn, hud.menu);
+    stationery();
   }
 
   /** Show the deals button while Dex is open for business during the day. Cheap: runs on events, not per frame. */
@@ -400,34 +401,90 @@
     bar.float = h('div', { class: 'daybar-float' }, bar.hint, bar.par);
     bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.goal, bar.pot.el, ctl, bar.rings, stats);
     R.daybar.replaceChildren(bar.panel);
-    woodTex();
+    priceTag();
   }
-  /** The board the day bar is cut from: painted once with the street's own brush (SS.Paint, the gallery's plank recipe) and
-   *  handed to css/ui.css as --wood-tex. Upright boards of unlike width, so the tile's seam is a joint and it repeats sideways
-   *  without showing; taller than the tallest bar. Without the kit the bar is flat wood. */
-  function woodTex() {
-    var P = SS.Paint, A = SS.ART;
-    if (!P || !P.begin || !A || !A.tones) return;
+  /* ---- the stand's stationery, made by hand ---- *
+   * One mark per bar is painted with the street's own brush (SS.Paint) instead of being set by CSS: the Day tag up in the
+   * HUD is a hand-cut kraft tag, and the price on the day bar is the stand's own coral price tag, lettered in the
+   * sign-writer's glyphs. A banner's heading sits on one dry lemon brush stroke. All of it is baked once (the price tag again
+   * when its box changes size) and blitted; without the kit css/ui.css keeps flat card. */
+  /** ONE HAND-CUT TAG, w x h CSS px with its top-left at (x, y), inside a bake. Scissors, not a ruler: no corner is square
+   *  and no edge is level. With it: the plum block it throws (dx, dy) and the float edge (css --ring: ink at 55%, mixed into
+   *  the tag's own colour and laid under the paint, so the bristles break it). o = { seed, under, dx, dy, ring } */
+  function cutTag(g, x, y, w, h, hex, o) {
+    var P = SS.Paint, A = SS.ART, k = Math.min(1, h / 34), c = [4.2 * k, 2.4 * k, 3.4 * k, 2 * k], r = o.ring == null ? 1.8 : o.ring, cx = x + w / 2, cy = y + h / 2, i;
+    var pts = [x + c[0], y + 0.9, x + w - c[1], y + 0.1, x + w - 0.2, y + c[1] + 0.6, x + w - 0.9, y + h - c[2],
+      x + w - c[2] - 0.6, y + h - 0.3, x + c[3] + 0.4, y + h - 1.1, x + 0.7, y + h - c[3] - 0.4, x + 0.1, y + c[0] + 0.5];
+    var edge = pts.map(function (v, j) { return v + (v > (j % 2 ? cy : cx) ? r : -r); });
+    g.fillStyle = o.shade || 'transparent';                   // (the block: one flat shape of the interface's plum, down and to the right)
+    g.save(); g.translate(o.dx || 0, o.dy || 0); P.trace(g, P.wob(edge, 0.5 * P.u, o.seed + 3)); g.fill(); g.restore();
+    if (r > 0) { g.fillStyle = A.mix(hex, A.pal.ink, 0.55); P.trace(g, P.wob(edge, 0.6 * P.u, o.seed + 5)); g.fill(); }
+    for (i = 0; i < 2; i++) pts = P.paint(g, pts, hex, { seed: o.seed, rag: 0, amp: i ? 0 : 0.7, under: i ? null : o.under, ue: 1.1, tracks: i ? 0 : 0.3, dir: 0.06 }).slice();   // (twice: the second coat closes the first one's dry edge, so text has a calm ground)
+    return pts;
+  }
+  /** the interface's one shadow colour, as css/base.css has it (--shade) */
+  function plum() { var v = window.getComputedStyle ? getComputedStyle(document.documentElement).getPropertyValue('--shade').trim() : ''; return v || 'rgba(70, 52, 96, .24)'; }
+  var TAG_M = 8;                                             // the Day tag's picture: this much room round the tag for its ring and block (css/ui.css .hud-day::before knows it, and the 68 x 42)
+  function stationery() {
+    var P = SS.Paint, A = SS.ART, root = document.documentElement;
+    if (!P || !P.begin || !P.dry || !A || !A.pal || !A.pal.kraft) return;
     try {
-      var W = 236, H = 216, dpr = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
-      var cv = document.createElement('canvas'), g, WO = A.tones('wood'), bx = [0, 44, 97, 135, 190, 236], tone = [0.1, 0.5, 0, 0.6, 0.25], i, j, x, c;
-      cv.width = W * dpr; cv.height = H * dpr; g = cv.getContext('2d');
-      g.fillStyle = WO[0]; g.fillRect(0, 0, cv.width, cv.height);     // opaque ground first
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      P.begin(g, dpr, 0, dpr);
-      for (i = 0; i < 5; i++) {                                      // each board its own mix of the wood, the brush running down it
-        c = A.mix(WO[0], i % 2 ? A.tint(WO[0], 0.3) : A.shade(WO[0], 0.4), tone[i]);
-        P.paint(g, [bx[i] - 1, -6, bx[i + 1] + 1, -6, bx[i + 1] + 1, H + 6, bx[i] - 1, H + 6], c, { seed: 20 + i, rag: 0, amp: 0, tracks: 0.4, dir: 1.56 });
-        for (j = 0; j < 1 + (i * 7) % 3; j++) {                      // grain: one to three dry strokes a board, skipping
-          x = bx[i] + 7 + (bx[i + 1] - bx[i] - 14) * P.H(i * 9 + j, 31);
-          P.dry(g, [x, 8 + 30 * P.H(j, 32 + i), x + (P.H(j, 33 + i) - 0.5) * 5, H * 0.5, x + (P.H(j, 34 + i) - 0.5) * 4, H - 8 - 30 * P.H(j, 35 + i)], 1.2 + 1.4 * P.H(j, 36 + i), A.shade(c, 0.5), { seed: i * 5 + j, den: 'thin' });
-        }
-      }
-      for (i = 0; i <= 5; i++) P.line(g, [bx[i], -4, bx[i] + (i % 5 ? 0.6 : 0), H * 0.5, bx[i], H + 4], A.pal.pencil, 1.2, 0.7, i % 5 + 40);     // the gaps are pencil joints (the two halves of the seam's joint match)
-      P.tooth(g, 0.5, true);
+      var dpr = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1))), cv, g, W = 68, H = 42;
+      var sheet = function (w, h) { cv = document.createElement('canvas'); cv.width = w * dpr; cv.height = h * dpr; g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return g; };
+      P.begin(sheet(1, 1), dpr, 0, dpr);
+      [0, 0.06, 0.12].forEach(function (dk, i) {             // the Day tag, three times: by day, at dusk and at night (the kraft takes the night as the paper does in css/ui.css)
+        var kraft = A.mix(A.pal.kraft, A.pal.indigo, dk);
+        sheet(W + TAG_M * 2, H + TAG_M * 2);
+        cutTag(g, TAG_M, TAG_M, W, H, kraft, { seed: 71, under: A.mix(A.pal.lemonPale, A.pal.indigo, dk), dx: 2.5, dy: 4, shade: plum() });
+        P.dry(g, [TAG_M + 9, TAG_M + H - 5.5, TAG_M + 30, TAG_M + H - 6.4, TAG_M + W - 8, TAG_M + H - 5.2], 1.1, A.shade(kraft, 0.5), { seed: 72, den: 'thin', a: 0.7 });     // one fibre of the kraft, along the foot
+        root.style.setProperty('--tag-kraft' + (i ? '-' + (i + 1) : ''), 'url(' + cv.toDataURL('image/png') + ')');
+      });
+      sheet(180, 30);                                        // the swash: one broad dry stroke of lemon, bristles skipping, not quite level
+      P.dry(g, [5, 17, 60, 13.5, 120, 15, 175, 12.5], 17, A.pal.lemon, { seed: 73, den: 'dry' });
+      P.dry(g, [14, 21, 90, 19.5, 160, 18], 6, A.pal.lemon, { seed: 74, den: 'thin', a: 0.8 });
+      root.style.setProperty('--swash', 'url(' + cv.toDataURL('image/png') + ')');
       P.end();
-      document.documentElement.style.setProperty('--wood-tex', 'url(' + cv.toDataURL('image/png') + ')');
-    } catch (e) { warn('woodTex', e); }
+      root.classList.add('has-hand');
+    } catch (e) { warn('stationery', e); }
+  }
+  /** The price on the day bar is the stand's price tag: a hand-cut coral card between the two steppers, the price lettered
+   *  on it in the sign-writer's glyphs (Paint.glyphs, the same sprites the stand's tag uses). The card is the coral's deep tone with coral under it
+   *  (the stand's is coral itself): paper figures this small need 5.8:1, and paper is only ever read on a -deep tone. The stepper's own <output> stays in the page for a screen
+   *  reader and for the layout; its ink is hidden under the tag by css/ui.css (.has-tag).
+   *  A new price: one clear, one blit of the card, one drawImage a character. The card is painted again only when its box changes size. */
+  function priceTag() {
+    var P = SS.Paint, A = SS.ART, out = bar.price && bar.price.querySelector('.stepper-val');
+    if (!out || !P || !P.glyphs || !P.begin || !A || !A.pal || typeof ResizeObserver !== 'function' || typeof MutationObserver !== 'function') return;
+    var cv = h('canvas', { class: 'daybar-tag', 'aria-hidden': 'true' }), body = A.pal.coralDeep, dark = A.mix(A.pal.coralDeep, A.pal.ink, 0.6), M = 5;
+    var bg = null, W = 0, H = 0, dpr = 1, last = '';
+    function draw() {
+      var str = String(out.textContent || '').replace(/[^0-9$.,\-]/g, ''), g, z;
+      if (!bg || !W) return;
+      g = cv.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(bg, 0, 0);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      z = Math.min((H - M * 2) * 0.5, (W - M * 2 - 6) / Math.max(0.1, P.textW(str, 1)));   // (3 px of card each side of the figures; on a 46 px card that keeps them 10 px tall, the size the typed price had)
+      P.glyphs(g, str, W / 2 - 0.4, H / 2 - 0.6 + z * 0.5, z, { fill: A.pal.paper, block: dark, align: 'center', z: dpr });
+      if (last && last !== str) anim(cv, BUMP, 260);         // it pops, as the tag on the stand does (anim() stands still under reduced motion)
+      last = str;
+    }
+    function bake() {
+      var w = cv.clientWidth, hh = cv.clientHeight, d = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1))), g;
+      if (!w || !hh || (w === W && hh === H && d === dpr && bg)) return;
+      try {
+        W = w; H = hh; dpr = d; cv.width = W * dpr; cv.height = H * dpr;
+        bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height; g = bg.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        P.begin(g, dpr, 0, dpr);
+        cutTag(g, M, M - 1, W - M * 2, H - M * 2, body, { seed: 61, under: A.pal.coral, dx: 2, dy: 3, ring: 0, shade: plum() });
+        P.dry(g, [M + 6, H - M - 4.6, W / 2, H - M - 5.2, W - M - 6, H - M - 5.8], 1.2, dark, { seed: 62, den: 'dry', a: 0.6 });   // the stand's tag has this stroke along its foot too
+        P.end();
+        draw();
+      } catch (e) { bg = null; warn('priceTag', e); bar.price.classList.remove('has-tag'); }
+    }
+    bar.price.insertBefore(cv, bar.price.firstChild);
+    bar.price.classList.add('has-tag');
+    new ResizeObserver(bake).observe(cv);
+    new MutationObserver(draw).observe(out, { childList: true, characterData: true, subtree: true });
   }
 
   /** The first goal not reached yet ('Next: Lunch rush 14/25'), hidden once every goal is done. Runs on sales, not per frame.
@@ -602,6 +659,11 @@
       bar.pot.el.classList.toggle('is-empty', n === 0);
       bar.pot.n = n;
     }
+
+    // after dusk the street is violet: the stationery steps back with it (css/ui.css tones its paper by #game[data-light]).
+    // Paint.light is the scene's own clock, so the bar turns on the frame the town does. 2 = dusk, 3 = night, else no mark.
+    n = SS.Paint && SS.Paint.light && SS.env ? SS.Paint.light(SS.env).q : 0;
+    if (dv.lq !== n) { dv.lq = n; if (n >= 2) R.game.setAttribute('data-light', n); else R.game.removeAttribute('data-light'); }
 
     n = (s.settings && s.settings.speed) || 1;
     if (dv.sp !== n) {
