@@ -1,13 +1,12 @@
 /* Squeeze Street — screens.js
- * The two big phase screens (morning prep, end-of-day results) rendered into #sheet,
- * and the shop / map / goals modals. Reads SS.state, calls SS.Sim, never owns game rules.
- * Prep is built once per morning and then patched in place, so steppers keep focus and
- * hold-to-repeat keeps working while the numbers around them change.
+ * The sheet (#sheet) and the end-of-day results rendered into it, and the shop / map / goals modals.
+ * The other phase screen, morning prep, is in js/screens-prep.js. Reads SS.state, calls SS.Sim, never owns game rules.
  *
- * SS.Screens = { init(), open(name, opt), franchise(), seal(n, top, bottom) }
+ * SS.Screens = { init(), open(name, opt), franchise(), seal(n, top, bottom), kit }
  *   name: 'shop' | 'map' | 'goals' (opt.chapter 1 | 2) | 'dealer' (Dex the Dealer) | 'campaign' | 'custom' | 'franchise' (Franchise HQ) | 'legal'
  *   franchise(): ask, then SS.Sim.franchise(); the opening ceremony runs on the 'franchise' event (an overlay in #ui)
  * The goals modal also has a Regulars tab and the two goal chapters; the results card links to it.
+ *   kit: the helpers and the sheet shared with js/screens-prep.js, which loads right after this file (the list is at the bottom)
  */
 (function () {
   'use strict';
@@ -16,7 +15,6 @@
   var D = SS.DATA, h = SS.h;
 
   var sheet = null, body = null, foot = null;
-  var prep = null;        // live references for the prep screen
   var res = null;         // live references and reveal state for the results screen
   var modal = null;       // { name, close, refresh }
   var shopTab = 'upgrades';
@@ -48,31 +46,9 @@
   function dex() { var S = sim(); var d = S && S.dealerInfo ? safe('dealerInfo', S.dealerInfo) : null; return d && Array.isArray(d.offers) ? d : null; }
   function boostDef(id) { return (D.boosts && D.byId(D.boosts, id)) || null; }
   function kindName(k) { return D.kinds[k] ? D.kinds[k].name : 'Customer'; }
-  function hasLimited(d) { return !!d && d.present && d.offers.some(function (o) { return o.kind !== 'boost' && !o.sold; }); }   // a limited flavor or item
-  var DEX_WAIT = 6000;    // ms: his Deals button never waits on his entrance longer than this
-  /** ms on the scene's clock: it stops with the frames (hidden tab, slow phone) just as his show does */
-  function sceneMs() { return SS.env ? SS.env.t * 1000 : Date.now(); }
-  /** Dex has finished setting up in the scene (his 'ready' came, or actors.js cannot say, or his show is running too long) */
-  function dexSetUp() {
-    var A = SS.Actors;
-    if (!A || typeof A.dealerReady !== 'function' || (prep && sceneMs() - prep.t0 >= DEX_WAIT)) return true;
-    try { return !!A.dealerReady(); } catch (e) { return true; }
-  }
   /** a boost's icon on a disc of its own colour */
   function boostDot(b, c) { return h('span', { class: 'boost-dot' + (c ? ' ' + c : ''), style: 'background:' + mixHex(b.color, '#ffffff', 0.45), html: SS.icon(b.icon) }); }
 
-  var WX_NOTE = {
-    sunny: 'Good lemonade weather. Expect a steady crowd all day.',
-    heatwave: 'Scorching. Everyone will be thirsty, so stock up and pack extra ice.',
-    cloudy: 'Grey and mild. Fewer people out, and they are not as thirsty.',
-    rainy: 'Wet. Less than half the usual crowd, so buy light.',
-    storm: 'Stormy. Hardly anyone will be out. Buy very little today.'
-  };
-  var SAID = {
-    great: 'it was just right', sour: 'a bit sour', sweet: 'a bit too sweet', watery: 'a bit watery', warm: 'not cold enough',
-    pricey: 'too pricey', cheap: 'what a bargain', slow: 'the line was too slow', quiet: 'hardly anything. It was a quiet day'
-  };
-  var RUNS_OUT = { lemons: 'Lemons run out first', sugar: 'Sugar runs out first', ice: 'Ice runs out first', cups: 'Cups run out first' };
   var HOURS = ['9am', '10am', '11am', '12pm', '1pm', '2pm', '3pm', '4pm', '5pm'];
 
   /* ------------------------------------------------------------------ *
@@ -92,7 +68,7 @@
   }
   function hideSheet() {
     stopReveal();
-    prep = null; res = null;
+    K.dropPrep(); res = null;
     if (!sheet) return;
     sheet.hidden = true;
     sheet.classList.remove('prep-sheet-in', 'res-sheet-in');
@@ -107,7 +83,7 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * PREP
+   * PREP is in screens-prep.js. These three stay: other screens use them too.
    * ------------------------------------------------------------------ */
   function mixHex(hex, to, t) {
     var a = parseInt(String(hex).replace('#', ''), 16), b = parseInt(to.replace('#', ''), 16);
@@ -116,337 +92,9 @@
     return 'rgb(' + r + ',' + g + ',' + bl + ')';
   }
 
-  /* The little glass: liquid colour follows the flavor, slices follow lemons, cubes follow ice, specks follow sugar. */
-  function buildGlass() {
-    var INK = '#1b1f3b', s = '', i;
-    var cubes = [[34, 44, -12], [56, 40, 8], [74, 47, 20], [44, 62, 14], [65, 63, -9]];
-    var slices = [[50, 104], [71, 90], [60, 121], [41, 82]];
-    s += '<svg class="prep-glass-svg" viewBox="0 0 120 150" aria-hidden="true">' +
-      '<defs><clipPath id="prep-glass-clip"><path d="M23 22 L33 130 Q34 138 42 138 L78 138 Q86 138 87 130 L97 22 Z"/></clipPath></defs>' +
-      '<ellipse cx="60" cy="144" rx="38" ry="5" fill="' + INK + '" opacity=".14"/>' +
-      '<g transform="rotate(13 78 70)"><rect x="73" y="-2" width="10" height="128" rx="5" fill="#ff6257" stroke="' + INK + '" stroke-width="3"/>' +
-      '<path d="M73 14h10M73 30h10M73 46h10" stroke="#fff" stroke-width="4"/></g>' +
-      '<path d="M19 14 L30 131 Q31 142 42 142 L78 142 Q89 142 90 131 L101 14 Z" fill="#f4fbff"/>' +
-      '<g clip-path="url(#prep-glass-clip)"><g class="prep-glass-liq">' +
-      '<rect class="prep-glass-fill" x="14" y="36" width="92" height="110"/>' +
-      '<rect class="prep-glass-deep" x="14" y="112" width="92" height="34" opacity=".5"/>';
-    for (i = 0; i < 12; i++) s += '<circle class="prep-glass-bit prep-glass-speck" cx="' + (39 + (i * 17) % 43) + '" cy="' + (133 - (i * 7) % 12) + '" r="2" fill="#fff"/>';
-    for (i = 0; i < slices.length; i++) {
-      s += '<g transform="translate(' + slices[i][0] + ' ' + slices[i][1] + ')"><g class="prep-glass-bit prep-glass-slice">' +
-        '<circle r="11" fill="#ffd83d" stroke="' + INK + '" stroke-width="2.5"/><circle r="7" fill="#fff6b0"/>' +
-        '<path d="M0 -7V7M-6 -3.5L6 3.5M-6 3.5L6 -3.5" stroke="#f2ae00" stroke-width="1.6" stroke-linecap="round"/></g></g>';
-    }
-    for (i = 0; i < cubes.length; i++) {
-      s += '<g transform="translate(' + cubes[i][0] + ' ' + cubes[i][1] + ') rotate(' + cubes[i][2] + ')"><g class="prep-glass-bit prep-glass-cube">' +
-        '<rect x="-9" y="-9" width="18" height="18" rx="5" fill="#fff" fill-opacity=".8" stroke="' + INK + '" stroke-width="2.5"/>' +
-        '<path d="M-4 -4h4" stroke="' + INK + '" stroke-opacity=".3" stroke-width="2.5" stroke-linecap="round"/></g></g>';
-    }
-    s += '<rect x="14" y="36" width="92" height="5" fill="#fff" opacity=".5"/></g></g>' +
-      '<path d="M19 14 L30 131 Q31 142 42 142 L78 142 Q89 142 90 131 L101 14 Z" fill="none" stroke="' + INK + '" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M31 30 L38 112" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".75"/>' +
-      '<g transform="translate(26 15)"><g class="prep-glass-bit prep-glass-wedge"><path d="M-13 0A13 13 0 0 1 13 0Z" fill="#ffd83d" stroke="' + INK + '" stroke-width="2.5" stroke-linejoin="round"/>' +
-      '<path d="M-8 -1A8 8 0 0 1 8 -1Z" fill="#fff6b0"/></g></g></svg>';
-    var name = h('span', { class: 'prep-glass-name' });
-    var el = h('div', { class: 'prep-glass' }, h('div', { class: 'prep-glass-art', html: s }), name);
-    var svg = el.querySelector('svg'), liq = el.querySelector('.prep-glass-liq');
-    var qs = function (q) { return Array.prototype.slice.call(el.querySelectorAll(q)); };
-    var eCubes = qs('.prep-glass-cube'), eSlices = qs('.prep-glass-slice'), eSpecks = qs('.prep-glass-speck'), eWedge = qs('.prep-glass-wedge')[0];
-    var last = '';
-    el.update = function (recipe, flavor) {
-      var lem = num(recipe.lemons), sug = num(recipe.sugar), ice = num(recipe.ice), key = lem + '|' + sug + '|' + ice + '|' + flavor.id;
-      if (key === last) return;
-      var t = SS.clamp((lem - D.recipe.lemons.min) / Math.max(1, D.recipe.lemons.max - D.recipe.lemons.min), 0, 1);
-      svg.style.setProperty('--liq', mixHex(flavor.color, '#ffffff', 0.6 * (1 - t)));
-      svg.style.setProperty('--liq-deep', mixHex(flavor.color, '#7a4a12', 0.08 + 0.3 * t));
-      var nSl = SS.clamp(Math.round(lem / 3), 1, eSlices.length);
-      eSlices.forEach(function (e, i) { cls(e, 'is-on', i < nSl); });
-      eCubes.forEach(function (e, i) { cls(e, 'is-on', i < ice); });
-      eSpecks.forEach(function (e, i) { cls(e, 'is-on', i < sug); });
-      cls(eWedge, 'is-on', lem >= 8);
-      txt(name, flavor.name);
-      if (last) restart(liq, 'prep-slosh');
-      last = key;
-    };
-    return el;
-  }
-
-  function buildPrep(st) {
-    var S = sim();
-    prep = { st: st, day: st.day, items: {}, rec: {}, flavorKey: '', t0: sceneMs() };
-    body.textContent = ''; foot.textContent = '';
-
-    /* header */
-    prep.loc = h('button', { class: 'chip prep-loc', type: 'button', title: 'Change where you set up', onclick: function () { SS.sfx('click'); open('map'); } });
-    var head = h('header', { class: 'prep-head prep-in', style: '--i:0' },
-      h('div', { class: 'prep-head-main' }, h('span', { class: 'label prep-day' }, 'Day ' + int(st.day)), h('h2', { class: 'display prep-title' }, 'Morning prep')),
-      prep.loc);
-
-    /* forecast + news */
-    var fc = st.forecast || {}, type = D.weather[fc.type] ? fc.type : 'sunny', wx = D.weather[type], conf = SS.clamp(num(fc.confidence) || 0.8, 0, 1);
-    var forecast = h('section', { class: 'panel prep-forecast prep-wx--' + type + ' prep-in', style: '--i:1' },
-      h('div', { class: 'prep-forecast-ico', html: SS.icon(wx.icon) }),
-      h('div', { class: 'prep-forecast-main' },
-        h('span', { class: 'label' }, 'Today\'s forecast'),
-        h('div', { class: 'prep-forecast-row' },
-          h('strong', { class: 'display prep-forecast-name' }, wx.name),
-          h('span', { class: 'display num prep-forecast-temp' }, SS.fmtTemp(num(fc.temp) || wx.temp[0])),
-          h('span', { class: 'chip prep-forecast-sure' }, 'about ' + Math.round(conf * 100) + '% sure')),
-        h('p', { class: 'prep-forecast-note' }, WX_NOTE[type] + (conf < 0.65 ? ' The forecast is shaky, so keep a little cash back.' : ''))));
-    var ev = st.event, news = !ev ? null : h('section', { class: 'panel prep-news prep-in', style: '--i:2' },
-      h('div', { class: 'prep-news-ico', html: SS.icon(ev.icon || 'newspaper') }),
-      h('div', { class: 'prep-news-main' }, h('span', { class: 'label' }, 'Today\'s news'), h('strong', { class: 'prep-news-title' }, ev.title || 'Something is up'), h('p', { class: 'prep-news-desc' }, ev.desc || '')));
-
-    /* market */
-    prep.cartTotal = h('span', { class: 'chip chip--lemon num prep-cart-total' });
-    var items = h('div', { class: 'panel prep-items' });
-    D.itemOrder.forEach(function (id) {
-      var it = D.items[id], row = {}, price = num(st.market && st.market[id]) || it.base, ratio = price / it.base;
-      row.price = price;
-      row.stepper = SS.stepper({ value: num(st.cart && st.cart[id]), min: 0, max: 99, step: 1, label: 'packs of ' + it.name.toLowerCase(),
-        onChange: function (v) { if (S && S.setCart) S.setCart(id, v); patchPrep(); } });
-      row.stock = h('b', { class: 'num' });
-      row.add = h('span', { class: 'num prep-item-add' });
-      row.sub = h('span', { class: 'num prep-item-sub' });
-      var chip = ratio <= 0.88 ? h('span', { class: 'chip chip--good prep-item-chip', title: Math.round((1 - ratio) * 100) + '% under the usual price' }, 'Cheap')
-        : ratio >= 1.18 ? h('span', { class: 'chip chip--bad prep-item-chip', title: Math.round((ratio - 1) * 100) + '% over the usual price' }, 'Pricey') : null;
-      row.el = h('div', { class: 'prep-item' },
-        h('div', { class: 'prep-item-info' },
-          h('div', { class: 'prep-item-top' }, h('span', { class: 'prep-item-ico', html: SS.icon(it.icon) }), h('strong', { class: 'prep-item-name' }, it.name), chip),
-          h('div', { class: 'prep-item-price' }, h('b', { class: 'num' }, money(price)), ' for ' + it.pack + ' ' + plural(it.pack, it.unit)),
-          h('div', { class: 'prep-item-stock' }, 'In the pantry ', row.stock, ' ', row.add)),
-        h('div', { class: 'prep-item-buy' }, row.stepper, row.sub));
-      prep.items[id] = row;
-      items.append(row.el);
-    });
-    var market = h('section', { class: 'prep-sec prep-market prep-in', style: '--i:3', 'data-tut': 'market' }, secHead('Market', 'shop', prep.cartTotal), items);
-
-    /* recipe */
-    prep.glass = buildGlass();
-    var recRows = h('div', { class: 'prep-rec-rows' });
-    ['lemons', 'sugar', 'ice'].forEach(function (key) {
-      var d = D.recipe[key];
-      var stepper = SS.stepper({ value: num(st.recipe && st.recipe[key]), min: d.min, max: d.max, step: d.step, label: d.label.toLowerCase() + ' ' + d.per,
-        onChange: function (v) { if (S && S.setRecipe) S.setRecipe(key, v); patchPrep(); } });
-      prep.rec[key] = stepper;
-      recRows.append(h('div', { class: 'prep-rec-row' },
-        h('span', { class: 'prep-rec-ico', html: SS.icon(D.items[key].icon) }),
-        h('div', { class: 'prep-rec-text' }, h('strong', null, d.label), h('span', { class: 'prep-rec-per' }, d.per)),
-        stepper));
-    });
-    prep.flavors = h('div', { class: 'prep-flavors', role: 'group', 'aria-label': 'Flavor', hidden: true });
-    var last = st.lastResult, top = last && SAID[last.topFeedback] ? last.topFeedback : null, priceHint = top === 'pricey' || top === 'cheap';
-    function hint() {
-      return h('div', { class: 'prep-hint' }, I(top === 'great' ? 'faceHappy' : 'info'),
-        h('p', null, h('strong', null, 'Yesterday people said: ' + SAID[top] + '.'), last.advice ? ' ' + last.advice : ''));
-    }
-    var recipe = h('section', { class: 'prep-sec prep-recipe prep-in', style: '--i:4', 'data-tut': 'recipe' }, secHead('Recipe', 'recipe'),
-      h('div', { class: 'panel prep-rec' }, prep.glass, recRows), prep.flavors, top && !priceHint ? hint() : null);
-
-    /* price */
-    prep.price = SS.stepper({ value: num(st.price) || D.price.start, min: D.price.min, max: D.price.max, step: D.price.step, fmt: money, label: 'price per cup',
-      onChange: function (v) { if (S && S.setPrice) S.setPrice(v); patchPrep(); } });
-    prep.price.classList.add('prep-price-stepper');
-    prep.cpc = h('b', { class: 'num' }); prep.ppc = h('b', { class: 'num' });
-    var price = h('section', { class: 'prep-sec prep-price prep-in', style: '--i:5', 'data-tut': 'price' }, secHead('Price per cup', 'tag'),
-      h('div', { class: 'panel prep-price-box' }, prep.price,
-        h('dl', { class: 'prep-price-stats' },
-          h('div', null, h('dt', null, 'Costs you'), h('dd', null, prep.cpc, ' a cup')),
-          h('div', null, h('dt', null, 'You keep'), h('dd', null, prep.ppc, ' a cup')))),
-      top && priceHint ? hint() : null);
-
-    /* summary */
-    prep.cups = h('strong', { class: 'display num prep-sum-n' }, '0');
-    prep.cupsWord = h('strong', null, 'cups you can make');
-    prep.limit = h('span', { class: 'prep-sum-limit' });
-    prep.sumCost = h('dd', { class: 'num' }); prep.sumRentL = h('dt'); prep.sumRent = h('dd', { class: 'num' }); prep.sumLeft = h('dd', { class: 'num' });
-    prep.sumTruckL = h('dt'); prep.sumTruck = h('dd', { class: 'num' }); prep.sumTruckRow = h('div', { hidden: true }, prep.sumTruckL, prep.sumTruck);
-    prep.boosts = h('div', { class: 'prep-boosts', role: 'list', 'aria-label': 'Boosts working for you today', hidden: true });
-    var sum = h('section', { class: 'well prep-sum prep-in', style: '--i:6' },
-      h('div', { class: 'prep-sum-cups' }, h('span', { class: 'prep-sum-ico', html: SS.icon('pitcher') }), prep.cups, h('div', { class: 'prep-sum-text' }, prep.cupsWord, prep.limit)),
-      h('dl', { class: 'prep-sum-rows' },
-        h('div', null, h('dt', null, 'Shopping'), prep.sumCost),
-        h('div', null, prep.sumRentL, prep.sumRent),
-        prep.sumTruckRow,
-        h('div', { class: 'prep-sum-total' }, h('dt', null, 'Cash left after'), prep.sumLeft)),
-      prep.boosts);
-
-    // day 1 with a cart that can open the stand: shopping and recipe fold away, so the first screen is the forecast, the price and Open
-    var info0 = S && S.prepInfo ? safe('prepInfo', S.prepInfo) : null;
-    var more = st.day === 1 && info0 && info0.canStart ?h('details', { class: 'prep-more prep-in', style: '--i:3', ontoggle: function () { SS.sfx('click'); } },
-      h('summary', { class: 'prep-more-sum' }, I('check', 'prep-more-ico'), h('span', null, h('b', null, 'Shopping and recipe: ready'), ' (tap to change)')),
-      market, recipe) : null;
-    if (more) [market, recipe].forEach(function (s) { s.removeAttribute('data-tut'); });   // coach tips must not point into the closed fold
-    body.append(h('div', { class: 'prep' }, head,
-      h('div', { class: 'prep-cols' }, h('div', { class: 'prep-col' }, forecast, news, more || market), h('div', { class: 'prep-col' }, more ? null : recipe, price, sum))));
-    prep.truck = safe('truck card', truckPrepSlot);
-    if (prep.truck) (news || forecast).after(prep.truck.el);
-
-    /* footer */
-    prep.reasonText = h('span', { class: 'prep-reason-text' });
-    prep.reasonIco = h('span', { class: 'prep-reason-ico' });
-    // broke at a spot with rent: one tap moves the stand to the free spot the sim names
-    prep.move = h('button', { class: 'btn btn--go btn--sm prep-move', type: 'button', hidden: true, onclick: function () {
-      var r = S && S.setLocation && prep.moveTo ? safe('setLocation', function () { return S.setLocation(prep.moveTo); }) : null;
-      if (r && r.ok) { SS.sfx('click'); setTimeout(function () { if (!prep.go.disabled) prep.go.focus(); }, 0); }   // the button hides itself: keep focus on the card
-      else if (r && SS.UI && SS.UI.toast) SS.UI.toast(r.reason, 'bad', 'warning');
-    } }, I('locStreet'), prep.moveText = h('span'));
-    prep.reason = h('p', { class: 'prep-reason', role: 'status' }, prep.reasonIco, prep.reasonText, prep.move);
-    prep.go = h('button', { class: 'btn btn--go btn--lg prep-go', type: 'button', 'data-tut': 'open', onclick: function () {
-      var r = S && S.startDay ? S.startDay() : null;
-      if (r && r.ok === false && prep) { SS.sfx('error'); patchPrep(); prep.reason.classList.add('is-bad'); restart(prep.reason, 'prep-shake'); }
-    } }, h('span', { class: 'prep-go-long' }, 'Open for business'), h('span', { class: 'prep-go-short' }, 'Open!'));
-    prep.deals = navBtn('dealer', 'Deals', 'dealer');
-    prep.deals.classList.add('prep-deals');
-    prep.deals.setAttribute('data-tut', 'deals');
-    prep.deals.hidden = true;
-    prep.deals.append(h('i', { class: 'prep-deals-badge', 'aria-hidden': 'true' }));
-    prep.shop = navBtn('shop', 'Shop', 'shop');
-    prep.shop.setAttribute('data-tut', 'shop');
-    prep.foot = h('div', { class: 'prep-foot' }, h('div', { class: 'prep-foot-in' }, prep.reason,
-      h('div', { class: 'prep-foot-row' }, prep.shop, navBtn('map', 'Map', 'map'), navBtn('custom', 'Style', 'brush'), prep.deals, prep.go)));
-    foot.append(prep.foot);
-
-    patchPrep();
-    prep.live = true;                                       // from here on, Dex's button arrives with a flourish
-    dexLate(prep);                                          // in case his 'ready' never comes
-    showSheet('dock');
-  }
-
-  /** look again every 500 ms until his 'ready' or DEX_WAIT has run on the scene's clock */
-  function dexLate(p) { setTimeout(function () { if (prep !== p) return; if (dexSetUp()) onChange(); else dexLate(p); }, 500); }
-
-  function renderFlavors(st) {
-    var owned = D.flavors.filter(function (f) { return st.flavors && st.flavors.indexOf(f.id) >= 0; });
-    var key = owned.map(function (f) { return f.id; }).join(',') + '|' + st.flavor;
-    if (key === prep.flavorKey) return;
-    prep.flavorKey = key;
-    prep.flavors.textContent = '';
-    prep.flavors.hidden = owned.length < 2;
-    if (owned.length < 2) return;
-    prep.flavors.append(h('span', { class: 'label prep-flavors-l' }, 'Flavor'));
-    owned.forEach(function (f) {
-      var on = f.id === st.flavor;
-      prep.flavors.append(h('button', { class: 'prep-flavor' + (on ? ' is-on' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false',
-        onclick: function () { var S = sim(); SS.sfx('click'); if (S && S.setFlavor) S.setFlavor(f.id); patchPrep(); } },
-        tinted('drink', f.color, 'prep-flavor-ico'), f.name));
-    });
-  }
-
-  function patchPrep() {
-    var st = SS.state, S = sim();
-    if (!prep || !st || st.phase !== 'prep' || !st.market) return;
-    var info = (S && S.prepInfo && safe('prepInfo', S.prepInfo)) ||
-      { cost: 0, cashAfter: num(st.cash), rent: 0, stockAfter: {}, maxCups: 0, limiting: 'lemons', costPerCup: 0, canStart: false, reason: 'The stand is not ready yet.' };
-    var loc = D.byId(D.locations, st.location) || D.locations[0];
-
-    if (prep.locKey !== loc.id) {
-      prep.locKey = loc.id;
-      prep.loc.textContent = '';
-      prep.loc.append(I('loc' + loc.id.charAt(0).toUpperCase() + loc.id.slice(1)), h('span', null, loc.name));
-    }
-
-    D.itemOrder.forEach(function (id) {
-      // the stand's budget: the truck's rent is not held back, the summary says when the cart leaves it parked
-      var row = prep.items[id], it = D.items[id], cart = num(st.cart[id]), more = Math.floor((info.cashAfter + (info.truckShut ? 0 : num(info.truckRent)) + 1e-6) / row.price);
-      var max = SS.clamp(cart + more, cart, 99);
-      row.stepper.set(cart, max);
-      txt(row.stock, int(Math.floor(num(st.stock[id]) + 1e-9)));
-      txt(row.add, cart > 0 ? '+' + int(cart * it.pack) : '');
-      var broke = max <= cart && cart < 99;
-      txt(row.sub, cart > 0 ? int(cart) + ' ' + plural(cart, 'pack') + ' · ' + money(cart * row.price) : broke ? 'Not enough cash' : 'packs to buy');
-      cls(row.sub, 'is-on', cart > 0);
-      cls(row.sub, 'is-broke', broke && cart === 0);
-      cls(row.el, 'is-in-cart', cart > 0);
-    });
-    txt(prep.cartTotal, info.cost > 0 ? 'Cart ' + money(info.cost) : 'Cart is empty');
-    cls(prep.cartTotal, 'chip--lemon', info.cost > 0);
-
-    ['lemons', 'sugar', 'ice'].forEach(function (key) { if (prep.rec[key].get() !== st.recipe[key]) prep.rec[key].set(num(st.recipe[key])); });
-    var flavor = D.byId(D.flavors, st.flavor) || D.flavors[0];
-    prep.glass.update(st.recipe, flavor);
-    renderFlavors(st);
-
-    if (Math.abs(prep.price.get() - st.price) > 1e-9) prep.price.set(num(st.price));
-    var keep = Math.round((st.price - info.costPerCup) * 100) / 100;
-    txt(prep.cpc, money(info.costPerCup));
-    txt(prep.ppc, money(keep));
-    cls(prep.ppc, 'good', keep > 0); cls(prep.ppc, 'bad', keep <= 0);
-
-    var item = D.items[info.limiting] || D.items.lemons;
-    SS.countTo(prep.cups, info.maxCups, { fmt: int, ms: 260, from: 0 });
-    txt(prep.cupsWord, plural(info.maxCups, 'cup') + ' you can make');
-    txt(prep.limit, info.maxCups > 0 ? RUNS_OUT[info.limiting] || '' : 'You need ' + item.name.toLowerCase() + ' first');
-    cls(prep.cups, 'is-zero', info.maxCups < 1);
-    txt(prep.sumCost, info.cost > 0 ? '-' + money(info.cost) : money(0));
-    txt(prep.sumRentL, 'Rent at ' + loc.name);
-    txt(prep.sumRent, info.rent > 0 ? '-' + money(info.rent) : 'Free');
-    prep.sumTruckRow.hidden = !(num(info.truckRent) > 0);
-    txt(prep.sumTruckL, 'Truck rent in ' + (info.truckCity || 'town'));
-    txt(prep.sumTruck, info.truckShut ? 'Short: it stays shut' : '-' + money(num(info.truckRent)));
-    cls(prep.sumTruck, 'bad', !!info.truckShut);
-    txt(prep.sumLeft, money(info.cashAfter));
-    cls(prep.sumLeft, 'bad', info.cashAfter < -0.004);
-
-    prep.go.disabled = !info.canStart;
-    // an empty cart is where every morning starts, not a mistake: a calm nudge. Red is kept for an Open press that fails.
-    // "none" only when stock is the one thing missing: short on rent or an over-budget cart keeps the sim's own words (e.g. "set up on Maple Street")
-    var why = info.reason || 'Not ready yet.', ly = st.lastResult;
-    var ok = !!info.canStart, none = !ok && info.maxCups < 1 && info.cashAfter > -0.005 && why.indexOf('it is free') < 0;   // broke after rent: the sim names the free spot
-    var want = ok && ly && ly.day === st.day - 1 ? Math.round(num(ly.cups) + num(ly.people && ly.people.soldout)) : 0;   // yesterday's cups plus sold-out turn-aways
-    // judged against today's forecast and spot, so a stormy morning after a sunny day never asks for more stock
-    var k = want > 0 ? Math.min(1, pull((st.forecast || {}).type, st.location) / pull(ly.weather && ly.weather.type, ly.location)) : 0;
-    var low = want > 0 && info.maxCups < 0.8 * want * k;
-    var msg = none ? 'Add ' + item.name.toLowerCase() + ' to your cart to open.' + (why.indexOf('Cancelling') >= 0 ? why.slice(why.indexOf('Cancelling')) : '')   // keep sim's truck fuel hint
-      : !ok ? why
-      : low ? 'Only ' + int(info.maxCups) + ' ' + plural(info.maxCups, 'cup') + '. About ' + int(want) + ' people wanted one yesterday, so you may sell out early.'
-      : int(info.maxCups) + ' ' + plural(info.maxCups, 'cup') + ' ready to sell at ' + money(st.price) + ' each.';
-    var ico = none ? item.icon : ok && !low ? 'check' : 'warning';
-    if (prep.reasonKey !== ico) { prep.reasonKey = ico; prep.reasonIco.innerHTML = SS.icon(ico); }
-    if (prep.reasonText._t !== msg) cls(prep.reason, 'is-bad', false);
-    txt(prep.reasonText, msg);
-    var mv = !ok && info.move && info.move !== st.location ? D.byId(D.locations, info.move) : null;
-    prep.moveTo = mv ? mv.id : ''; prep.move.hidden = !mv;
-    if (mv) txt(prep.moveText, 'Move to ' + mv.name);
-    cls(prep.reason, 'is-ok', ok && !low);
-    cls(prep.reason, 'is-warn', low || (!ok && !none));
-    patchPrepDex(st);
-    shopGlow(prep.shop);
-    if (prep.truck) safe('truck card', prep.truck.refresh);
-  }
   /** the Shop button glows gently until the first upgrade is bought (while one is affordable) */
   function firstUp() { var U = SS.UI; return !!(U && U.firstUpgrade && safe('firstUpgrade', U.firstUpgrade)); }
   function shopGlow(b) { if (b) { var on = firstUp(); cls(b, 'is-glow', on); b.setAttribute('aria-label', on ? 'Shop. You can afford your first upgrade' : 'Shop'); } }
-
-  /** how many buyers a spot draws in that weather, relative (the sim's crowd scales with traffic, and buying with thirst) */
-  function pull(wx, loc) { var w = D.weather[wx], l = D.byId(D.locations, loc); return w && l ? w.traffic * w.thirst * l.traffic : 0; }
-
-  /** the Deals button (with a badge while a limited edition is unsold) and today's boost chips */
-  function patchPrepDex(st) {
-    var d = dex(), here = !!(d && d.present), lim = hasLimited(d), show = here && (!prep.deals.hidden || dexSetUp());   // once in, it stays in
-    if (prep.deals.hidden === show) {
-      prep.deals.hidden = !show;
-      if (show && prep.live) dealsArrive(prep.deals);
-    }
-    cls(prep.deals, 'has-limited', lim);
-    prep.deals.setAttribute('aria-label', lim ? 'Dex\'s deals. A limited edition is in today' : 'Dex\'s deals');
-    cls(prep.foot, 'has-deals', here);
-    var act = ((d && d.active) || st.boosts || []).filter(boostDef), key = act.join(',');
-    if (prep.boostKey === key) return;
-    prep.boostKey = key;
-    prep.boosts.textContent = '';
-    prep.boosts.hidden = !act.length;
-    act.forEach(function (id) {
-      var b = boostDef(id);
-      prep.boosts.append(h('span', { class: 'chip prep-boost', role: 'listitem', title: b.desc }, boostDot(b), h('span', null, b.name + ' · today')));
-    });
-  }
-  /** Dex is set up: his button springs into the footer with a glow ring (CSS) and a few twinkles on the FX layer */
-  function dealsArrive(b) {
-    restart(b, 'is-arriving');
-    setTimeout(function () { b.classList.remove('is-arriving'); }, 1500);
-    if (SS.reduced()) return;
-    setTimeout(function () { if (b.isConnected && !b.hidden && !document.querySelector('#modal-root > *')) burstAt(b, 'twinkle', 9, 1.5); }, 330);
-  }
 
   /* ------------------------------------------------------------------ *
    * RESULTS
@@ -772,17 +420,17 @@
     var st = SS.state, to = st ? st.phase : 'title';
     if (!sheet) return;
     if (st && to === 'prep' && st.market) {
-      if (prep && prep.st === st && prep.day === st.day && !sheet.hidden) patchPrep();
-      else { res = (stopReveal(), null); safe('prep screen', function () { buildPrep(st); }); }
+      if (K.prepIs(st) && !sheet.hidden) K.patchPrep();
+      else { res = (stopReveal(), null); safe('prep screen', function () { K.buildPrep(st); }); }
     } else if (st && to === 'results') {
-      if (!(res && res.st === st && res.raw === st.lastResult && !sheet.hidden)) { prep = null; safe('results screen', function () { buildResults(st); }); }
+      if (!(res && res.st === st && res.raw === st.lastResult && !sheet.hidden)) { K.dropPrep(); safe('results screen', function () { buildResults(st); }); }
     } else hideSheet();
     if (modal) safe('modal refresh', modal.refresh);
   }
   function onChange() {
     var st = SS.state;
     if (!st) return;
-    if (st.phase === 'prep') safe('prep patch', patchPrep);
+    if (st.phase === 'prep') safe('prep patch', K.patchPrep);
     else if (st.phase === 'results') safe('results patch', patchResults);
     if (modal) safe('modal refresh', modal.refresh);
   }
@@ -1520,7 +1168,7 @@
       'Squeeze Street does not collect, sell or share any personal information. There are no accounts, ads, analytics or trackers in the game.',
       'Your progress and settings are saved only in your browser\'s local storage, on your own device. Starting a new game or clearing your browser data deletes them.',
       'The game does not send anything over the internet. Everything it needs, including its fonts, comes with the game.',
-      'If you play on a game website such as CrazyGames, that website\'s own privacy policy covers what it collects, such as accounts, ads and cloud saves.',
+      'If you play on a game website, that website\'s own privacy policy covers what it collects, such as accounts, ads and cloud saves.',
       'If this policy changes, the new version and its date will appear here.'
     ]],
     ['Terms & Conditions', [
@@ -3050,13 +2698,26 @@
     return true;
   }
 
+  /* What this file shares with the screens split out of it (screens-prep.js so far), as SS.Screens.kit.
+   * To share one more helper, add its name here and take it at the top of the other file (var x = K.x).
+   * body and foot join in init(); the other file hangs its own functions on the kit when it loads
+   * (buildPrep, patchPrep, prepIs, dropPrep), and they are only ever called after init(). */
+  var K = {
+    sim: sim, I: I, money: money, int: int, num: num, plural: plural, txt: txt, cls: cls, restart: restart, safe: safe,
+    tinted: tinted, burstAt: burstAt, mixHex: mixHex, dex: dex, boostDef: boostDef, boostDot: boostDot,
+    showSheet: showSheet, navBtn: navBtn, secHead: secHead, shopGlow: shopGlow, truckPrepSlot: truckPrepSlot, open: open, onChange: onChange,
+    body: null, foot: null
+  };
+
   SS.Screens = {
+    kit: K,
     carWash: carWash,
     init: function () {
       sheet = document.getElementById('sheet');
       if (!sheet) return;
       body = sheet.querySelector('.sheet-body') || sheet.appendChild(h('div', { class: 'sheet-body' }));
       foot = sheet.querySelector('.sheet-foot') || sheet.appendChild(h('div', { class: 'sheet-foot' }));
+      K.body = body; K.foot = foot;
       SS.on('phase', onPhase);
       ['cart', 'recipe', 'price', 'cash', 'gift', 'rescue', 'daily:claim', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
         'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend', 'item:get', 'item:swap', 'item:exchange']
