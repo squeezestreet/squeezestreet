@@ -489,8 +489,8 @@
    * copy per layer. A band is repainted when it has slid a margin's worth, when its colours move a visible step or when
    * the cover changes. */
   var CLOUDS = [
-    { y0: 0.76, y1: 0.93, size: 0.4, speed: 0.3, haze: 0.5, seed: 11 },       // y0..y1: where the flat bases sit, 0 top .. 1 horizon
-    { y0: 0.5, y1: 0.7, size: 0.68, speed: 0.55, haze: 0.22, seed: 23 },
+    { y0: 0.76, y1: 0.93, size: 0.4, speed: 0.3, haze: 0.38, seed: 11 },       // y0..y1: where the flat bases sit, 0 top .. 1 horizon
+    { y0: 0.5, y1: 0.7, size: 0.68, speed: 0.55, haze: 0.12, seed: 23 },
     { y0: 0.26, y1: 0.46, size: 1.0, speed: 1.0, haze: 0, seed: 37 },
     { y0: 0.36, y1: 0.46, size: 1.25, speed: 0.8, haze: 0.12, seed: 53, deck: 1 },
     { y0: 0.16, y1: 0.24, size: 1.6, speed: 1.15, haze: 0, seed: 71, deck: 1 },
@@ -681,7 +681,7 @@
   /* The frame film (art bible 2.6). It is AIR, not light: the hour and the weather are multiplied into the art by
    * Paint.tone, and this only ties the frame together. Each film is a translucent wash, and washes laid over one another
    * are still one wash, so the whole film is a single plain fill.
-   * Ceilings: golden #ffb46e 5%, night #2e2a5e 8%, overcast and rain #b4b1cf 10%, storm #8f8bb4 14%, heat #fff3d6 8%. */
+   * Ceilings: golden 5%, night (the indigo anchor) 8%, overcast and rain 10%, storm 14%, heat 8%; the colours are the bible's. */
   function grade(ctx, view) {
     var n = L.night, st = L.storm, ov = L.ov, K = 1, cr = 0, cg = 0, cb = 0, a;
     function wash(r, g, b, al) { if (al > 0) { K *= 1 - al; cr = cr * (1 - al) + r * al; cg = cg * (1 - al) + g * al; cb = cb * (1 - al) + b * al; } }
