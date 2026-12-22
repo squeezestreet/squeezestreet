@@ -164,19 +164,31 @@
     }
     try { return network(m); } catch (e2) { inp = gn(c, 1); inp.connect(echo(c, 0.23, 0.3, 0.5, m.master)); return inp; }   // neither kind of room on this browser: the old slap echo stands in
   }
-  /* Tape tone, music only: a slow wow on a short delay (+-0.6 ms at 0.45 Hz, about +-3 cents, with a trace of flutter at its 13th
-     harmonic, 5.85 Hz), a gentle tanh saturator that the band reaches at -3 dB whatever the music fader says (the drive and the
-     make-up are in the curve: quiet passages pass at unity), and the top shelved down 3 dB. No hiss, no crackle. */
-  function tape(m) {
-    var c = m.ctx, d = c.createDelay(0.05), sat = c.createWaveShaper(), sh = bq(c, 'highshelf', 6000), cv = new Float32Array(2049), lfo = c.createOscillator(), im = new Float32Array(14),
-      k = 1.5 * 0.708 / LV.music, i;
-    for (i = 0; i < 2049; i++) cv[i] = Math.tanh(k * (i / 1024 - 1)) / k;
-    im[1] = 1; im[13] = 0.05;
-    lfo.setPeriodicWave(c.createPeriodicWave(new Float32Array(14), im)); lfo.frequency.value = 0.45;
-    sat.curve = cv; sh.gain.value = -3; d.delayTime.value = 0.008;
-    chain(lfo, gn(c, 0.0006), d.delayTime); lfo.start();
-    chain(m.music, d, sat, sh, m.tone);
+  /* The band's own room (music only): the near walls of a small wooden room and nothing after them. A convolver with 2048 samples
+     (43 ms) of generated impulse: the first sound back after 3 ms, as dense as noise from the start (so nothing flutters or
+     rings), gone within a tenth of a second, the top going first, nothing below 250 Hz, one channel. Pink noise sent at 1 comes
+     back as loud as it did from the shared room, so a send here means what it meant there. 2048 and no more: one sample over
+     costs the convolver another, larger transform. It costs nothing while the music is silent. BAND.lv is the one knob: how loud
+     the walls are. (The seed is the flattest of 3000 tried: no sixth-octave band stands more than 1.8 dB above its neighbours.) */
+  var BAND = { lv: 0.8, t60: 0.12, n: 2048 };
+  function bandRoom(m) {
+    var c = m.ctx, sr = c.sampleRate, n = BAND.n, F = Math.round(sr * 0.01), k32 = 32000 / sr, buf = c.createBuffer(1, n, sr), d = buf.getChannelData(0), cv = c.createConvolver(), s = 2510, lp = 0, hp = 0, e = 0, i, t;
+    function r() { s = (s * 1664525 + 1013904223) | 0; return (s >>> 0) / 4294967296; }
+    for (i = Math.round(sr * 0.003); i < n; i++) {
+      t = i / sr;
+      lp += Math.min(1, (0.75 * Math.exp(-t * 9) + 0.2) * k32) * (r() + r() + r() - 1.5 - lp); hp += 0.03 * k32 * (lp - hp);
+      d[i] = (lp - hp) * Math.pow(10, -3 * t / BAND.t60) * (i > n - F ? (n - i) / F : 1);
+      e += d[i] * d[i];
+    }
+    for (e = BAND.lv / Math.sqrt(e), i = 0; i < n; i++) d[i] *= e;
+    cv.normalize = false; cv.channelCount = 1; cv.channelCountMode = 'explicit'; cv.buffer = buf;
+    cv.connect(m.master);
+    return cv;
   }
+  /* The music bus is plain: the fader goes straight on to m.tone. (It once had a tape tone here: a wow and flutter of +-4 cents, a
+     saturator and a top shelf. The owner heard the wobble as a synthetic sound, and a null test put what the saturator changed at
+     9 to 23 dB below the music and the shelf at 16 to 32 dB: neither was subtle, so all of it went.) */
+  function tape(m) { m.music.connect(m.tone); }
   /* A family's reverb send has to follow its fader (settings and pause write m.sfx / m.music / m.amb .gain), or a muted family would
      go on ringing in the room. The fader's .gain is shadowed by a pair that writes both, so one writer keeps moving two gains. */
   function twin(c, node) {
@@ -191,10 +203,11 @@
   function wet(m, node, fam, amt) { var s = gn(m.ctx, amt); chain(node, s, m[fam + 'Send']); return s; }
 
   /** The whole mixer for one context (live or offline).
-   *    music parts -> m.music (fader) -> tape -> m.tone (closes at night) -> m.duck --+
+   *    music parts -> m.music (fader) -> m.tone (closes at night) -> m.duck -----------+
    *    effect -> its own gain (-> pan) -> m.sfx (fader) -----------------------------+-> m.master -> high-pass 45 Hz -> compressor -> soft clip -> out
    *    ambience -> m.amb (fader) -----------------------------------------------------+
-   *    sends -> m.sfxSend | m.musSend | m.ambSend (each follows its fader) -> m.rev -> the room (above) ------+ */
+   *    sends -> m.sfxSend | m.ambSend (each follows its fader) -> m.rev -> the room (above) ------------------+
+   *    sends -> m.musSend (follows the music fader) -> m.band -> the band's own small room -------------------+ */
   function makeMix(c) {
     var m = { ctx: c, live: 0, fx: 0, hard: HARD, grp: null, lastAt: {}, crowdT: -9, crowdN: 0, key: KEY, chord: TRIAD, minor: false, keyEnd: 0, bufs: {} }, len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0), i, x;
     for (i = 0; i < len; i++) d[i] = rnd() * 2 - 1;
@@ -212,7 +225,8 @@
     m.sfx.connect(m.master); tape(m); chain(m.tone, m.duck, m.master); m.amb.connect(m.master);
     m.rev = room(m);
     m.sfxSend = twin(c, m.sfx); m.musSend = twin(c, m.music); m.ambSend = twin(c, m.amb);
-    m.sfxSend.connect(m.rev); m.musSend.connect(m.rev); m.ambSend.connect(m.rev);
+    m.sfxSend.connect(m.rev); m.ambSend.connect(m.rev);
+    try { m.musSend.connect(m.band = bandRoom(m)); } catch (e) { /* no convolver on this browser: the band plays dry */ }
     m.sfxEcho = echo(c, 0.23, 0.3, 0.22, m.sfx);        // the audible repeat, for the few cues in REPEAT
     m.musEcho = echo(c, 0.31, 0.32, 0.3, m.music);
     BAKE.on = true; pump();                             // a mixer exists, so there has been a gesture: baking may start
@@ -414,7 +428,7 @@
   LV.fx = 0.77;   // every effect's level: the one number that moves all 86 against the music (a busy day at -18 LUFS)
   /* What the music file and the tests build on (SS.Audio._.kit). */
   var KIT = { LV: LV, BANK: BANK, BAKE: BAKE, SEND: SEND, REPEAT: REPEAT, gn: gn, bq: bq, os: os, nz: nz, pan: pan, chain: chain, echo: echo, mtof: mtof, ftom: ftom, noiseBuf: noiseBuf, impulse: impulse,
-    ROOM: ROOM, NET: NET, wet: wet, setKey: setKey, chordNote: chordNote, shape: shape, track: track, tone: tone, hiss: hiss, grain: grain, smp: smp, bell: bell, pluck: pluck, bake: bake, need: need, bank: bank, bakeAll: bakeAll };
+    ROOM: ROOM, NET: NET, BAND: BAND, wet: wet, setKey: setKey, chordNote: chordNote, shape: shape, track: track, tone: tone, hiss: hiss, grain: grain, smp: smp, bell: bell, pluck: pluck, bake: bake, need: need, bank: bank, bakeAll: bakeAll };
   /* ------------------------------------------------------------------ *
    * The effects' own voices
    * ------------------------------------------------------------------ */
