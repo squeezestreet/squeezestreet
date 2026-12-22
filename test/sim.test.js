@@ -1,5 +1,7 @@
 /* Squeeze Street — sim.test.js
  * Plain node, no dependencies:   node test/sim.test.js      (exit 0 = all good)
+ *   --quick   the same checks on one seed, with the long scripted loops cut short: seconds instead of minutes. For everyone who did
+ *             not touch the rules (art, interface, sound). Whoever changes js/core.js, js/sim.js or this file runs the full test.
  *   VERBOSE=1 prints one line per simulated day for the first seed (VERBOSE=<seed> for another).
  *   SEEDS=3,4,5 plays other seeds.
  * Three bots play full games on several seeds while every invariant is checked,
@@ -22,7 +24,11 @@ const NOON0 = new Date(2026, 5, 10, 12).getTime();
 let NOW = NOON0;
 SS.now = () => NOW;
 
-const SEEDS = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [11, 2024, 77123, 5150];
+const QUICK = process.argv.includes('--quick');
+const ALL_SEEDS = [11, 2024, 77123, 5150];
+// the quick seed is the one town that meets every target by itself (on 11 and 77123 Sam never wins a week, on 5150 the second franchise is no sooner)
+const SEEDS = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : QUICK ? [2024] : ALL_SEEDS;
+const SCAN_EVERY = QUICK ? 200 : 40;               // steps between two full scans of the state while a bot plays a day
 const DAYS = 60;
 const VERBOSE = process.env.VERBOSE ? Number(process.env.VERBOSE) || 1 : 0;      // 1 = first seed, or a seed number
 const failures = [];
@@ -606,6 +612,17 @@ SS.on('regular:visit', () => tally('visit'));
 SS.on('regular:streak', () => tally('streak'));
 SS.on('regular:broken', (p) => tally(p.shielded ? 'saved' : p.reason));
 SS.on('regular:lost', () => tally('lost'));
+/* a new regular's name fits the face the art gives that seed (DATA.regularNameFits), unless every fitting name of the kind is taken */
+let regNames = null;
+const faceOf = (seed) => (SS.hash((seed | 0) * 37 + 10) < 0.5 ? 'f' : 'm');          // lookOf() in js/actors-people.js flips this coin
+const nameFits = (kind, name, face) => { const t = D.regularNameFits[kind][D.regularNames[kind].indexOf(name)]; return t === face || t === 'a'; };
+SS.on('regular:new', (p) => {
+  const g = p.regular, taken = SS.state.regulars.filter((x) => x !== g).map((x) => x.name);
+  if (regNames) regNames.push(g.name);
+  if (!D.regularNameFits) return;                  // switched off by the test below
+  ok(nameFits(g.kind, g.name, faceOf(g.seed)) || !D.regularNames[g.kind].some((n) => !taken.includes(n) && nameFits(g.kind, n, faceOf(g.seed))),
+    () => 'a new regular got a name that does not fit the face while one that fits was free: ' + g.name + ' (' + g.kind + ', ' + faceOf(g.seed) + ')');
+});
 
 /* goals paid by finalize (between 'day:end' and its save) waited for the results; starter goals never should */
 let nightPay = false;
@@ -669,6 +686,7 @@ SS.on('snatcher:warn', () => {
 function playGame(seed, bot, days) {
   disk.clear();
   regTally = {};
+  const names = regNames = [];
   const paid = [], onGoal = SS.on('milestone', (p) => paid.push([p.id, nightPay]));
   Sim.init();
   ok(SS.state.phase === 'title' && !Sim.hasSave(), 'fresh init should be on the title with no save');
@@ -714,7 +732,7 @@ function playGame(seed, bot, days) {
       if (SS.state.phase !== 'day') break;
       bot.tick(SS.state, dt);
       potMax = Math.max(potMax, SS.state.today.tipPot);
-      if (steps % 40 === 0) checkState(tag + ' t=' + SS.state.today.clock.toFixed(1));
+      if (steps % SCAN_EVERY === 0) checkState(tag + ' t=' + SS.state.today.clock.toFixed(1));
       if (++steps > 100000) { ok(false, tag + ': the day never ended'); break; }
     }
     st = SS.state;
@@ -775,7 +793,7 @@ function playGame(seed, bot, days) {
   const st = SS.state;
   return { bot: bot.name, seed, rows, log: bot.log, cash: st.cash, lifetime: st.lifetimeEarnings, rep: st.reputation, bestCups: st.stats.bestCups,
     done: st.milestonesDone.slice(), won: st.won, upgrades: Object.assign({}, st.upgrades), cups: st.lifetimeCups,
-    regs: st.regulars.length, bestStreak: st.stats.bestStreak, tally: regTally, joinedOn, sam: JSON.parse(JSON.stringify(st.sam)) };
+    regs: st.regulars.length, bestStreak: st.stats.bestStreak, tally: regTally, names, joinedOn, sam: JSON.parse(JSON.stringify(st.sam)) };
 }
 
 /* ---------------------------------------------------------------- *
@@ -795,10 +813,22 @@ phaseLog.forEach((p) => ok(LEGAL[p] === 1, 'illegal phase change ' + p));
 ok(phaseLog.filter((p) => p === 'prep>day').length === phaseLog.filter((p) => p === 'day>results').length, 'every day that started must end');
 
 /* same seed, same mornings (and, with the same bot, the same game) */
-const again = playGame(SEEDS[0], competentBot(), DAYS);
+const again = playGame(SEEDS[0], competentBot(), QUICK ? 20 : DAYS);
 const strip = (rows) => rows.map((r) => ({ forecast: r.forecast, weather: r.weather, dex: r.dex }));     // Dex's visits depend on (seed, day) only
 const plainMarket = (a, b) => a.map((r, i) => (r.event || b[i].event ? null : r.market));   // events move prices and depend on how you play
-try { require('assert').deepStrictEqual(again.rows, games.competent[0].rows); checks++; } catch (e) { ok(false, 'same seed + same bot gave a different game: ' + String(e.message).slice(0, 300)); }
+try { require('assert').deepStrictEqual(again.rows, games.competent[0].rows.slice(0, again.rows.length)); checks++; } catch (e) { ok(false, 'same seed + same bot gave a different game: ' + String(e.message).slice(0, 300)); }
+/* names for new regulars: every kind has a letter for each name and a name for either face; and the filter moves nothing but the names
+ * (it takes the one draw the plain pick took): the same game without it sells the same cups for the same cash, day for day */
+Object.keys(D.regularNames).forEach((k) => ok(new RegExp('^[mfa]{' + D.regularNames[k].length + '}$').test(D.regularNameFits[k]) && /[ma]/.test(D.regularNameFits[k]) && /[fa]/.test(D.regularNameFits[k]),
+  'regular names: ' + k + ' needs one letter (m, f or a) for each name, and a name for either face: ' + D.regularNameFits[k]));
+{
+  const fits = D.regularNameFits;
+  D.regularNameFits = null;
+  const blind = playGame(SEEDS[0], competentBot(), QUICK ? 20 : DAYS), mine = games.competent[0];
+  D.regularNameFits = fits;
+  try { require('assert').deepStrictEqual(blind.rows, mine.rows.slice(0, blind.rows.length)); checks++; } catch (e) { ok(false, 'regular names: the filter changed the game, not only the names: ' + String(e.message).slice(0, 300)); }
+  ok(blind.names.length >= 3 && blind.names.join() !== mine.names.slice(0, blind.names.length).join(), 'regular names: the game without the filter should name someone differently: ' + blind.names.join(' ') + ' / ' + mine.names.join(' '));
+}
 SEEDS.forEach((seed, i) => {
   try {
     require('assert').deepStrictEqual(strip(games.naive[i].rows), strip(games.competent[i].rows));
@@ -806,7 +836,9 @@ SEEDS.forEach((seed, i) => {
     require('assert').deepStrictEqual(plainMarket(games.naive[i].rows, games.competent[i].rows), plainMarket(games.competent[i].rows, games.naive[i].rows)); checks++;
   } catch (e) { ok(false, 'seed ' + seed + ': market / forecast / weather / Dex\'s visits differ between bots: ' + String(e.message).slice(0, 200)); }
 });
-const m1 = games.competent[0].rows, m2 = games.competent[1].rows;
+// (with one seed in the list a second town is played here: it stands in where a check needs two, these mornings and the Showdown record at the end)
+const town2 = games.competent[1] || playGame(ALL_SEEDS.find((s) => s !== SEEDS[0]), competentBot(), DAYS);
+const m1 = games.competent[0].rows, m2 = town2.rows;
 ok(JSON.stringify(strip(m1)) !== JSON.stringify(strip(m2)), 'different seeds should give different mornings');
 /* forecasts are right most of the time, and weather varies */
 let right = 0, total = 0; const wxSeen = {}; const evSeen = {};
@@ -1099,7 +1131,7 @@ const rowOf = (id) => (SS.state.lastResult.regulars || []).find((r) => r.id === 
   const wet = (w) => w === 'rainy' || w === 'storm', quiet = [], nags = [];
   for (const closeWet of [false, true]) {
     const after = { days: 0, out: 0, t: 0 }, other = { days: 0, out: 0, t: 0 };
-    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 11, 2024]) {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 11, 2024].slice(0, QUICK ? 7 : 10)) {      // (7 seeds still give the 10 dry days after a wet one that the target asks for)
       disk.clear(); Sim.newGame(seed);
       let prevWx = null, prevAdvice = null;
       for (let d = 1; d <= 30; d++) {
@@ -2163,7 +2195,7 @@ function playRun(bot, maxDays, tag) {
 {
   const PRIORITY = ['brand', 'premium', 'crew', 'wholesale', 'tips'];      // perks that work at once (seed money, head start and the scout wait for the next franchise)
   const rows = [];
-  for (const seed of [SEEDS[0], SEEDS[SEEDS.length - 1]]) {
+  for (const seed of [...new Set([SEEDS[0], SEEDS[SEEDS.length - 1]])]) {
     disk.clear(); Sim.newGame(seed);
     const days = [], cap = capture(['chapter', 'franchise:ready', 'franchise']);
     let zest = 0;
@@ -4259,13 +4291,14 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
     // he takes the customers you turn away, so a day with him across the street pays about what it paid before
     if (a.length >= 8 && b.length >= 8) ok(pa >= pb * 0.9, 'sam balance: ' + name + ' at ' + loc.id + ' earns $' + pa.toFixed(0) + ' a day with Sam against $' + pb.toFixed(0) + ' without');
   }));
-  const recs = { competent: record(games.competent), naive: record(games.naive), careless: record(careless), greedy: record(games.greedy) };
+  const careful = SEEDS.length > 1 ? games.competent : [games.competent[0], town2];      // four weeks are too few to hold a win rate to
+  const recs = { competent: record(careful), naive: record(games.naive), careless: record(careless), greedy: record(games.greedy) };
   console.log('Showdowns won-lost (longest losing run): competent ' + recs.competent.w + '-' + recs.competent.l + ' (' + recs.competent.worst + '), naive $1.00 ' + recs.naive.w + '-' + recs.naive.l + ' (' + recs.naive.worst +
     '), careless $2.00 ' + recs.careless.w + '-' + recs.careless.l + ' (' + recs.careless.worst + '), greedy $5.00 ' + recs.greedy.w + '-' + recs.greedy.l + ' (' + recs.greedy.worst + ')');
   console.log('competent: mogul day with Sam ' + games.competent.map((g) => g.log.mogul).join(' / ') + ', without ' + calm.competent.map((g) => g.log.mogul).join(' / ') + '; he joined on day ' + games.competent.map((g) => g.joinedOn || '-').join(' / ') +
     '; prizes $' + games.competent.map((g) => finals(g).reduce((a, f) => a + f.prize, 0)).join(' / ') + '; walkers lost by choice ' + games.competent.map((g) => (100 * share(g)).toFixed(1) + '%').join(' / '));
 
-  ok(recs.competent.w >= 0.8 * (recs.competent.w + recs.competent.l) && recs.competent.worst <= 2 && recs.competent.w >= 8, 'sam balance: a careful player wins at least 80% of Showdowns and never loses more than two in a row: ' + JSON.stringify(recs.competent));
+  ok(recs.competent.w >= 0.8 * (recs.competent.w + recs.competent.l) && recs.competent.worst <= 2 && recs.competent.w >= 2 * careful.length, 'sam balance: a careful player wins at least 80% of Showdowns and never loses more than two in a row: ' + JSON.stringify(recs.competent));
   ok(recs.competent.l >= 1, 'sam balance: he is a contest: with a trade of his own he takes a week off a careful player now and then: ' + JSON.stringify(recs.competent));
   ok(recs.naive.w >= 0.9 * (recs.naive.w + recs.naive.l), 'sam balance: a fair $1.00 on Maple Street wins nearly every week: ' + JSON.stringify(recs.naive));
   ok(recs.careless.w >= 1 && recs.careless.l >= 1 && recs.careless.worst <= SAM.easeMax, 'sam balance: a careless $2.00 loses weeks, but never more than ' + SAM.easeMax + ' in a row: ' + JSON.stringify(recs.careless));
@@ -4287,6 +4320,7 @@ console.log('Dex deals bought: ' + JSON.stringify(dealsOf(cg)) + '; naive regula
   careless.concat(games.greedy).forEach((g) => ok(!g.sam.joined && g.sam.met, 'sam balance: he never joins a stand on Maple Street'));
 }
 
+if (QUICK) console.log('\n--quick: town ' + SEEDS.join(', ') + ' only, and shorter loops. The full test is the gate for whoever changed js/core.js, js/sim.js or this file.');
 console.log('\n' + checks + ' checks in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
 if (failures.length) {
   console.log('\nFAILED (' + failures.length + (failures.length >= 40 ? '+' : '') + '):');

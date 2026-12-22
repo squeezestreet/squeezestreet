@@ -1311,7 +1311,12 @@
     var free = names.filter(function (n) { return !regs.some(function (g) { return g.name === n; }); });
     if (!free.length) return;
     if (friend) rt.friendLeft--;
-    var g = { id: nextRegId(st), name: free[Math.floor(rng() * free.length) % free.length], kind: c.kind, seed: c.seed,
+    // a name that fits the face (DATA.regularNameFits; the look flips the same coin). Still one draw from the stream, and when every
+    // fitting name is taken any free one will do, so who becomes a regular, and everything after, is as it was without the filter
+    var fits = D.regularNameFits && D.regularNameFits[c.kind], want = SS.hash((c.seed | 0) * 37 + 10) < 0.5 ? 'f' : 'm';
+    var fit = !fits ? [] : free.filter(function (n) { var t = fits.charAt(names.indexOf(n)); return t === want || t === 'a'; });
+    if (!fit.length) fit = free;
+    var g = { id: nextRegId(st), name: fit[Math.floor(rng() * fit.length) % fit.length], kind: c.kind, seed: c.seed,
       streak: 1, best: 1, visits: 1, strikes: 0, since: st.day, lastDay: st.day };
     regs.push(g);
     rt.newRegs++;

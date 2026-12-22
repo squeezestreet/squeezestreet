@@ -2,6 +2,10 @@
  *
  * index.html#debug=cmd,cmd:arg,...   commands run in order after boot:
  *   scene            fake a busy day WITHOUT the sim (art modules can be previewed alone)
+ *   crowd:70         after 'scene': 70 people on the street in all, the line included (the sim's own limit is 70; at most 300). The extra
+ *                    ones walk the two passing bands, about one in five leaving with a drink and one in four with a bubble; regulars
+ *                    from the list who are not on the street yet walk among them (regs:8 first for more). The same frame every time.
+ *                    The stress frame: #debug=scene,crowd:70,weather:rainy,dayT:1.3
  *   new              SS.Sim.newGame()
  *   cash:500  rep:4  day:12
  *   loc:beach        street | park | beach | downtown | carnival
@@ -14,7 +18,8 @@
  *   dayT:0.5         freeze time of day (0 sunrise, 0.5 noon, 1 sunset, 1.3 night)
  *   weather:rainy    sunny | heatwave | cloudy | rainy | storm (full intensity at once)
  *   t:12.5           freeze the visual clock      wind:0.8
- *   pause  speed:3  reduced
+ *   pause            the game is held from the first frame (boot would otherwise unpause it); Space or Resume lets it go
+ *   speed:3  reduced
  *   emit:name        SS.emit(name, {})     fx:confetti | fx:sale | fx:coins
  *   regs:5           give the player 5 regulars with assorted streaks (works with or without 'scene')
  *   dealer           stock Dex the Dealer for today with 3 boosts and a limited flavor
@@ -89,6 +94,35 @@
     }
     st.regulars = out;
     return out;
+  }
+  /* 'scene' and 'crowd' build their people here: the fields the art reads, as sim.js spawn() makes them */
+  function fakeCustomer(id, kind, x, lane, dir, state, extra) {
+    return Object.assign({ id: id, kind: kind, seed: id * 7919, x: x, lane: lane, dir: dir, speed: state === 'queue' || state === 'order' ? 0 : 55,
+      state: state, stateT: 1.3, hasDrink: false, mood: 0.2, patience: 0.8, bubble: null, qty: 1, regularId: null, streak: 0, mult: 1 }, extra || {});
+  }
+  var CROWD_ID = 100, CROWD_MAX = 300;               // ids 100..399: 'scene' uses 1..12, Sam's faked line 800+, a Snatcher 900+
+  /** crowd:N, after 'scene': n people on the street in all. Everything comes from SS.hash, so the frame is the same every time. */
+  function fakeCrowd(n) {
+    var st = SS.state, td = st && st.today, list, regs, i, id, band, kind, state, g, c, bub;
+    function h(k) { return SS.hash(id * 131 + k); }
+    if (!SS.debugNoSim || !td) { console.warn('[SS.Debug] crowd: put it after scene (it fakes people, the sim would walk them off)'); return; }
+    n = Math.max(0, Math.min(CROWD_MAX, Math.floor(Number(n)) || 0));
+    list = td.customers = td.customers.filter(function (x) { return x.id < CROWD_ID || x.id >= CROWD_ID + CROWD_MAX; });   // a second crowd:N replaces the first
+    regs = (st.regulars || []).filter(function (r) { return !list.some(function (x) { return x.regularId === r.id; }); });
+    for (i = 0; list.length < n; i++) {
+      id = CROWD_ID + i;
+      g = regs[i] || null;
+      kind = g ? g.kind : REG_KINDS[Math.floor(h(1) * REG_KINDS.length) % REG_KINDS.length];
+      band = W.PASS_LANES[h(2) < 0.36 ? 0 : 1];      // the sim's own split between the back band and the front band
+      state = h(3) < 0.2 ? 'leave' : 'walk';
+      bub = h(4) >= 0.25 ? null : (state === 'leave' ? ['happy', 'love', 'meh', 'tip'] : ['thirsty', 'pricey', 'wait', 'soldout'])[Math.floor(h(5) * 4) % 4];
+      c = fakeCustomer(id, kind, 20 + 960 * ((i * 0.618034 + h(6) * 0.04) % 1), band[0] + (band[1] - band[0]) * h(7), h(8) < 0.5 ? 1 : -1, state, {
+        speed: kind === 'skater' ? 120 : kind === 'jogger' ? 105 : 55, stateT: 1.3 + 3 * h(9), hasDrink: state === 'leave',
+        mood: state !== 'leave' ? 0.2 : bub === 'meh' ? -0.3 : 0.7, bubble: bub ? { type: bub, ttl: 2, max: 2.5 } : null
+      });
+      if (g) { c.seed = g.seed; c.regularId = g.id; c.streak = g.streak; c.mult = SS.loyaltyMult(g.streak); }
+      list.push(c);
+    }
   }
   function fakeDealer() {
     var st = SS.state;
@@ -318,10 +352,7 @@
     fakeRegulars(4);
     fakeDealer();
     var id = 0;
-    function c(kind, x, lane, dir, state, extra) {
-      return Object.assign({ id: ++id, kind: kind, seed: id * 7919, x: x, lane: lane, dir: dir, speed: state === 'queue' || state === 'order' ? 0 : 55,
-        state: state, stateT: 1.3, hasDrink: false, mood: 0.2, patience: 0.8, bubble: null, qty: 1, regularId: null, streak: 0, mult: 1 }, extra || {});
-    }
+    function c(kind, x, lane, dir, state, extra) { return fakeCustomer(++id, kind, x, lane, dir, state, extra); }
     var q = [
       c('parent', W.SERVE_X, W.QUEUE_LANE, 1, 'order'),
       c('jogger', W.SERVE_X - W.QUEUE_GAP, W.QUEUE_LANE, 1, 'queue', { seed: 4242, regularId: 'r1', streak: 7, mult: SS.loyaltyMult(7) }),
@@ -350,6 +381,16 @@
     if (st.sam.met && !st.sam.joined) { samDay(st).cups = 9; st.today.sam.served = 8; st.today.sam.mood = 'sour'; samQueue(st, 2); }
   }
 
+  /** 'pause': main.js unpauses on every 'phase' event and boot sends one right after these commands, so a plain setPaused(true) here
+   *  never held. The next "unpause" is dropped (once): the game stands still from the first frame, and Space or Resume works as ever. */
+  function holdFromBoot() {
+    var real = SS.setPaused;
+    real(true);
+    if (real.once) return;                           // 'pause' twice
+    SS.setPaused = function (p) { if (p) real(p); else SS.setPaused = real; };
+    SS.setPaused.once = true;
+  }
+
   function run(k, a) {
     var st = SS.state, Sim = SS.Sim, dbg = SS.debugEnv, kv, i;
     switch (k) {
@@ -357,6 +398,7 @@
       case 'new': Sim.newGame(); break;
       case 'cash': st.cash = Number(a); break;
       case 'regs': fakeRegulars(Number(a) || 5); break;
+      case 'crowd': fakeCrowd(a); break;
       case 'dealer': fakeDealer(); break;
       case 'arrive': case 'leave': setTimeout(function () { if (SS.Actors && SS.Actors.replay) SS.Actors.replay(k); }, 60); break;
       case 'boost': st.boosts = st.boosts || []; if (st.boosts.indexOf(a) < 0) st.boosts.push(a); break;
@@ -499,7 +541,7 @@
         break;
       case 't': dbg.t = Number(a); break;
       case 'wind': dbg.wind = Number(a); break;
-      case 'pause': SS.setPaused(true); break;
+      case 'pause': holdFromBoot(); break;
       case 'speed': st.settings.speed = Number(a); break;
       case 'reduced': st.settings.reducedMotion = true; break;
       case 'emit': setTimeout(function () { SS.emit(a, {}); }, 60); break;

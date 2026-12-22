@@ -333,6 +333,10 @@
     office: ['Ms. Grant', 'Raj', 'Chloe', 'Mr. Harris', 'Nadia', 'Victor', 'Jess', 'Mr. Chen'],
     skater: ['Ollie', 'Dash', 'Rae', 'Zed', 'Kit', 'Bo', 'Juno', 'Flip']
   };
+  /* Who each name above fits, one letter a name: m or f for a face that reads as a man or boy / a woman or girl, a for either.
+   * The face is the look's own coin, SS.hash((seed | 0) * 37 + 10) < 0.5 = f (lookOf in js/actors-people.js); a NEW regular gets a
+   * free name that fits it, or any free name once those are gone (sim.js maybeRegular). A regular in a save keeps their name. */
+  DATA.regularNameFits = { kid: 'mfmfmfmf', teen: 'mfmfafma', parent: 'amfmfmfm', jogger: 'afmfamam', elder: 'mfmfmfmf', tourist: 'mfmfmfam', office: 'fmfmfmam', skater: 'aaaaaaaa' };
 
   // Daily specials. known:true shows in the morning news, false is a mid-day surprise.
   DATA.events = [
@@ -403,8 +407,8 @@
 
   /* ------------------------------------------------------------------ *
    * EXPANSION CONTRACT: food truck + nationwide campaign, customisation, "Mom Got Groceries!", Squeezy the mascot.
-   * Data lives here; rules live in sim.js; art in actors.js (stand, people), vehicles.js (truck, Mom's car), mascot.js;
-   * screens in screens.js / ui.js. Numbers below are starting points: sim.js tuning may change values, never ids.
+   * Data lives here; rules live in sim.js; art in actors-stand.js and actors-people.js (stand, people), vehicles.js (truck, Mom's car),
+   * vehicles-postcards.js (the city postcards), mascot.js; screens in screens.js / ui.js. Numbers below are starting points: sim.js tuning may change values, never ids.
    *
    * NEW STATE (all optional in old saves; sim.js load() fills defaults so every existing save keeps working)
    *   state.truck: null | {                     // null until bought
@@ -606,8 +610,8 @@
 
   /* ------------------------------------------------------------------ *
    * FRANCHISE CONTRACT: franchising (prestige), Chapter 2 "Empire" goals, the perfect-squeeze mini-game.
-   * Data here; rules in sim.js; screens in screens.js / ui.js (+ css); art in actors.js, vehicles.js, fx.js, icons.js,
-   * mascot.js, audio.js. Numbers may be tuned in sim.js tests; ids never change.
+   * Data here; rules in sim.js; screens in screens.js / ui.js (+ css); art in the actors files (js/actors-*.js, listed in the
+   * module contract below), vehicles.js, fx.js, icons.js, mascot.js, audio.js. Numbers may be tuned in sim.js tests; ids never change.
    *
    * THE LOOP: reach Lemonade mogul ($10,000 in one run) -> Chapter 2 unlocks for good and "Franchise" becomes available.
    * Franchising hands this town's stand to a franchisee and opens Franchise #N+1 in a fresh town: day 1, $20 + perks,
@@ -694,8 +698,8 @@
   /* ------------------------------------------------------------------ *
    * FIRST FIVE MINUTES CONTRACT: starter goals, a sure first upgrade, scripted first days, welcome back + daily streak (Rush hour: removed).
    * Goal: a new player gets something rewarding about every minute, and a returning player gets a reason to come back.
-   * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js (+ css); art and sound in fx.js,
-   * actors.js, icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
+   * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js / screens-prep.js (+ css); art and sound
+   * in fx.js, the actors files (js/actors-*.js, listed in the module contract below), icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
    *
    * 1. STARTER GOALS: the chapter-1 milestones marked `starter: true` (list order = the order the next-goal chip shows them).
    *    Every starter goal pays LIVE, the moment it happens (sim.js liveMilestones), never only at closing.
@@ -741,8 +745,8 @@
 
   /* ------------------------------------------------------------------ *
    * ITEMS AND BELL CONTRACT: five limited items, special bell rings, the Golden Bell Parade, and fixes (closing, rain, Dex).
-   * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js (+ css); art and sound in fx.js,
-   * actors.js, icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
+   * Data here; rules in sim.js (+ debug.js, test/sim.test.js); screens in ui.js / screens.js / screens-prep.js (+ css); art and sound
+   * in fx.js, the actors files (js/actors-*.js, listed in the module contract below), icons.js, mascot.js, audio.js. Numbers may be tuned by the rules side; ids, events and API names never change.
    *
    * THE IDEA: the bell is the player's power. Limited items are collectibles you can keep, swap, or TRADE IN AT THE BELL for
    * special rings. Ringing the bell with a special ring does a normal ring plus that ring's effect. Rush hour is gone; once a
@@ -1269,6 +1273,10 @@
    *   SS.Sky.drawWeather(ctx, view, env)     rain, wind, heat haze, light grade, lightning, vignette
    *   SS.FX.draw(fxCtx, view, env)           particles on the overlay canvas ABOVE the DOM UI
    * Each module may also expose update(dt, view, env); Render calls it once per frame before drawing.
+   * Where they live: SS.Sky is js/sky.js. SS.Backdrops is the engine, js/backdrops.js; the painters the places share are in
+   *   js/backdrops-kit.js and each place is a file of its own: js/loc-street.js, loc-park.js, loc-beach.js, loc-downtown.js, loc-carnival.js.
+   *   SS.Actors (the API, the draw order and the hit test) is js/actors.js; its art is in the files loaded before it: js/actors-kit.js
+   *   (what they share), actors-people.js, actors-stand.js, actors-decor.js, actors-dex.js, actors-show.js, actors-npc.js.
    *
    * SS.view = {
    *   w, h, dpr,                 // canvas size in CSS px; contexts are pre-scaled by dpr
@@ -1311,24 +1319,24 @@
    *   toast(text, kind, icon)
    *   confirm({ title, text, yes, no }) -> Promise<bool>
    *
-   * SS.Screens (js/screens.js)  renders prep and results into #sheet, plus shop / map / goals modals
+   * SS.Screens (js/screens.js; the morning prep screen is js/screens-prep.js)  renders prep and results into #sheet, plus shop / map / goals modals
    *   init()
    *   open(name)                 'shop' | 'map' | 'goals' | 'dealer' | 'legal' | 'campaign' (food truck) | 'custom' (customise)
    *
-   * SS.Vehicles (js/vehicles.js)  the food truck and Mom's car; see the expansion contract above.
+   * SS.Vehicles (js/vehicles.js; drawPostcard is added by js/vehicles-postcards.js)  the food truck and Mom's car; see the expansion contract above.
    *   drawTruck(ctx, look, opts)            side view, origin at the ground under the middle of the truck, facing +x, in world-ish units (1 = 1px at scale 1)
    *   drawPostcard(ctx, w, h, cityId, t, look, opts)   a little live scene of the truck trading in that city (campaign screen)
-   * SS.Actors.drawStandPreview(ctx, w, h, look, t)    the stand with a given stand look (customise screen)
+   * SS.Actors.drawStandPreview(ctx, w, h, look, t)    the stand with a given stand look (customise screen; painted in js/actors-stand.js)
    * SS.Mascot (js/mascot.js)  name, svg, sprite(px), draw(ctx, x, y, size, opts)
    *
    * SS.ICONS (js/icons.js)  { name: '<svg viewBox="0 0 48 48" ...>...</svg>' }
    *
    * DOM contract (index.html holds the containers; `hidden` attribute shows / hides them)
    *   #hud #daybar #title #modal-root #toast-root #banner-root #coach-root   -> ui.js
-   *   #sheet (data-mode "dock" | "center"; children .sheet-body + .sheet-foot) -> screens.js
+   *   #sheet (data-mode "dock" | "center"; children .sheet-body + .sheet-foot) -> screens.js, screens-prep.js
    *   #hud-cash, #hud-rep     ids ui.js gives the cash and reputation readouts (FX flies coins / stars to them)
    *   #game[data-phase]       set by main.js on every phase change, for CSS
-   *   data-tut="market|recipe|price|open|next"  anchors screens.js puts on prep / results sections,
+   *   data-tut="market|recipe|price|open|next"  anchors screens-prep.js / screens.js put on prep / results sections,
    *   data-tut="bell|speed"                     anchors ui.js puts on day-bar controls (tutorial bubbles point at them)
    */
 
