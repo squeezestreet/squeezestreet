@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Squeeze Street audio check (dev only)</title>
+<style>
+  body { font: 13px/1.45 system-ui, sans-serif; margin: 18px; background: #fbf6e9; color: #2c2a25; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 22px 0 6px; }
+  button { font: inherit; padding: 3px 9px; border: 1px solid #b9ad92; border-radius: 6px; background: #fdf8ec; cursor: pointer; }
+  table { border-collapse: collapse; margin: 6px 0 4px; }
+  th, td { border: 1px solid #d9cfb8; padding: 2px 7px; text-align: right; white-space: nowrap; }
+  th { background: #f0e6cf; position: sticky; top: 0; } td:nth-child(-n+2), th:nth-child(-n+2) { text-align: left; }
+  td.bad { background: #f6c9b8; } pre { white-space: pre-wrap; } #log { color: #6b6455; }
+</style>
+</head>
+<body>
+<h1>Squeeze Street audio check</h1>
+<p>Dev only, never in the build. Renders every effect, every music theme, every ambience bed and one recorded busy day through an
+OfflineAudioContext (the engine's own <code>SS.Audio._</code> hooks), measures them, and lets you audition or save each render.
+From a shell: <code>node tools/audio-check.js --out=some/folder</code> (see that file's header).</p>
+<p><button id="run">Render and measure everything</button> <button id="savemd" hidden>Save the tables (.md)</button> <span id="log"></span></p>
+<div id="out"></div>
+
+<script>
+/* The engine takes Math.random once, at load (var rnd = Math.random). Replacing it here, before audio.js loads, with a seeded
+   generator makes every render the same bytes on every run; reseed(label) restarts it before each render, so adding or
+   reordering renders never changes another one. */
+(function () {
+  var s = 1;
+  Math.random = function () {
+    s = (s + 0x6D2B79F5) | 0;
+    var t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  window.reseed = function (label) { var h = 2166136261, i; for (i = 0; i < label.length; i++) h = Math.imul(h ^ label.charCodeAt(i), 16777619); s = h | 0; };
+})();
+/* ?js=FOLDER loads the engine from another folder (an older checkout: the "before" side of the A/B timing). Default: ../js */
+var JS_DIR = (new URLSearchParams(location.search).get('js') || '../js').replace(/\/+$/, '') + '/';
+document.write('<script src="' + JS_DIR + 'core.js"><\/script>');
+</script>
+<script>
+/* audio.js makes its live AudioContext on the first click anywhere; with both settings off that context stays silent and idle */
+SS.state = { settings: { music: false, sfx: false } };
+/* note every bus event audio.js (and music.js) subscribes to, so a lost listener shows up in the comparison */
+window.HEARD = [];
+(function (on) { SS.on = function (evt) { if (HEARD.indexOf(evt) < 0) HEARD.push(evt); return on.apply(SS, arguments); }; })(SS.on);
+/* music.js arrives with package M2; until then its tag fails quietly */
+document.write('<script src="' + JS_DIR + 'audio.js"><\/script><script src="' + JS_DIR + 'music.js" onerror="window.NO_MUSIC_JS = true"><\/script>');
+</script>
+<script>
+/* Squeeze Street — tools/audio-check.html (development only)
+ *
+ * window.AudioCheck = {
+ *   run({ only, runs })   -> Promise of the result object. only: array of 'effects' 'themes' 'ambience' 'busy' (default all);
+ *                            runs: how many times the busy day is rendered for the CPU row (default 3).
+ *   md(result)            -> the tables as Markdown        wav(key) -> a rendered clip as a base64 WAV (16-bit, 48 kHz)
+ *   keys()                -> every clip that can be saved  selftest() -> checks the meters against known signals
+ *   abInit(folder), abTurn(side, parts)   the A/B timing against the engine in another js folder; tools/audio-check.js drives it
+ * }
+ * Everything is rendered at 48 kHz through makeMix(), so every number is the final output: after the compressor and the clip.
+ *
+ * What the engine must keep for this page to work (all in SS.Audio._, frozen by master-plan 5.3):
+ *   makeMix(ctx) -> mix with .live (voices alive); cue(mix, name, now, opts) -> played?; names; moods;
+ *   musicCreate(mix, mood, seed) -> mu with .next and (for the bass check) .part.bass / .part.lead gain nodes;
+ *   musicRun(mu, until); musicTint(mu, night, fair, t); parade(on); ambCreate(mix); ambSet(a, T, now, snap); ambRun(a, now, until).
+ * Optional, used when present: bakeAll() (sync or a Promise: bake every instrument now, so renders use the real voices),
+ *   themes (array of names) with musicTheme(mu, name, t) (force one written theme), ambTargets(loc, weather) -> T.
+ *
+ * Edit the three tables below when the game changes: TIER (which loudness tier an effect belongs to), THEMES, AMBIENCE.
+ */
+(function () {
+  'use strict';
+  var A = SS.Audio._, SR = 48000, TICK = 0.08, FX_SEC = 8, THEME_SEC = 30, AMB_SEC = 20;
+
+  /* Loudness tiers (audio-plan section 8). The plan gives -16 for T2 and -13 for T3; they are read here as +-2 dB. */
+  var WINDOW = { T0: [-26, -22], T1: [-22, -18], T2: [-18, -14], T3: [-15, -11], T4: [-9, -7] };
+  var TIER = {
+    T0: 'click tab tick open close error tally whoosh blip',
+    T1: 'pop pour ice serve squeeze squish spend rent meter nice nope clink chirp yum sour low pricey sigh aww hm grumble hi gust door brake latch plink paint equip swap dexroll rolloff travel',
+    T2: 'coin tip ting loyal perfect',
+    T3: 'bell ding ready welcome streak crack shield farewell powerup news neon goldbell itemget exchange horn mom thunder whistle megaphone windchime friendly ringend cheer perk golden rainbow chaching trombone',
+    T4: 'jingle chime fanfare win franchise legend chapter parade tada groceries truckbuy'
+  };
+  /* the same effect with the options the game sends at its extremes */
+  var VARIANTS = { 'coin (8th quick sale, 3 cups)': ['coin', { pitch: Math.pow(2, 17 / 12), qty: 3 }], 'perfect (combo 5)': ['perfect', { combo: 5 }],
+    'streak (7 days)': ['streak', { streak: 7 }], 'itemget (legendary)': ['itemget', { tier: 3 }], 'brake (car)': ['brake', { kind: 'car' }],
+    'blip (bad)': ['blip', { kind: 'bad' }], 'pour (slow, 1.4 s)': ['pour', { duration: 1.4 }] };
+  /* [label, mood, night, fair, parade] for today's engine; the written themes are added from _.themes when it exists */
+  var THEMES = [['title', 'title', 0, false, false], ['prep', 'prep', 0, false, false], ['day', 'day', 0, false, false], ['results', 'results', 0, false, false],
+    ['day at the carnival', 'day', 0, true, false], ['day, parade', 'day', 0, false, true]];
+  /* Ambience targets, a copy of ambTargets() in audio.js for a calm wind (replaced by _.ambTargets when the engine offers it) */
+  function amb(loc, wet, night, storm) {
+    return { birds: ({ street: 0.8, park: 1, beach: 0.25 }[loc] || 0) * (1 - wet) * (1 - night), surf: loc === 'beach' ? 1 : 0, city: loc === 'downtown' ? 1 : 0,
+      fair: loc === 'carnival' ? 1 : 0, rain: wet, wind: ({ park: 0.45, beach: 0.4, downtown: 0.3, carnival: 0.2 }[loc] || 0.3), gulls: loc === 'beach' ? (1 - wet) * (1 - night) : 0,
+      far: (1 - 0.8 * wet) * (1 - 0.5 * night), place: loc, crickets: night * (1 - 0.6 * wet) * ({ downtown: 0.3, carnival: 0.25 }[loc] || 1), night: night, storm: storm };
+  }
+  var AMBIENCE = [['street, sunny', amb('street', 0, 0, 0)], ['park, sunny', amb('park', 0, 0, 0)], ['beach, sunny', amb('beach', 0, 0, 0)], ['downtown, sunny', amb('downtown', 0, 0, 0)],
+    ['carnival, sunny', amb('carnival', 0, 0, 0)], ['street, rain', amb('street', 1, 0, 0)], ['street, storm', amb('street', 1, 0, 1)], ['street, results night', amb('street', 0, 0.5, 0)]];
+  /* The busy day: every effect the real game played in the first 59 s of day 12 on Maple Street (4 stars, upgrades at 2, five regulars,
+     Mom's groceries, the bell rung twice, 46 sales), recorded from the running game at commit 4e9ab6b by wrapping the effect table.
+     [name, ms after the day started + 200, options]. Frozen: it is the yardstick for the CPU and loudness comparisons. */
+  var BUSY = [["spend",200],["whoosh",200],["jingle",206,{"delay":0.25}],["squeeze",212],["ding",212],["pop",2023],["ice",2023,{"n":2}],["pour",2023,{"duration":0.722,"delay":0.1}],["pop",2592],["serve",2743],["coin",2743,{"pitch":1,"qty":1,"delay":0.04}],["fanfare",2743],["ice",2766,{"n":2}],["serve",3474],["coin",3474,{"pitch":1.189,"qty":1,"delay":0.04}],["chirp",3840,{"gain":0.802}],["tip",3845,{"gain":0.6}],["fanfare",3845],["clink",4205],["yum",4705],["tip",4708,{"gain":0.6}],["click",6284],["bell",6284],["fanfare",6284],["clink",8524],["hi",10074],["pop",10208],["ice",10208,{"n":2}],["pour",10208,{"duration":0.722,"delay":0.1}],["pop",10724],["serve",10922],["coin",10922,{"pitch":1,"qty":1,"delay":0.04}],["ice",10939,{"n":2}],["pour",10939,{"duration":0.722,"delay":0.1}],["pop",11322],["serve",11659],["coin",11659,{"pitch":1.189,"qty":1,"delay":0.04}],["ice",11676,{"n":2}],["pour",11676,{"duration":0.722,"delay":0.1}],["yum",12060],["tip",12060,{"gain":0.6}],["serve",12390],["coin",12390,{"pitch":1.335,"qty":1,"delay":0.04}],["yum",12623],["tip",12623,{"gain":0.6}],["yum",13377],["pop",13877],["ice",13877,{"n":2}],["pour",13877,{"duration":0.722,"delay":0.1}],["serve",14591],["coin",14591,{"pitch":1,"qty":1,"delay":0.04}],["pop",15305],["ice",15305,{"n":2}],["pour",15307,{"duration":0.722,"delay":0.1}],["yum",15757],["tip",15757,{"gain":0.6}],["pop",15961],["serve",16030],["coin",16030,{"pitch":1,"qty":1,"delay":0.04}],["ice",16053,{"n":2}],["pour",16053,{"duration":0.722,"delay":0.1}],["pop",16495],["serve",16762],["coin",16762,{"pitch":1.189,"qty":1,"delay":0.04}],["ice",16773,{"n":2}],["pour",16776,{"duration":0.722,"delay":0.1}],["pop",16872],["yum",17290],["serve",17493],["coin",17493,{"pitch":1.335,"qty":1,"delay":0.04}],["loyal",17493,{"delay":0.1}],["ice",17510,{"n":2}],["pour",17510,{"duration":0.722,"delay":0.1}],["yum",18108],["serve",18236],["coin",18236,{"pitch":1.587,"qty":1,"delay":0.04}],["hi",18526],["yum",18776],["tip",18776,{"gain":0.6}],["streak",18776,{"streak":13}],["pop",19159],["ice",19159,{"n":2}],["pour",19159,{"duration":0.722,"delay":0.1}],["yum",19606],["welcome",19606],["fanfare",19612],["serve",19879],["serve",20616],["coin",20616,{"pitch":1.189,"qty":1,"delay":0.04}],["yum",21278],["tip",21278,{"gain":0.6}],["pop",21446],["ice",21446,{"n":2}],["pour",21446,{"duration":0.722,"delay":0.1}],["pop",21736],["serve",22160],["coin",22160,{"pitch":1,"qty":1,"delay":0.04}],["ice",22178,{"n":2}],["pour",22178,{"duration":0.722,"delay":0.1}],["serve",22892],["coin",22892,{"pitch":1.189,"qty":1,"delay":0.04}],["yum",23414],["pop",23693],["ice",23693,{"n":2}],["pour",23693,{"duration":0.896,"delay":0.1}],["yum",24029],["serve",24587],["coin",24587,{"pitch":1,"qty":4,"delay":0.04}],["squeeze",24604],["meter",24604],["clink",24761],["pop",24987],["yum",25910],["tip",25910,{"gain":0.6}],["pop",25986],["pop",26247],["pricey",26775],["ding",27414],["ice",27414,{"n":2}],["pour",27417,{"duration":0.722,"delay":0.1}],["pop",27617],["serve",28128],["coin",28128,{"pitch":1,"qty":1,"delay":0.04}],["ice",28151,{"n":2}],["pour",28151,{"duration":0.722,"delay":0.1}],["serve",28859],["coin",28859,{"pitch":1.189,"qty":1,"delay":0.04}],["fanfare",28865],["ice",28882,{"n":2}],["yum",29533],["tip",29533,{"gain":0.6}],["serve",29596],["coin",29596,{"pitch":1.335,"qty":1,"delay":0.04}],["ice",29614,{"n":2}],["pour",29614,{"duration":0.722,"delay":0.1}],["yum",30148],["tip",30148,{"gain":0.6}],["pop",30171],["serve",30339],["coin",30339,{"pitch":1.587,"qty":1,"delay":0.04}],["ice",30339,{"n":2}],["pour",30339,{"duration":0.722,"delay":0.1}],["clink",30554],["pop",30937],["serve",31059],["coin",31059,{"pitch":1.782,"qty":1,"delay":0.04}],["loyal",31059,{"delay":0.1}],["ice",31083,{"n":2}],["pour",31083,{"duration":0.722,"delay":0.1}],["yum",31715],["serve",31797],["coin",31797,{"pitch":2,"qty":1,"delay":0.04}],["chirp",32017,{"gain":0.872}],["streak",32017,{"streak":2}],["pop",32557],["ice",32557,{"n":2}],["pour",32557,{"duration":0.722,"delay":0.1}],["pricey",32679],["yum",32905],["serve",33271],["coin",33271,{"pitch":1,"qty":1,"delay":0.04}],["click",33822],["bell",33822],["pricey",33822],["pop",33822],["ice",33822,{"n":2}],["pour",33822,{"duration":0.722,"delay":0.1}],["pop",34014],["chirp",34444,{"gain":0.8}],["tip",34444,{"gain":0.6}],["serve",34548],["coin",34548,{"pitch":1.189,"qty":1,"delay":0.04}],["ice",34565,{"n":2}],["pour",34565,{"duration":0.722,"delay":0.1}],["pop",34757],["pop",35250],["serve",35285],["coin",35285,{"pitch":1.335,"qty":1,"delay":0.04}],["ice",35303,{"n":2}],["pour",35303,{"duration":0.78,"delay":0.1}],["pop",35459],["chirp",35500,{"gain":0.872}],["mom",35668],["serve",36075],["coin",36075,{"pitch":1.587,"qty":2,"delay":0.04}],["ice",36075,{"n":2}],["pour",36075,{"duration":0.722,"delay":0.1}],["goldbell",36475],["brake",37021,{"kind":"car"}],["yum",37108],["serve",37543],["coin",37543,{"pitch":2,"qty":1,"delay":0.04}],["pop",37793],["ice",37793,{"n":2}],["pour",37793,{"duration":0.722,"delay":0.1}],["door",37921],["yum",38078],["serve",38495],["coin",38495,{"pitch":2.378,"qty":1,"delay":0.04}],["loyal",38495,{"delay":0.1}],["yum",38600],["pop",38722],["ice",38722,{"n":2}],["pour",38722,{"duration":0.722,"delay":0.1}],["pop",39151],["serve",39436],["coin",39436,{"pitch":2.67,"qty":1,"delay":0.04}],["ice",39459,{"n":2}],["pour",39459,{"duration":0.722,"delay":0.1}],["yum",39633],["streak",39633,{"streak":4}],["pop",39813],["pop",40057],["groceries",40162],["yum",40353],["pop",40626],["serve",40905],["coin",40905,{"pitch":2.67,"qty":1,"delay":0.04}],["ice",40922,{"n":2}],["pour",40922,{"duration":0.722,"delay":0.1}],["yum",41491],["pop",41514],["serve",41630],["coin",41630,{"pitch":2.67,"qty":1,"delay":0.04}],["squeeze",41653],["meter",41653],["pop",41955],["yum",42205],["tip",42205,{"gain":0.6}],["chirp",42960,{"gain":0.82}],["pop",43087],["door",44010],["ding",44469],["ice",44469,{"n":2}],["pour",44469,{"duration":0.722,"delay":0.1}],["pop",44678],["serve",45183],["coin",45183,{"pitch":1,"qty":1,"delay":0.04}],["ice",45206,{"n":2}],["pour",45206,{"duration":0.722,"delay":0.1}],["tick",45467],["hi",45694],["serve",45908],["coin",45908,{"pitch":1.189,"qty":1,"delay":0.04}],["ice",45926,{"n":2}],["pour",45926,{"duration":0.722,"delay":0.1}],["yum",46303],["tick",46466],["serve",46646],["coin",46646,{"pitch":1.335,"qty":1,"delay":0.04}],["ice",46669,{"n":2}],["pour",46669,{"duration":0.722,"delay":0.1}],["yum",47319],["tip",47319,{"gain":0.6}],["serve",47377],["coin",47377,{"pitch":1.587,"qty":1,"delay":0.04}],["ice",47395,{"n":2}],["pour",47395,{"duration":0.722,"delay":0.1}],["tick",47464],["serve",48109],["coin",48109,{"pitch":1.782,"qty":1,"delay":0.04}],["ice",48126,{"n":2}],["pour",48126,{"duration":0.722,"delay":0.1}],["yum",48422],["low",48457],["serve",48840],["coin",48840,{"pitch":2,"qty":1,"delay":0.04}],["yum",49211],["pop",49293],["ice",49293,{"n":2}],["pour",49293,{"duration":0.722,"delay":0.1}],["pop",49821],["serve",50013],["coin",50013,{"pitch":2.378,"qty":1,"delay":0.04}],["ice",50027,{"n":2}],["pour",50030,{"duration":0.722,"delay":0.1}],["yum",50233],["tip",50233,{"gain":0.6}],["pop",50581],["serve",50744],["coin",50744,{"pitch":2.67,"qty":1,"delay":0.04}],["ice",50761,{"n":2}],["pour",50761,{"duration":0.722,"delay":0.1}],["yum",50976],["serve",51475],["coin",51475,{"pitch":2.67,"qty":1,"delay":0.04}],["yum",52044],["pop",52213],["ice",52213,{"n":2}],["pour",52213,{"duration":0.722,"delay":0.1}],["chirp",52694,{"gain":0.86}],["pop",52712],["serve",52927],["coin",52927,{"pitch":1,"qty":1,"delay":0.04}],["ice",52944,{"n":2}],["pour",52947,{"duration":0.722,"delay":0.1}],["pop",53408],["serve",53658],["coin",53658,{"pitch":1.189,"qty":1,"delay":0.04}],["ice",53676,{"n":2}],["pour",53676,{"duration":0.722,"delay":0.1}],["yum",53861],["serve",54395],["coin",54395,{"pitch":1.335,"qty":1,"delay":0.04}],["pop",54726],["ice",54726,{"n":2}],["pour",54726,{"duration":0.722,"delay":0.1}],["yum",54877],["streak",54877,{"streak":1}],["pop",54924],["serve",55440],["coin",55440,{"pitch":1.587,"qty":1,"delay":0.04}],["ice",55458,{"n":2}],["pour",55458,{"duration":0.722,"delay":0.1}],["yum",55696],["pop",55719],["serve",56177],["coin",56177,{"pitch":1.782,"qty":1,"delay":0.04}],["fanfare",56177],["ice",56201,{"n":2}],["yum",56706],["tip",56706,{"gain":0.6}],["pop",56897],["serve",56921],["coin",56921,{"pitch":2,"qty":1,"delay":0.04}],["ice",56944,{"n":2}],["pour",56944,{"duration":0.722,"delay":0.1}],["yum",57292],["serve",57652],["coin",57652,{"pitch":2.378,"qty":1,"delay":0.04}],["clink",57774],["hi",57855],["yum",58145],["tip",58148,{"gain":0.6}],["pricey",58540],["yum",58946]];
+  var BUSY_AMB = amb('street', 0, 0, 0), BUSY_SEC = 60;
+
+  var LIMIT = { phone: -8, mono: -3, harsh: -30, sub: -40, edge: -60, click: -40, gap: 1.5, bass: -9, busyLo: -20, busyHi: -16, tp: -1, musicVoices: 24, tickAvg: 0.5, tickWorst: 2 };
+
+  /* ---------------------------------------------------------------- meters */
+  function db(a) { return a > 1e-10 ? 20 * Math.log10(a) : -200; }
+  function db10(p) { return p > 1e-20 ? 10 * Math.log10(p) : -200; }
+  function biquad(x, c) {                               // c = [b0, b1, b2, a1, a2]
+    var y = new Float32Array(x.length), x1 = 0, x2 = 0, y1 = 0, y2 = 0, i, v, o;
+    for (i = 0; i < x.length; i++) { v = x[i]; o = c[0] * v + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2; x2 = x1; x1 = v; y2 = y1; y1 = o; y[i] = o; }
+    return y;
+  }
+  function butter(type, f) {                            // second order Butterworth (12 dB an octave)
+    var w = 2 * Math.PI * f / SR, cs = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al;
+    return type === 'lp' ? [(1 - cs) / 2 / a0, (1 - cs) / a0, (1 - cs) / 2 / a0, -2 * cs / a0, (1 - al) / a0] : [(1 + cs) / 2 / a0, -(1 + cs) / a0, (1 + cs) / 2 / a0, -2 * cs / a0, (1 - al) / a0];
+  }
+  var K1 = [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585];   // ITU-R BS.1770 K weighting at 48 kHz
+  var K2 = [1, -2, 1, -1.99004745483398, 0.99007225036621];
+  var HP400 = butter('hp', 400), LP9K = butter('lp', 9000), HP2K5 = butter('hp', 2500), LP5K = butter('lp', 5000), LP60 = butter('lp', 60), HP150 = butter('hp', 150), LP500 = butter('lp', 500);
+  function ms(x, a, b) { var s = 0, i; for (i = a; i < b; i++) s += x[i] * x[i]; return b > a ? s / (b - a) : 0; }
+  function winMax(x, a, b, sec) {                       // loudest window of that length inside [a, b), as a mean square
+    var n = Math.round(sec * SR), hop = n >> 2, best = 0, i;
+    if (b - a <= n) return ms(x, a, b) * (b - a) / n;
+    for (i = a; i + n <= b; i += hop) best = Math.max(best, ms(x, i, i + n));
+    return best;
+  }
+  function phone(mono) { return biquad(biquad(mono, HP400), LP9K); }   // audio-plan 9.1: high-pass 400 Hz, low-pass 9 kHz, mono
+  /** BS.1770 loudness: momentary max (400 ms), short-term max (3 s), integrated with both gates. */
+  function loudness(L, R) {
+    var kl = biquad(biquad(L, K1), K2), kr = biquad(biquad(R, K1), K2), n = Math.round(0.4 * SR), hop = n >> 2, z = [], i, m = 0, st = 0, s, c, g;
+    for (i = 0; i + n <= L.length; i += hop) z.push(ms(kl, i, i + n) + ms(kr, i, i + n));
+    for (i = 0; i < z.length; i++) m = Math.max(m, z[i]);
+    for (i = 0; i + 27 < z.length; i += 4) { for (s = 0, c = i; c < i + 28; c += 4) s += z[c]; st = Math.max(st, s / 7); }
+    function gated(thr) { var sum = 0, cnt = 0, j; for (j = 0; j < z.length; j++) if (z[j] > thr) { sum += z[j]; cnt++; } return cnt ? sum / cnt : 0; }
+    g = gated(Math.pow(10, (-70 + 0.691) / 10));
+    g = gated(Math.max(Math.pow(10, (-70 + 0.691) / 10), g * 0.1));
+    return { m: -0.691 + db10(m), s: z.length > 27 ? -0.691 + db10(st) : null, i: -0.691 + db10(g) };
+  }
+  /* true peak, estimated: 4x oversampling with a 16-tap windowed sinc, only near the loudest samples */
+  var TPH = (function () {
+    var h = [], p, k, t, sum;
+    for (p = 1; p < 4; p++) {
+      h[p] = []; sum = 0;
+      for (k = -7; k <= 8; k++) { t = k - p / 4; h[p].push(Math.sin(Math.PI * t) / (Math.PI * t) * (0.5 + 0.5 * Math.cos(Math.PI * t / 8.5))); sum += h[p][k + 7]; }
+      for (k = 0; k < 16; k++) h[p][k] /= sum;
+    }
+    return h;
+  })();
+  function truePeak(x, peak) {
+    var thr = peak * 0.6, best = peak, i, p, k, s;
+    for (i = 7; i < x.length - 9; i++) {
+      if (Math.abs(x[i]) < thr && Math.abs(x[i + 1]) < thr) continue;
+      for (p = 1; p < 4; p++) { for (s = 0, k = 0; k < 16; k++) s += x[i + k - 7] * TPH[p][k]; if (s < 0) s = -s; if (s > best) best = s; }
+    }
+    return best;
+  }
+  /** Clicks. edge: the largest single-sample jump out of or into silence (32 samples under -66 dBFS on that side).
+   *  spikes: samples whose second difference is over -40 dBFS and 10x the level around them (a step inside sound). */
+  function clicks(x) {
+    var Q = 32, th = 5e-4, run = Q, edge = 0, at = 0, i, d, n = x.length, spikes = 0, spikeMax = 0, spikeAt = 0, acc = 0, W = 128, d2 = new Float32Array(n), loc;
+    for (i = 0; i < n; i++) { if (run >= Q) { d = Math.abs(x[i] - (i ? x[i - 1] : 0)); if (d > edge) { edge = d; at = i; } } run = Math.abs(x[i]) < th ? run + 1 : 0; }
+    // backwards, for jumps into silence (the end of the render is not silence: an effect's tail has its own check)
+    for (run = 0, i = n - 1; i >= 0; i--) { if (run >= Q) { d = Math.abs(x[i] - (i < n - 1 ? x[i + 1] : 0)); if (d > edge) { edge = d; at = i; } } run = Math.abs(x[i]) < th ? run + 1 : 0; }
+    for (i = 2; i < n; i++) d2[i] = x[i] - 2 * x[i - 1] + x[i - 2];
+    for (i = 0; i < n; i++) {                           // running sum of d2 squared over the 2W samples around i
+      acc += d2[i] * d2[i];
+      if (i >= 2 * W) {
+        d = Math.abs(d2[i - W]);
+        if (d > 0.01) { loc = Math.sqrt(Math.max(0, acc - d2[i - W] * d2[i - W] - d2[i - W - 1] * d2[i - W - 1] - d2[i - W + 1] * d2[i - W + 1]) / (2 * W - 2)); if (d > 10 * loc) { spikes++; if (d > spikeMax) { spikeMax = d; spikeAt = i - W; } } }
+        acc -= d2[i - 2 * W] * d2[i - 2 * W];
+      }
+    }
+    return { edge: db(edge), edgeAt: at / SR, spikes: spikes, spikeMax: db(spikeMax), spikeAt: spikeAt / SR };
+  }
+  function fft(re, im) {
+    var n = re.length, i, j = 0, k, len, ang, wr, wi, cr, ci, a, b, tr, ti;
+    for (i = 1; i < n; i++) { k = n >> 1; while (j & k) { j ^= k; k >>= 1; } j ^= k; if (i < j) { tr = re[i]; re[i] = re[j]; re[j] = tr; } }
+    for (len = 2; len <= n; len <<= 1) {
+      ang = -2 * Math.PI / len; wr = Math.cos(ang); wi = Math.sin(ang);
+      for (i = 0; i < n; i += len) for (cr = 1, ci = 0, k = 0; k < len / 2; k++) {
+        a = i + k; b = a + len / 2; tr = re[b] * cr - im[b] * ci; ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        tr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = tr;
+      }
+    }
+  }
+  var EDGES = [0, 60, 250, 1000, 2500, 5000, 9000, 24001], BANDS = ['under 60', '60-250', '250-1k', '1-2.5k', '2.5-5k', '5-9k', 'over 9k'];
+  function spectrum(x, a, b) {                          // share of the energy in each band (dB against the whole) and the centroid
+    var N = 4096, re = new Float64Array(N), im = new Float64Array(N), e = [0, 0, 0, 0, 0, 0, 0], tot = 0, cen = 0, i, k, band, f, p;
+    for (i = Math.max(0, Math.min(a, x.length - N)); i < b; i += N) {
+      for (k = 0; k < N; k++) { re[k] = (i + k < x.length ? x[i + k] : 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * k / N)); im[k] = 0; }
+      fft(re, im);
+      for (k = 1, band = 0; k < N / 2; k++) { f = k * SR / N; while (f >= EDGES[band + 1]) band++; p = re[k] * re[k] + im[k] * im[k]; e[band] += p; tot += p; cen += p * f; }
+    }
+    return { bands: e.map(function (v) { return db10(v / (tot || 1)); }), centroid: tot ? cen / tot : 0 };
+  }
+  /** Every number for one render. */
+  function analyse(L, R) {
+    var n = L.length, i, v, peak = 0, first = -1, last = -1, nan = 0, gap = 0, run = 0, mono = new Float32Array(n), sum = 0, e5 = Math.round(0.005 * SR), head = 0, tail = 0;
+    for (i = 0; i < n; i++) {
+      v = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+      if (v !== v || v === Infinity) { nan++; continue; }
+      if (v > peak) peak = v;
+      if (v > 0.001) { if (first < 0) first = i; else if (run > gap) gap = run; last = i; run = 0; } else run++;
+      mono[i] = (L[i] + R[i]) / 2;
+      if (i < e5 && v > head) head = v;
+      if (i >= n - e5 && v > tail) tail = v;
+    }
+    var r = { peak: db(peak), nan: nan, head: db(head), tail: db(tail), silent: first < 0 };
+    if (r.silent) return r;
+    var a = first, b = last + 1, lu = loudness(L, R), ph = phone(mono), ck = clicks(mono), sp = spectrum(mono, a, b);
+    for (i = a; i < b; i++) sum += mono[i];
+    var eStereo = (ms(L, a, b) + ms(R, a, b)) / 2, eMono = ms(mono, a, b);
+    r.start = a / SR; r.len = (b - a) / SR; r.gap = gap / SR;
+    r.tp = db(Math.max(truePeak(L, peak), truePeak(R, peak)));
+    r.rms = db10(eStereo); r.lufsM = lu.m; r.lufsS = lu.s; r.lufsI = lu.i;
+    r.dc = db(Math.abs(sum / (b - a)));
+    r.edge = ck.edge; r.edgeAt = ck.edgeAt; r.spikes = ck.spikes; r.spikeMax = ck.spikeMax; r.spikeAt = ck.spikeAt;
+    r.mono = db10(eMono / (eStereo || 1));
+    r.phone = db10(ms(ph, a, b) / (eMono || 1)); r.phonePeak = db(ph.reduce(function (m, x) { x = x < 0 ? -x : x; return x > m ? x : m; }, 0));
+    r.harsh = db10(winMax(biquad(biquad(biquad(biquad(ph, HP2K5), HP2K5), LP5K), LP5K), a, b, 0.3));
+    r.sub = db10(winMax(biquad(biquad(mono, LP60), LP60), a, b, 0.3));
+    r.bands = sp.bands; r.centroid = sp.centroid;
+    return r;
+  }
+  function flags(r, kind, tier) {
+    var f = [], w;
+    if (r.nan) f.push('NAN');
+    if (r.silent) { f.push('SILENT'); return f; }
+    if (tier && (w = WINDOW[tier])) { if (r.peak > w[1]) f.push('TIER+' + (r.peak - w[1]).toFixed(1)); else if (r.peak < w[0]) f.push('TIER' + (r.peak - w[0]).toFixed(1)); }
+    if (kind === 'fx' && r.head > LIMIT.edge) f.push('HEAD');
+    if (kind === 'fx' && r.tail > LIMIT.edge) f.push('TAIL');
+    if (r.edge > LIMIT.click || r.onset > LIMIT.click) f.push('CLICK');
+    if (r.spikes > 0) f.push('SPIKE');
+    if (r.mono < LIMIT.mono) f.push('MONO');
+    if (kind === 'fx' ? tier >= 'T2' && r.phone < LIMIT.phone : r.phone < LIMIT.phone) f.push('PHONE');
+    if (r.len > 0.3 && r.harsh > LIMIT.harsh) f.push('HARSH');
+    if (r.sub > LIMIT.sub) f.push('SUB60');
+    if (kind !== 'fx' && r.gap > LIMIT.gap) f.push('GAP');
+    if (r.tp > LIMIT.tp) f.push('TP');
+    return f;
+  }
+
+  /* ---------------------------------------------------------------- rendering */
+  var CLIPS = {};                                       // key -> { L, R } kept for auditioning and WAV files
+  function keep(key, L, R, a, b) { a = Math.max(0, Math.floor(a)); b = Math.min(L.length, Math.ceil(b)); CLIPS[key] = { L: L.slice(a, b), R: R.slice(a, b) }; }
+  function newCtx(sec) {
+    var c = new OfflineAudioContext(2, Math.round(sec * SR), SR);
+    c.nodes = 0; c.sources = 0;
+    ['createGain', 'createOscillator', 'createBufferSource', 'createBiquadFilter', 'createDelay', 'createStereoPanner', 'createWaveShaper', 'createDynamicsCompressor', 'createConvolver', 'createConstantSource', 'createPanner', 'createIIRFilter'].forEach(function (k) {
+      var f = c[k];
+      if (f) c[k] = function () { c.nodes++; if (k === 'createOscillator' || k === 'createBufferSource') c.sources++; return f.apply(c, arguments); };
+    });
+    return c;
+  }
+  function chans(buf) { return [buf.getChannelData(0), buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0)]; }
+  /* A voice whose start time is a hair past an exact sample frame can let one sample through before its envelope's first
+     event takes hold (a gain node is 1 until then): a one-sample click. Live, every cue lands on an exact frame at 48 kHz
+     (currentTime is a multiple of 128 frames and the 12 ms lead is 576), and float rounding decides which side it falls.
+     ONSETS are three such cue times that fall on the clicking side; each effect is rendered at them and its first sample measured. */
+  var ONSETS = (function () { var k, t, list = []; for (k = 8; list.length < 3; k += 7) { t = k * 128 / SR + 0.012; if (t * SR > Math.round(t * SR)) list.push(k * 128 / SR); } return list; })();
+  async function onsetJump(label, name, o) {
+    var worst = 0, j, i, c, m, ch;
+    for (j = 0; j < ONSETS.length; j++) {
+      reseed('fx:' + label + j);
+      c = newCtx(ONSETS[j] + 0.4 + ((o && o.delay) || 0)); m = A.makeMix(c); A.cue(m, name, ONSETS[j], o || {});
+      ch = chans(await c.startRendering());
+      for (i = 0; i < ch[0].length && Math.abs(ch[0][i] + ch[1][i]) < 2e-5; i++) { /* find the first sample */ }
+      if (i < ch[0].length) worst = Math.max(worst, Math.abs(ch[0][i] + ch[1][i]) / 2);
+    }
+    return db(worst);
+  }
+  async function renderFx(label, name, o) {
+    reseed('fx:' + label);
+    var c = newCtx(FX_SEC), m = A.makeMix(c), n0 = c.nodes, ok = A.cue(m, name, 0.05, o || {}), voices = m.live, nodes = c.nodes - n0, ch = chans(await c.startRendering());
+    var r = analyse(ch[0], ch[1]);
+    r.name = label; r.played = ok; r.voices = voices; r.nodes = nodes; r.onset = await onsetJump(label, name, o);
+    if (!r.silent) keep('fx-' + label, ch[0], ch[1], (r.start - 0.02) * SR, (r.start + r.len + 0.1) * SR);
+    return r;
+  }
+  /** A render driven like the live game: the context stops every 80 ms and tick(now, n) schedules the next quarter second,
+   *  so voices end and free their slots exactly as they do live (scheduling it all up front would hit the 96-voice cap). */
+  async function renderTicked(sec, setup, tick) {
+    var c = newCtx(sec), m = A.makeMix(c), S = setup(m), st = { n: 0, sum: 0, all: [], live: 0, fx: 0, liveSum: 0 }, k, t0;
+    function step(now) {
+      var a = performance.now(), d;
+      tick(S, m, now, st.n);
+      d = performance.now() - a; st.n++; st.sum += d; st.all.push(d);
+      st.liveSum += m.live;
+      if (m.live > st.live) st.live = m.live;
+      if (m.fx > st.fx) st.fx = m.fx;
+    }
+    step(0);
+    for (k = 1; k * TICK < sec; k++) c.suspend(k * TICK).then(function () { step(c.currentTime); c.resume(); });
+    t0 = performance.now();
+    var ch = chans(await c.startRendering()), wall = performance.now() - t0;
+    st.all.sort(function (a, b) { return a - b; });
+    return { S: S, L: ch[0], R: ch[1], wall: wall, tickAvg: st.sum / st.n, tickP99: st.all[Math.floor(st.n * 0.99)], tickWorst: st.all[st.n - 1], liveAvg: st.liveSum / st.n, live: st.live, fx: st.fx, nodes: c.nodes, sources: c.sources };
+  }
+  function musicSetup(th, solo, seedLabel) {
+    return function (m) {
+      reseed(seedLabel);
+      var mood = A.moods.indexOf(th[1]) >= 0 ? th[1] : 'day', mu = A.musicCreate(m, mood, 20240607), k;
+      if (A.musicTheme && A.moods.indexOf(th[1]) < 0) A.musicTheme(mu, th[1], 0);
+      A.parade(!!th[4]);
+      A.musicTint(mu, th[2], th[3], 0);
+      mu.next = 0.05;                                   // as live, where the first note is 50 ms after the first tick
+      if (solo) for (k in mu.part) if (k !== solo && mu.part[k] && mu.part[k].disconnect) mu.part[k].disconnect();
+      return { mu: mu, th: th };
+    };
+  }
+  function musicTick(S, m, now, n) {                    // the music half of tick() in audio.js
+    if (S.mu.next < now) S.mu.next = now + 0.05;
+    A.musicRun(S.mu, now + 0.25);
+    if (n % 6 === 0) A.musicTint(S.mu, S.th[2], S.th[3], now);
+  }
+  async function renderTheme(th) {
+    var seed = 'theme:' + th[0], R = await renderTicked(THEME_SEC, musicSetup(th, null, seed), musicTick), r = analyse(R.L, R.R), b, l, mu = R.S.mu;
+    r.name = th[0]; r.live = R.live; r.tickAvg = R.tickAvg; r.tickP99 = R.tickP99; r.tickWorst = R.tickWorst; r.nodesPerSec = R.nodes / THEME_SEC;
+    keep('theme-' + th[0], R.L, R.R, 0, R.L.length);
+    if (mu.part && mu.part.bass && mu.part.lead) {      // audio-plan 9.2: in the phone profile, the bass part's 150-500 Hz against the lead
+      b = await renderTicked(THEME_SEC, musicSetup(th, 'bass', seed), musicTick);
+      l = await renderTicked(THEME_SEC, musicSetup(th, 'lead', seed), musicTick);
+      b = biquad(biquad(phone(b.L.map(function (v, i) { return (v + b.R[i]) / 2; })), HP150), LP500);
+      l = phone(l.L.map(function (v, i) { return (v + l.R[i]) / 2; }));
+      r.bass = db10(ms(b, 0, b.length) / (ms(l, 0, l.length) || 1e-20));
+    }
+    A.parade(false);
+    return r;
+  }
+  function ambSetup(T) { return function (m) { reseed('amb'); var a = A.ambCreate(m); A.ambSet(a, T, 0, true); return { a: a, T: T }; }; }
+  function ambTick(S, m, now, n) { if (n % 6 === 0) A.ambSet(S.a, S.T, now); A.ambRun(S.a, now, now + 0.25); }
+  async function renderAmb(row) {
+    var R = await renderTicked(AMB_SEC, ambSetup(row[1]), ambTick), r = analyse(R.L, R.R);
+    r.name = row[0]; r.live = R.live; r.sources = R.sources; r.tickAvg = R.tickAvg; r.tickP99 = R.tickP99; r.tickWorst = R.tickWorst;
+    keep('amb-' + row[0], R.L, R.R, 0, R.L.length);
+    return r;
+  }
+  /** The busy day. parts: any of 'm' music, 'a' ambience, 'x' effects; '' renders nothing (the cost of the stops alone). */
+  function renderBusy(parts) {
+    var day = ['day', 'day', 0, false, false];
+    return renderTicked(BUSY_SEC, function (m) {
+      reseed('busy');
+      var S = { i: 0, th: day };
+      if (parts.indexOf('m') >= 0) S.mu = musicSetup(day, null, 'busy')(m).mu;
+      if (parts.indexOf('a') >= 0) { S.a = A.ambCreate(m); S.T = BUSY_AMB; A.ambSet(S.a, S.T, 0, true); }
+      return S;
+    }, function (S, m, now, n) {
+      if (S.mu) musicTick(S, m, now, n);
+      if (S.a) ambTick(S, m, now, n);
+      if (parts.indexOf('x') >= 0) for (; S.i < BUSY.length && BUSY[S.i][1] / 1000 < now + TICK; S.i++) A.cue(m, BUSY[S.i][0], Math.max(now, BUSY[S.i][1] / 1000), BUSY[S.i][2] || {});
+    });
+  }
+
+  /* ---------------------------------------------------------------- A/B timing
+   * Wall time on a shared machine swings by half from one minute to the next, so "at most 1.3x today's cost" cannot be judged from
+   * two separate runs. The A/B timing loads this same page twice in frames, once per engine (?js=FOLDER), and tools/audio-check.js
+   * renders the busy day on each in turn, reading the processor time the browser spent on every render. */
+  var baked = false, AB = null, waiting = null;
+  async function time(parts) {
+    if (A.bakeAll && !baked) { await A.bakeAll(); baked = true; }
+    var r = await renderBusy(parts);
+    return { wall: r.wall, liveAvg: r.liveAvg, live: r.live, nodes: r.nodes };
+  }
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.audioCheckTime != null) time(e.data.audioCheckTime).then(function (r) { e.source.postMessage({ audioCheckTimed: r }, '*'); });
+    if (e.data && e.data.audioCheckTimed && waiting) waiting(e.data.audioCheckTimed);
+  });
+  /** Load both engines, each in a frame of its own (so neither has an edge), and give each one unmeasured turn. */
+  function abInit(folder) {
+    return new Promise(function (done, fail) {
+      var loaded = 0;
+      function frame(dir) {
+        var fr = document.createElement('iframe');
+        fr.style.cssText = 'width:10px;height:10px;border:0;opacity:0';
+        fr.onload = function () { if (++loaded === 2) abTurn('now', 'max').then(function () { return abTurn('before', 'max'); }).then(done, fail); };
+        fr.src = location.pathname.split('/').pop() + '?js=' + encodeURIComponent(dir);
+        document.body.appendChild(fr);
+        return function (parts) { return new Promise(function (r) { waiting = r; fr.contentWindow.postMessage({ audioCheckTime: parts }, '*'); }); };
+      }
+      AB = { now: frame(JS_DIR), before: frame(folder) };
+    });
+  }
+  /** One render of the busy day on one side ('now' or 'before'); parts 'max' = everything, '' = nothing playing. */
+  function abTurn(side, parts) { return AB[side](parts); }
+
+  /* ---------------------------------------------------------------- self test: the meters against signals with known answers */
+  function selftest() {
+    var n = SR * 2, s = new Float32Array(n), hard = new Float32Array(n), soft = new Float32Array(n), noise = new Float32Array(n), i, e, out = [];
+    reseed('selftest');
+    function check(what, got, want, tol) { out.push({ what: what, got: +got.toFixed(2), want: want, ok: Math.abs(got - want) <= tol }); }
+    for (i = 0; i < n; i++) s[i] = Math.pow(10, -18 / 20) * Math.sin(2 * Math.PI * 997 * i / SR);
+    check('997 Hz sine at -18 dBFS in both channels reads -18 LUFS', loudness(s, s).i, -18, 0.1);
+    check('its peak', analyse(s, s).peak, -18, 0.05);
+    check('mono loss of two equal channels', analyse(s, s).mono, 0, 0.01);
+    check('mono loss of two opposite channels is total', analyse(s, s.map(function (v) { return -v; })).mono < -100 ? 1 : 0, 1, 0);
+    check('phone profile passes 2 kHz (dB)', db10(ms(phone(s.map(function (v, k) { return Math.sin(2 * Math.PI * 2000 * k / SR); })), SR, n) * 2), 0, 0.5);
+    check('phone profile cuts 100 Hz by about 24 dB', db10(ms(phone(s.map(function (v, k) { return Math.sin(2 * Math.PI * 100 * k / SR); })), SR, n) * 2), -24, 1.5);
+    for (i = 0; i < n; i++) {                           // a 600 Hz note from 0.5 s to 1 s: once cut in and out hard, once with 5 ms ramps; and a ramped noise burst
+      e = i >= SR / 2 && i < SR ? 1 : 0;
+      hard[i] = e * 0.4 * Math.cos(2 * Math.PI * 600 * i / SR);
+      soft[i] = e * 0.4 * Math.cos(2 * Math.PI * 600 * i / SR) * Math.min(1, (i - SR / 2) / 240, (SR - i) / 240);
+      noise[i] = e * 0.4 * (Math.random() * 2 - 1) * Math.min(1, (i - SR / 2) / 240, (SR - i) / 240);
+    }
+    check('a note cut in hard is a click (edge over -40)', clicks(hard).edge > LIMIT.click ? 1 : 0, 1, 0);
+    check('a ramped note is not', clicks(soft).edge > LIMIT.click || clicks(soft).spikes ? 1 : 0, 0, 0);
+    check('a ramped noise burst is not', clicks(noise).edge > LIMIT.click || clicks(noise).spikes ? 1 : 0, 0, 0);
+    for (i = 0; i < n; i++) soft[i] = 0.4 * Math.cos(2 * Math.PI * 300 * i / SR) * (i < SR ? 1 : 0.3);   // a step in level inside a held note
+    check('a step inside a held note is a spike', clicks(soft).spikes > 0 ? 1 : 0, 1, 0);
+    for (i = 0; i < n; i++) s[i] = 0.5 * Math.sin(2 * Math.PI * 12000 * i / SR + 0.785);   // peaks fall between the samples
+    check('true peak of a 12 kHz sine at -6.02 dBFS whose samples only reach -9', db(truePeak(s, 0.3536)), -6.02, 0.3);
+    return out;
+  }
+
+  /* ---------------------------------------------------------------- the run */
+  var logEl = document.getElementById('log');
+  function say(t) { if (logEl) logEl.textContent = t; console.log('[audio-check] ' + t); }
+  function tierOf(name) { for (var k in TIER) if ((' ' + TIER[k] + ' ').indexOf(' ' + name + ' ') >= 0) return k; return ''; }
+  async function run(opt) {
+    opt = opt || {};
+    var want = function (k) { return !opt.only || opt.only.indexOf(k) >= 0; }, i, r, t0, runs = opt.runs || 3, walls = [], idle = [], themes = THEMES.slice(), ambs = AMBIENCE;
+    var res = { meta: { date: new Date().toISOString(), sampleRate: SR, browser: navigator.userAgent.replace(/^.*(Chrome\/[\d.]+).*$/, '$1'), keys: Object.keys(A).sort(), names: A.names.slice(),
+      moods: A.moods.slice(), events: HEARD.slice().sort(), musicJs: !window.NO_MUSIC_JS, selftest: selftest(), limits: LIMIT, windows: WINDOW, bandNames: BANDS }, effects: [], themes: [], ambience: [], busy: [], cpu: null };
+    if (A.bakeAll) { t0 = performance.now(); await A.bakeAll(); res.meta.bakeMs = performance.now() - t0; }
+    (A.themes || []).forEach(function (n) { themes.push([n, n, 0, false, false]); });
+    if (want('effects')) {
+      for (i = 0; i < A.names.length; i++) {
+        if (i % 20 === 0) say('effects ' + i + ' / ' + A.names.length);
+        r = await renderFx(A.names[i], A.names[i]); r.tier = tierOf(A.names[i]); r.flags = flags(r, 'fx', r.tier); res.effects.push(r);
+      }
+      for (i in VARIANTS) if (A.names.indexOf(VARIANTS[i][0]) >= 0) { r = await renderFx(i, VARIANTS[i][0], VARIANTS[i][1]); r.tier = tierOf(VARIANTS[i][0]); r.variant = true; r.flags = flags(r, 'fx', r.tier); res.effects.push(r); }
+      reel(res);
+    }
+    if (want('themes')) for (i = 0; i < themes.length; i++) { say('theme ' + themes[i][0]); r = await renderTheme(themes[i]); r.flags = flags(r, 'music'); if (r.bass != null && r.bass < LIMIT.bass) r.flags.push('BASS'); if (r.live > LIMIT.musicVoices) r.flags.push('VOICES'); res.themes.push(r); }
+    if (want('ambience')) for (i = 0; i < ambs.length; i++) { say('ambience ' + ambs[i][0]); r = await renderAmb(ambs[i]); r.flags = flags(r, 'amb'); res.ambience.push(r); }
+    if (want('busy')) {
+      var stems = [['full mix', 'max'], ['music only', 'm'], ['ambience only', 'a'], ['effects only', 'x']], R, full;   // 'max' = music + ambience + effects
+      for (i = 0; i < stems.length; i++) {
+        say('busy day, ' + stems[i][0]);
+        R = await renderBusy(stems[i][1]); r = analyse(R.L, R.R);
+        r.name = stems[i][0]; r.live = R.live; r.fx = R.fx; r.flags = flags(r, 'mix');
+        if (!i) { full = R; if (r.lufsI < LIMIT.busyLo || r.lufsI > LIMIT.busyHi) r.flags.push('LUFS'); walls.push(R.wall); }
+        keep('busy-' + stems[i][0], R.L, R.R, 0, R.L.length);
+        res.busy.push(r);
+      }
+      for (i = 1; i < runs; i++) { say('busy day, timing run ' + (i + 1)); walls.push((await renderBusy('max')).wall); }
+      for (i = 0; i < runs; i++) idle.push((await renderBusy('')).wall);
+      walls.sort(function (a, b) { return a - b; }); idle.sort(function (a, b) { return a - b; });
+      res.cpu = { runs: runs, wallMin: walls[0], wallMedian: walls[runs >> 1], idleMin: idle[0], idleMedian: idle[runs >> 1], net: walls[0] - idle[0], seconds: BUSY_SEC, cues: BUSY.length,
+        tickAvg: full.tickAvg, tickP99: full.tickP99, tickWorst: full.tickWorst, liveAvg: full.liveAvg, live: full.live, fx: full.fx, nodes: full.nodes, sources: full.sources };
+    }
+    say('done');
+    return res;
+  }
+  function reel(res) {                                  // every effect one after another in a single clip, for listening
+    var gap = Math.round(0.35 * SR), n = gap, at = [], L, R, c;
+    res.effects.forEach(function (e) { c = CLIPS['fx-' + e.name]; if (c) { at.push([e.name, n / SR]); n += c.L.length + gap; } });
+    L = new Float32Array(n); R = new Float32Array(n);
+    at.forEach(function (e) { c = CLIPS['fx-' + e[0]]; L.set(c.L, Math.round(e[1] * SR)); R.set(c.R, Math.round(e[1] * SR)); });
+    CLIPS['effects-reel'] = { L: L, R: R };
+    res.reel = at;
+  }
+
+  /* ---------------------------------------------------------------- tables */
+  function f1(v) { return v == null ? '' : v <= -199 ? '-inf' : v.toFixed(1); }
+  var COLS = {
+    name: ['name', function (r) { return r.name; }], tier: ['tier', function (r) { return r.tier || '?'; }],
+    window: ['tier window', function (r) { var w = WINDOW[r.tier]; return w ? w[0] + ' to ' + w[1] : ''; }],
+    peak: ['peak dBFS', function (r) { return f1(r.peak); }], tp: ['true peak', function (r) { return f1(r.tp); }],
+    lufsM: ['LUFS mom. max', function (r) { return f1(r.lufsM); }], lufsS: ['LUFS short max', function (r) { return f1(r.lufsS); }], lufsI: ['LUFS integrated', function (r) { return f1(r.lufsI); }],
+    rms: ['RMS dBFS', function (r) { return f1(r.rms); }], len: ['length s', function (r) { return r.len == null ? '' : r.len.toFixed(2); }],
+    voices: ['voices', function (r) { return r.voices; }], nodes: ['nodes', function (r) { return r.nodes; }],
+    edge: ['edge jump dB', function (r) { return f1(r.edge) + (r.edge > LIMIT.click ? ' at ' + r.edgeAt.toFixed(2) + ' s' : ''); }], onset: ['first sample, exact-frame start', function (r) { return f1(r.onset); }],
+    spikes: ['spikes (worst, first at)', function (r) { return r.spikes ? r.spikes + ' (' + f1(r.spikeMax) + ', ' + r.spikeAt.toFixed(2) + ' s)' : '0'; }],
+    ends: ['first / last 5 ms', function (r) { return f1(r.head) + ' / ' + f1(r.tail); }], dc: ['DC dBFS', function (r) { return f1(r.dc); }],
+    gap: ['longest gap s', function (r) { return r.gap == null ? '' : r.gap.toFixed(2); }],
+    mono: ['mono loss dB', function (r) { return f1(r.mono); }], phone: ['phone loss dB', function (r) { return f1(r.phone); }], phonePeak: ['phone peak', function (r) { return f1(r.phonePeak); }],
+    harsh: ['2.5-5k RMS', function (r) { return f1(r.harsh); }], sub: ['under 60 Hz RMS', function (r) { return f1(r.sub); }],
+    centroid: ['centroid Hz', function (r) { return r.centroid == null ? '' : Math.round(r.centroid); }],
+    bass: ['bass vs lead dB', function (r) { return r.bass == null ? 'n/a' : f1(r.bass); }], live: ['peak voices', function (r) { return r.live; }], fx: ['peak effect voices', function (r) { return r.fx; }],
+    sources: ['sources made', function (r) { return r.sources; }], nps: ['nodes / s', function (r) { return r.nodesPerSec == null ? '' : Math.round(r.nodesPerSec); }],
+    tick: ['tick avg / 99% / worst ms', function (r) { return r.tickAvg == null ? '' : r.tickAvg.toFixed(3) + ' / ' + r.tickP99.toFixed(2) + ' / ' + r.tickWorst.toFixed(2); }],
+    flags: ['flags', function (r) { return (r.flags || []).join(' '); }]
+  };
+  BANDS.forEach(function (b, i) { COLS['b' + i] = [b, function (r) { return r.bands ? f1(r.bands[i]) : ''; }]; });
+  var SPEC = 'name centroid b0 b1 b2 b3 b4 b5 b6';
+  var TABLES = [
+    ['Effects: loudness, tier and clicks', 'effects', 'name tier window peak tp lufsM len voices nodes edge onset spikes ends dc flags', 'fx-'],
+    ['Effects: phone speaker, mono and spectrum (band columns are dB against the whole sound)', 'effects', 'name tier phone phonePeak mono harsh sub centroid b0 b1 b2 b3 b4 b5 b6', 'fx-'],
+    ['Music (30 s each, alone, at the game\'s music level)', 'themes', 'name lufsI lufsS peak tp gap edge spikes mono phone bass harsh sub live nps tick flags', 'theme-'],
+    ['Music: spectrum', 'themes', SPEC, 'theme-'],
+    ['Ambience (20 s each, alone, at the game\'s ambience level)', 'ambience', 'name lufsI lufsS peak gap edge spikes mono phone harsh sub live sources tick flags', 'amb-'],
+    ['Ambience: spectrum', 'ambience', SPEC, 'amb-'],
+    ['The busy day (60 s): the mix and its three stems', 'busy', 'name lufsI lufsS lufsM peak tp edge spikes mono phone harsh sub live fx flags', 'busy-'],
+    ['The busy day: spectrum', 'busy', SPEC, 'busy-']
+  ];
+  function cpuRows(c) {
+    return [['offline render of the 60 s busy day, best of ' + c.runs, c.wallMin.toFixed(0) + ' ms'], ['the same, median', c.wallMedian.toFixed(0) + ' ms'],
+      ['the same render with nothing playing (cost of stopping 750 times), best', c.idleMin.toFixed(0) + ' ms'], ['net engine cost (best minus best), the figure the 1.3x limit compares', c.net.toFixed(0) + ' ms'],
+      ['times faster than real time (net)', (c.seconds * 1000 / Math.max(1, c.net)).toFixed(0) + 'x'], ['scheduler tick, average (limit ' + LIMIT.tickAvg + ' ms)', c.tickAvg.toFixed(3) + ' ms'],
+      ['scheduler tick, 99 in 100 under', c.tickP99.toFixed(2) + ' ms'], ['scheduler tick, worst (limit ' + LIMIT.tickWorst + ' ms; one garbage collection can own this row)', c.tickWorst.toFixed(2) + ' ms'], ['voices alive, average over the minute (a load figure that does not depend on the machine)', c.liveAvg.toFixed(1)], ['voices alive at once, peak (hard cap 96)', c.live], ['effect voices alive at once, peak (cap 32)', c.fx],
+      ['audio nodes made in 60 s', c.nodes], ['of which sources (oscillators and buffers)', c.sources], ['effects cued', c.cues]];
+  }
+  function md(res) {
+    var out = ['# Squeeze Street audio check', '', 'Rendered ' + res.meta.date + ' in ' + res.meta.browser + ' at ' + res.meta.sampleRate + ' Hz, seeded: every run gives the same numbers (to 0.001 dB; only the timings move). ' + res.meta.names.length + ' effects, music moods: ' + res.meta.moods.join(', ') + '. `js/music.js` ' + (res.meta.musicJs ? 'loaded' : 'not present') + '.' + (res.meta.bakeMs != null ? ' Instrument bake: ' + res.meta.bakeMs.toFixed(0) + ' ms.' : ''), '',
+      'Every number is the final output (after the compressor and the soft clip), in dBFS unless it says LUFS. Flags: TIER+n / TIER-n = peak that many dB above / below its tier window; CLICK = a single-sample jump over ' + LIMIT.click + ' dBFS out of or into silence, or a first sample that loud when the cue lands a hair past an exact sample frame (as it does live at 48 kHz); SPIKE = isolated steps inside the sound (second difference over -40 dBFS and 10 times its surroundings; the column gives how many, the worst and where the first is; dozens at an even spacing are the edges of a buzzy saw or square wave, as in megaphone, not clicks); HEAD / TAIL = the first / last 5 ms of an effect\'s render are not silent; MONO = loses over 3 dB summed to mono; PHONE = loses over 8 dB in the phone profile (high-pass 400 Hz, low-pass 9 kHz, mono; asked of T2 and louder effects, and of music); HARSH = over ' + LIMIT.harsh + ' dBFS RMS in 2.5-5 kHz for 300 ms in the phone profile; SUB60 = over ' + LIMIT.sub + ' dBFS RMS under 60 Hz; GAP = silence over ' + LIMIT.gap + ' s inside music; BASS = bass part over 9 dB under the lead in the phone profile; VOICES = over ' + LIMIT.musicVoices + ' music voices alive; LUFS = the busy day outside -18 +-2; TP = true peak over -1.', '',
+      '## Meter self test', '', '| check | got | want | |', '|---|---|---|---|'];
+    res.meta.selftest.forEach(function (s) { out.push('| ' + s.what + ' | ' + s.got + ' | ' + s.want + ' | ' + (s.ok ? 'ok' : '**FAILED**') + ' |'); });
+    TABLES.forEach(function (T) {
+      var rows = res[T[1]], cols = T[2].split(' ');
+      if (!rows || !rows.length) return;
+      out.push('', '## ' + T[0], '', '| ' + cols.map(function (c) { return COLS[c][0]; }).join(' | ') + ' |', '|' + cols.map(function () { return '---'; }).join('|') + '|');
+      rows.forEach(function (r) { out.push('| ' + cols.map(function (c) { var v = COLS[c][1](r); return v == null ? '' : v; }).join(' | ') + ' |'); });
+    });
+    if (res.cpu) { out.push('', '## CPU (the busy day, offline)', '', '| measure | value |', '|---|---|'); cpuRows(res.cpu).forEach(function (r) { out.push('| ' + r[0] + ' | ' + r[1] + ' |'); }); }
+    if (res.effects.length) {
+      var n = { tier: 0, click: 0, clicky: [], phone: 0, mono: 0, silent: 0, none: 0 }, un = [];
+      res.effects.forEach(function (e) { var f = e.flags.join(' '); if (/TIER/.test(f)) n.tier++; if (/CLICK|SPIKE|HEAD|TAIL/.test(f)) { n.click++; n.clicky.push(e.name); } if (/PHONE/.test(f)) n.phone++; if (/MONO/.test(f)) n.mono++; if (e.silent) n.silent++; if (!f) n.none++; if (!e.tier) un.push(e.name); });
+      out.push('', '## Summary', '', '- Effects rendered: ' + res.effects.length + ' (' + res.meta.names.length + ' names and ' + (res.effects.length - res.meta.names.length) + ' option variants); silent: ' + n.silent + '; with no flag: ' + n.none + '.',
+        '- Outside the tier window: ' + n.tier + '. Click, spike, head or tail: ' + n.click + (n.click ? ' (' + n.clicky.join(', ') + ')' : '') + '. Phone loss over 8 dB (T2 and up): ' + n.phone + '. Mono loss over 3 dB: ' + n.mono + '.', '- Effects with no tier in the TIER table: ' + (un.join(', ') || 'none') + '.');
+      out.push('- Bus events with a sound listener (' + res.meta.events.length + '): ' + res.meta.events.join(', ') + '.');
+      if (res.reel) out.push('', '## Effects reel (effects-reel.wav): where each effect starts', '', res.reel.map(function (e) { return e[0] + ' ' + e[1].toFixed(1) + ' s'; }).join(', '));
+    }
+    return out.join('\n') + '\n';
+  }
+  /* WAV, 16-bit stereo */
+  function wavBytes(key) {
+    var c = CLIPS[key]; if (!c) return null;
+    var n = c.L.length, b = new DataView(new ArrayBuffer(44 + n * 4)), i, v;
+    function str(o, s) { for (var k = 0; k < s.length; k++) b.setUint8(o + k, s.charCodeAt(k)); }
+    str(0, 'RIFF'); b.setUint32(4, 36 + n * 4, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true);
+    b.setUint32(24, SR, true); b.setUint32(28, SR * 4, true); b.setUint16(32, 4, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 4, true);
+    for (i = 0; i < n; i++) { v = c.L[i]; b.setInt16(44 + i * 4, Math.round(Math.max(-1, Math.min(1, v)) * 32767), true); v = c.R[i]; b.setInt16(46 + i * 4, Math.round(Math.max(-1, Math.min(1, v)) * 32767), true); }
+    return new Uint8Array(b.buffer);
+  }
+  function wav(key) {
+    var u = wavBytes(key), s = '', i; if (!u) return null;
+    for (i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
+    return btoa(s);
+  }
+
+  /* ---------------------------------------------------------------- the page: tables with an audition button and a WAV link per row */
+  var live = null, playing = null;
+  function audition(key) {
+    var c = CLIPS[key]; if (!c) return;
+    live = live || new (window.AudioContext || window.webkitAudioContext)();   // made by this click, never before
+    if (playing) { try { playing.stop(); } catch (e) { /* ended */ } }
+    var b = live.createBuffer(2, c.L.length, SR), s = live.createBufferSource();
+    b.copyToChannel(c.L, 0); b.copyToChannel(c.R, 1);
+    s.buffer = b; s.connect(live.destination); s.start(); playing = s;
+    if (live.state !== 'running') live.resume();
+  }
+  function show(res) {
+    var out = document.getElementById('out'), h = '', bad = res.meta.selftest.filter(function (s) { return !s.ok; });
+    function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    h += '<p>' + (bad.length ? '<b>Meter self test FAILED: ' + esc(bad.map(function (s) { return s.what; }).join('; ')) + '</b>' : 'Meter self test passed (' + res.meta.selftest.length + ' checks).') + '</p>';
+    if (CLIPS['effects-reel']) h += '<p><button data-k="effects-reel">play the effects reel</button> <a href="#" data-w="effects-reel">wav</a></p>';
+    TABLES.forEach(function (T) {
+      var rows = res[T[1]], cols = T[2].split(' ');
+      if (!rows || !rows.length) return;
+      h += '<h2>' + esc(T[0]) + '</h2><table><tr><th></th>' + cols.map(function (c) { return '<th>' + esc(COLS[c][0]) + '</th>'; }).join('') + '</tr>';
+      rows.forEach(function (r) {
+        var k = esc(T[3] + r.name);
+        h += '<tr><td>' + (CLIPS[T[3] + r.name] ? '<button data-k="' + k + '">play</button> <a href="#" data-w="' + k + '">wav</a>' : '') + '</td>' + cols.map(function (c) { var v = COLS[c][1](r); return '<td' + (c === 'flags' && v ? ' class="bad"' : '') + '>' + esc(v == null ? '' : v) + '</td>'; }).join('') + '</tr>';
+      });
+      h += '</table>';
+    });
+    if (res.cpu) h += '<h2>CPU (the busy day, offline)</h2><table>' + cpuRows(res.cpu).map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>';
+    out.innerHTML = h;
+  }
+  function save(name, bytes, type) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: type })); a.download = name; a.click(); }
+  document.addEventListener('click', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-k'), w = e.target.getAttribute && e.target.getAttribute('data-w');
+    if (k) audition(k);
+    if (w) { e.preventDefault(); save(w.replace(/[^\w-]+/g, '_') + '.wav', wavBytes(w), 'audio/wav'); }
+  });
+  var last = null;
+  document.getElementById('run').onclick = function () { run().then(function (r) { last = r; show(r); document.getElementById('savemd').hidden = false; }, function (e) { say('failed: ' + (e && e.stack || e)); }); };
+  document.getElementById('savemd').onclick = function () { if (last) save('audio-check.md', md(last), 'text/markdown'); };
+
+  window.AudioCheck = { run: run, md: md, wav: wav, keys: function () { return Object.keys(CLIPS); }, selftest: selftest, abInit: abInit, abTurn: abTurn,
+    /* for the console: render and measure your own thing, e.g. AudioCheck._.renderFx('test', 'coin', { qty: 4 }).then(console.log) */
+    _: { analyse: analyse, renderFx: renderFx, renderTicked: renderTicked, renderTheme: renderTheme, renderBusy: renderBusy, clips: CLIPS, BUSY: BUSY } };
+})();
+</script>
+</body>
+</html>
