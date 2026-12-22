@@ -431,7 +431,7 @@
     x.drawImage(plate.lo, 0, 0, plate.lo.width, plate.lo.height, 0, 0, W, Hh);
     P.begin(x, dpr, 0, dpr); P.tooth(x, 0.3, true); P.end();               // the paper's tooth, at full size: it never enlarges and never moves
     x.globalAlpha = 0.1 + 0.62 * plate.day;                                 // granulation, heaviest at the zenith; after dark the flecks are only the paper's tooth
-    x.drawImage(grainLayer(W, Math.max(8, Math.round(hy * 0.86)), dpr), 0, 0);
+    x.drawImage(grainLayer(W, Math.ceil(hy * 0.86 / 64) * 64, dpr), 0, 0);       // in steps of 64 px: an easing camera does not remake it every time
     x.globalAlpha = 1;
   }
 
@@ -708,7 +708,7 @@
     var a = VEIL_MAX * smooth(up / 0.45) * fair;
     ctx.globalCompositeOperation = 'source-over';
     if (a > 0.01) {
-      var y0 = L.horizonY * 0.62, W = Math.max(4, Math.round(view.w * 0.68 * dpr)), H = Math.max(4, Math.round((view.groundY + view.sidewalkH * 0.5 - y0) * dpr)), key = W + 'x' + H;
+      var y0 = L.horizonY * 0.62, W = Math.max(4, Math.round(view.w * 0.68 * dpr)), H = Math.ceil((view.groundY + view.sidewalkH * 0.5 - y0) * dpr / 32) * 32, key = W + 'x' + H;   // in steps: an easing camera does not rebake it
       if (key !== veilKey) {
         var q = mk(Math.ceil(W / 4), Math.ceil(H / 4)), g = q.getContext('2d');
         P.begin(g, 1, 0, dpr); P.veil(g, 0, 0, q.width, q.height, 300, 1); P.end();
