@@ -28,7 +28,7 @@
     return c;
   }
   var DIM = 'rgba(27,31,59,.13)', LITE = 'rgba(255,255,255,.3)', GRASS = '#8fcf6e', TRUNK = '#7a5238';
-  var WALLS = ['#f7e7b4', '#cfe6d2', '#c9dff0', '#f5cdb4'], ROOFS = ['#b7694f', '#6f7f93', '#8b6c58', '#55838a'];   // Maple Street's own (backdrops.js)
+  var WALLS = ['#f7e7b4', '#cfe6d2', '#c9dff0', '#f5cdb4'], ROOFS = ['#b7694f', '#6f7f93', '#8b6c58', '#55838a'];   // Maple Street's own (loc-street.js)
   function fill(g, col, x, y, w, h) { g.fillStyle = col; g.fillRect(x, y, w, h); }
   function disc(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
   function poly(g, col, pts) { g.fillStyle = col; g.beginPath(); for (var i = 0; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); }
