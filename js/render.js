@@ -34,7 +34,12 @@
   function resize() {
     var rect = scene.getBoundingClientRect();
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    view.w = Math.max(1, Math.round(rect.width)); view.h = Math.max(1, Math.round(rect.height)); view.dpr = dpr;
+    view.w = Math.max(1, Math.round(rect.width)); view.h = Math.max(1, Math.round(rect.height));
+    // the pixel cap: no canvas over 3.2 million pixels (every art cache is sized from this one; a 2x tablet held 330 MB of canvas without it, 213 with).
+    // Snapped down to sixteenths so dragging a window edge does not change it every frame: a new density rebuilds the whole scene.
+    var cap = Math.sqrt(3.2e6 / (view.w * view.h));
+    if (cap < dpr) dpr = Math.floor(cap * 16) / 16;
+    view.dpr = dpr;
     [scene, fx].forEach(function (c) { c.width = Math.round(view.w * dpr); c.height = Math.round(view.h * dpr); });
     insetAt = -1;
     snapped = false;
