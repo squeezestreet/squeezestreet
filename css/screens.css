@@ -1,5 +1,6 @@
 /* Squeeze Street — screens.css
- * Morning prep and end-of-day results (inside #sheet), plus the shop, map and goals modals.
+ * The sheet and the end-of-day results (inside #sheet), plus the shop, map and goals modals.
+ * Morning prep has its own file, css/prep.css, linked before this one; what prep shares with other screens stays here.
  * Builds on base.css tokens and components; classes are prefixed prep- res- shop- map- goal-.
  */
 
@@ -24,173 +25,21 @@
 }
 
 /* ====================================================================== *
- * PREP
+ * SHARED WITH PREP (css/prep.css has the rest): entrances, section heads, footers, folds
  * ====================================================================== */
-.prep { container: prep / inline-size; display: flex; flex-direction: column; gap: var(--s4); }
-.prep-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
-.prep-col { container: prep-col / inline-size; display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
-@container prep (min-width: 660px) { .prep-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); } }
 .prep-in { animation: ss-rise var(--t-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 55ms); }
-
-.prep-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); }
-.prep-head-main { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.prep-day { white-space: nowrap; padding: 2px 10px; color: var(--ink); background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
-.prep-title { margin: 0; font-size: var(--fs-xl); white-space: nowrap; }
-.prep-loc { flex: 0 1 auto; min-width: 0; min-height: 44px; padding: 3px 14px 3px 10px; cursor: pointer; box-shadow: var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
-.prep-loc:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
-.prep-loc:focus-visible, .prep-flavor:focus-visible { outline: var(--focus); outline-offset: 3px; }
-.prep-loc .ico { width: 24px; height: 24px; }
-.prep-loc span:last-child { overflow: hidden; text-overflow: ellipsis; }
-
-/* forecast */
-.prep-forecast { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4) var(--s3) var(--s3); background: var(--lemon-pale); }
-.prep-wx--heatwave { background: #ffdcb5; }
-.prep-wx--cloudy { background: var(--off); }
-.prep-wx--rainy { background: var(--sky-pale); }
-.prep-wx--storm { background: #d9d5f5; }
-.prep-forecast-ico { flex: 0 0 auto; animation: ss-float 3.2s ease-in-out infinite; }
-.prep-forecast-ico .ico { width: 64px; height: 64px; }
-.prep-forecast-main { min-width: 0; flex: 1 1 auto; }
-.prep-forecast-main .label { color: var(--ink); opacity: .7; }
-.prep-forecast-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.prep-forecast-name { font-size: var(--fs-xl); }
-.prep-forecast-temp { font-size: var(--fs-lg); }
-.prep-forecast-sure { min-height: 24px; padding: 1px 9px; font-size: var(--fs-xs); }
-.prep-forecast-note { margin: 4px 0 0; font-size: var(--fs-sm); line-height: 1.3; }
-
-/* news */
-.prep-news { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); }
-.prep-news-ico { flex: 0 0 auto; display: grid; place-items: center; width: 52px; height: 52px; background: var(--coral); border: var(--line) solid var(--ink); border-radius: 14px; box-shadow: var(--drop-sm); transform: rotate(-5deg); }
-.prep-news-ico .ico { width: 34px; height: 34px; }
-.prep-news-main { min-width: 0; display: flex; flex-direction: column; }
-.prep-news-main .label { color: var(--coral-deep); }
-.prep-news-title { font-size: var(--fs-md); font-weight: 900; line-height: 1.2; }
-.prep-news-desc { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--ink-soft); line-height: 1.3; }
-
-/* sections */
-.prep-sec { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .prep-sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 32px; }
 .prep-sec-title { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--fs-lg); }
-.prep-cart-total { transition: background-color var(--t-base); }
-
-/* market */
-.prep-items { padding: 0 var(--s3); }
-.prep-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: 12px 0 12px 52px; }
-.prep-item + .prep-item { border-top: 2px dashed var(--ink-faint); }
-.prep-item-ico { position: absolute; left: 0; top: 50%; display: grid; place-items: center; transform: translateY(-50%); transition: transform var(--t-base) var(--ease-out); }
-.prep-item-ico .ico { width: 40px; height: 40px; }
-.prep-item.is-in-cart .prep-item-ico { transform: translateY(-50%) rotate(-8deg) scale(1.08); }
-@container prep-col (max-width: 400px) {
-  .prep-item { padding-left: 0; gap: var(--s2); }
-  .prep-item-ico, .prep-item.is-in-cart .prep-item-ico { position: static; transform: none; }
-  .prep-item-ico .ico { width: 26px; height: 26px; }
-}
-.prep-item-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.prep-item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
-.prep-item-name { font-size: var(--fs-md); font-weight: 900; }
-.prep-item-chip { min-height: 22px; padding: 0 8px; font-size: var(--fs-xs); }
-.prep-item-price, .prep-item-stock { font-size: var(--fs-sm); color: var(--ink-soft); line-height: 1.3; }
-.prep-item-price b, .prep-item-stock b { color: var(--ink); font-weight: 800; }
-.prep-item-add { color: var(--good); font-weight: 900; }
-.prep-item-buy { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.prep-item-sub { min-height: 1.3em; font-size: var(--fs-xs); font-weight: 700; color: var(--ink-soft); white-space: nowrap; }
-.prep-item-sub.is-on { color: var(--ink); font-weight: 800; }
-.prep-item-sub.is-broke { color: var(--bad); }
-
-/* recipe */
-.prep-rec { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s3); padding: var(--s3); }
-.prep-glass { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100px; }
-.prep-glass-art { width: 92px; }
-.prep-glass-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.prep-glass-fill { fill: var(--liq, var(--lemon)); transition: fill var(--t-base); }
-.prep-glass-deep { fill: var(--liq-deep, var(--lemon-deep)); transition: fill var(--t-base); }
-.prep-glass-bit { transform-box: fill-box; transform-origin: center; transform: scale(0); opacity: 0; transition: transform .35s var(--ease-out), opacity .18s; }
-.prep-glass-bit.is-on { transform: scale(1); opacity: 1; }
-.prep-glass-speck.is-on { opacity: .9; }
-.prep-slosh { animation: prep-slosh .5s var(--ease-out); }
-@keyframes prep-slosh { 0% { transform: translateY(0); } 30% { transform: translateY(4px); } 65% { transform: translateY(-2px); } 100% { transform: translateY(0); } }
-.prep-glass-name { font-size: var(--fs-xs); font-weight: 800; line-height: 1.2; text-align: center; color: var(--ink-soft); }
-.prep-rec-rows { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.prep-rec-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s2); }
-.prep-rec-ico .ico { display: block; width: 28px; height: 28px; }
-.prep-rec-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
-.prep-rec-per { font-size: var(--fs-xs); color: var(--ink-soft); }
-@container prep-col (max-width: 400px) {
-  .prep-rec-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .prep-rec-ico { display: none; }
-  .prep-glass { width: 78px; }
-  .prep-glass-art { width: 74px; }
-}
-.prep-flavors { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding-top: 2px; }
-.prep-flavors-l { flex: 0 0 100%; }
-.prep-flavor { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 14px 4px 8px; font-size: var(--fs-sm); font-weight: 800; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), background-color .15s; }
-.prep-flavor:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
-.prep-flavor.is-on { background: var(--lemon); }
-.prep-flavor-ico { display: inline-flex; }
-.prep-flavor-ico .ico { width: 24px; height: 24px; }
-.prep-hint { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--s3); font-size: var(--fs-sm); line-height: 1.35; background: var(--lemon-pale); border: 2px dashed var(--lemon-deep); border-radius: var(--r-md); }
-.prep-hint p { margin: 0; font-weight: 600; }
-.prep-hint strong { font-weight: 900; }
-
-/* price */
-.prep-price-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3) var(--s4); padding: var(--s3); }
-.prep-price-stepper { gap: 8px; }
-.prep-price-stepper .stepper-btn { width: 48px; height: 48px; font-size: 1.7rem; border-radius: 14px; }
-.prep-price-stepper .stepper-val { min-width: 4.7ch; font-family: var(--font-display); font-weight: 400; font-size: var(--fs-2xl); line-height: 1; }
-.prep-price-stats { flex: 1 1 150px; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
-.prep-price-stats div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
-.prep-price-stats dt { color: var(--ink-soft); }
-.prep-price-stats dd { margin: 0; color: var(--ink-soft); white-space: nowrap; }
-.prep-price-stats dd b { font-size: var(--fs-md); font-weight: 900; color: var(--ink); }
-.prep-price-stats dd b.good { color: var(--good); }
-.prep-price-stats dd b.bad { color: var(--bad); }
-
-/* summary */
-.prep-sum { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); }
-.prep-sum-cups { display: flex; align-items: center; gap: var(--s3); }
-.prep-sum-ico .ico { display: block; width: 40px; height: 40px; }
-.prep-sum-n { min-width: 1.3ch; font-size: var(--fs-2xl); text-align: center; }
-.prep-sum-n.is-zero { color: var(--ink-soft); }
-.prep-sum-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.prep-sum-limit { font-size: var(--fs-sm); color: var(--ink-soft); }
-.prep-sum-rows { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); }
-.prep-sum-rows div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); }
-.prep-sum-rows dt { color: var(--ink-soft); min-width: 0; }
-.prep-sum-rows dd { margin: 0; font-weight: 800; white-space: nowrap; }
-.prep-sum-rows .prep-sum-total { padding-top: 8px; font-size: var(--fs-md); border-top: 2px solid var(--ink-faint); }
-.prep-sum-total dt { color: var(--ink); font-weight: 800; }
-.prep-sum-total dd { font-weight: 900; }
 
 /* footers (prep and results share the nav buttons) */
 .prep-foot, .res-foot { flex: 1 1 auto; min-width: 0; container-type: inline-size; }
-.prep-foot { container-name: prep-foot; }
-.prep-foot-in { display: flex; flex-direction: column; gap: var(--s2); }
-@container prep-foot (min-width: 640px) {
-  .prep-foot-in { flex-direction: row; align-items: center; justify-content: flex-end; gap: var(--s4); }
-  .prep-foot-in .prep-reason { flex: 1 1 auto; }
-  .prep-foot-in .prep-foot-row { flex: 0 0 440px; }
-}
 .prep-foot-row, .res-foot { display: flex; align-items: stretch; gap: var(--s2); }
 .prep-nav { flex: 0 0 auto; flex-direction: column; gap: 1px; min-width: 54px; min-height: 56px; padding: 5px 8px; }
 .prep-nav .ico { width: 26px; height: 26px; }
 .prep-nav-l { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .02em; }
 .prep-go, .res-next { flex: 1 1 auto; min-width: 0; padding-left: 12px; padding-right: 12px; }
-/* Open never wraps or clips: the label scales with the footer, and a short "Open!" takes over where the long one cannot fit */
-/* (measured: the long label needs about 8.6 x its font size, so it fits from a 340px footer, or 410px with Dex's button in it) */
-.prep-go { white-space: nowrap; font-size: clamp(.95rem, 4.2cqi, 1.25rem); }
-.prep-go > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* a wider fallback font ends in "…" instead of being cut at both borders */
-.prep-go-short { display: none; }
-@container prep-foot (max-width: 339px) { .prep-go-long { display: none; } .prep-go-short { display: inline; } }
-@container prep-foot (max-width: 409px) { .prep-foot.has-deals .prep-go-long { display: none; } .prep-foot.has-deals .prep-go-short { display: inline; } }
 .res-next .ico { display: none; width: 1.1em; height: 1.1em; }
 @container (min-width: 380px) { .res-next .ico { display: inline-flex; } }
-.prep-reason { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-sm); font-weight: 700; line-height: 1.25; color: var(--ink-soft); }
-.prep-reason-ico { flex: 0 0 auto; display: inline-flex; }
-.prep-reason .ico { width: 1.25em; height: 1.25em; vertical-align: 0; }
-.prep-reason.is-ok .prep-reason-ico { color: var(--good); }
-.prep-reason.is-warn { color: var(--gold-ink); }
-.prep-reason.is-warn .prep-reason-ico { color: var(--lemon-deep); }
-.prep-reason.is-bad, .prep-reason.is-bad .prep-reason-ico { color: var(--bad); }
 
 /* folded sections (day-1 shopping and recipe, the results' day details): a row you can tap, with a chevron */
 .prep-more-sum, .res-more-sum { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 14px 8px 10px; list-style: none; cursor: pointer; font-weight: 700; line-height: 1.25; background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); }
@@ -198,11 +47,8 @@
 .prep-more-sum::after, .res-more-sum::after { content: ''; flex: 0 0 auto; width: 16px; height: 16px; margin: 0 2px 0 auto; background: var(--ink); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform var(--t-base) var(--ease-out); }
 [open] > .prep-more-sum::after, [open] > .res-more-sum::after { transform: rotate(180deg); }
 .prep-more-sum:focus-visible, .res-more-sum:focus-visible { outline: var(--focus); outline-offset: 3px; }
-.prep-more-sum b { font-weight: 900; }
-.prep-more-ico { color: var(--good); }
 .res-more-sum { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-lg); }
 .prep-more > .prep-sec, .res-more > .res-sec { margin-top: var(--s4); }
-.prep-shake { animation: ss-shake .35s; }
 
 /* small buttons inside cards still give a finger 44 px */
 .prep-truck-btn, .res-regs-all, .camp-home, .fc-spend, .prep-move, .cus-buy { min-height: 44px; }
@@ -211,10 +57,6 @@
 
 /* a phone on its side: the sheet is short, so spend less of it on headers and buttons */
 @media (max-height: 480px) {
-  .prep-day { display: none; }   /* the HUD's day pill says it */
-  .prep-head { align-items: center; }
-  .prep-head-main { flex-direction: row; align-items: center; gap: var(--s2); }
-  .prep-title { font-size: var(--fs-lg); }
   .res-title { font-size: var(--fs-xl); }
   .prep-nav, .prep-go, .res-next { min-height: 46px; padding-top: 4px; padding-bottom: 4px; }
   .prep-nav .ico { width: 22px; height: 22px; }
@@ -548,44 +390,6 @@
 .chip.reg-mult { min-height: 24px; padding: 0 9px; font-size: var(--fs-xs); font-weight: 900; background: var(--lemon); }
 .chip.reg-mult.is-flat { background: var(--paper-2); border-color: var(--ink-faint); color: var(--ink-soft); }
 .reg-mult-next { font-weight: 700; opacity: .75; }
-
-/* prep: the Deals button and today's boosts */
-.prep-deals { position: relative; --btn-bg: var(--grape-pale); }
-.prep-deals-badge { position: absolute; top: -8px; right: -8px; display: none; width: 18px; height: 18px; background: var(--berry); border: 2px solid var(--ink); border-radius: 50%; }
-.prep-deals-badge::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--berry); border-radius: 50%; animation: prep-ping 1.6s var(--ease-out) infinite; }
-.prep-deals.has-limited .prep-deals-badge { display: block; animation: ss-pulse 1.2s ease-in-out infinite; }
-.prep-deals.has-limited .ico { animation: ss-wiggle .6s ease-in-out 1.2s 2; }
-@keyframes prep-ping { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(2.3); } }
-/* Dex is set up: his button makes room in the footer and springs in, then a glow ring and a burst of sparks.
-   Fill mode 'backwards' only, so the button's own hover / press transforms work the moment it lands. */
-.prep-deals.is-arriving { animation: prep-deals-room var(--t-slow) var(--ease-out) backwards, prep-deals-pop .65s var(--ease-out) .08s backwards; }
-.prep-deals.is-arriving::before, .prep-deals.is-arriving::after { content: ''; position: absolute; pointer-events: none; }
-.prep-deals.is-arriving::before { inset: -8px; border: 3px solid var(--grape); border-radius: calc(var(--r-md) + 8px); box-shadow: 0 0 0 5px rgba(143, 92, 255, .25), inset 0 0 0 5px rgba(255, 255, 255, .75); animation: prep-deals-ring .7s var(--ease-out) .32s both; }
-.prep-deals.is-arriving::after {
-  left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%;
-  box-shadow: 0 -46px 0 var(--lemon), 33px -33px 0 var(--berry), 46px 0 0 var(--grape), 33px 33px 0 var(--sky), 0 46px 0 var(--lemon), -33px 33px 0 var(--berry), -46px 0 0 var(--grape), -33px -33px 0 var(--sky);
-  animation: prep-deals-spark .7s var(--ease-out) .28s both;
-}
-@keyframes prep-deals-room { 0% { max-width: 0; min-width: 0; padding-left: 0; padding-right: 0; margin-left: calc(-1 * var(--s2)); border-width: 0; } 100% { max-width: 7rem; } }
-@keyframes prep-deals-pop { 0% { opacity: 0; transform: translateY(30px) scale(.2) rotate(-25deg); } 40% { opacity: 1; } 100% { opacity: 1; transform: none; } }
-@keyframes prep-deals-ring { 0% { opacity: 1; transform: scale(.85); } 35% { opacity: 1; } 100% { opacity: 0; transform: scale(1.55); } }
-@keyframes prep-deals-spark { 0% { opacity: 0; transform: scale(.25); } 15%, 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1.2) rotate(30deg); } }
-@keyframes prep-deals-fade { 0% { opacity: 0; } }
-/* reduced motion: a plain fade (these beat the global rule that zeroes every animation) */
-#game.reduced .prep-deals.is-arriving { animation: prep-deals-fade .3s ease-out backwards !important; }
-#game.reduced .prep-deals.is-arriving::before, #game.reduced .prep-deals.is-arriving::after { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .prep-deals.is-arriving { animation: prep-deals-fade .3s ease-out backwards !important; }
-  .prep-deals.is-arriving::before, .prep-deals.is-arriving::after { display: none; }
-}
-@container prep-foot (max-width: 480px) {
-  .prep-foot.has-deals .prep-nav { min-width: 50px; padding-left: 4px; padding-right: 4px; }
-  .prep-foot.has-deals .prep-go { padding-left: 8px; padding-right: 8px; }
-}
-@container prep-foot (max-width: 339px) { .prep-foot.has-deals .prep-foot-row { gap: 6px; } .prep-foot.has-deals .prep-nav { min-width: 44px; padding-left: 3px; padding-right: 3px; } }
-@container prep-foot (min-width: 640px) { .prep-foot.has-deals .prep-foot-row { flex-basis: 500px; } }
-.prep-boosts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 2px dashed var(--ink-faint); }
-.prep-boost { gap: 6px; padding: 2px 11px 2px 2px; box-shadow: 0 2px 0 var(--ink); animation: ss-pop-in var(--t-slow) var(--ease-out) both; }
 
 /* results: the tally's extra rows and the regulars section */
 .res-row-dots { display: inline-flex; }
@@ -1062,11 +866,7 @@
 .res-sq-line { margin: 0; font-size: var(--fs-sm); font-weight: 700; line-height: 1.25; }
 .res-sq-line b { font-weight: 900; }
 
-/* the Style button makes the prep footer one button busier: wider row on desktop, slimmer nav buttons on phones */
-@container prep-foot (min-width: 640px) {
-  .prep-foot-in .prep-foot-row { flex-basis: 500px; }
-  .prep-foot.has-deals .prep-foot-row { flex-basis: 560px; }
-}
+/* the Style button makes the prep footer one button busier: slimmer nav buttons on phones (the wider desktop row is in prep.css) */
 @container prep-foot (max-width: 420px) { .prep-nav { min-width: 50px; padding-left: 4px; padding-right: 4px; } }
 
 /* ====================================================================== *
@@ -1414,11 +1214,6 @@
   .greet-day.is-today { animation: none; box-shadow: 0 3px 0 var(--ink), 0 0 0 4px rgba(255, 216, 61, .8); }
   .greet-bag, .greet-coin, .shop-start { animation: none !important; }
 }
-
-/* A one-tap move to the free spot, in the morning card's reason line */
-.prep-reason:has(.prep-move:not([hidden])) { flex-wrap: wrap; }
-.prep-reason-text { flex: 1 1 11em; min-width: 0; }
-.prep-move { flex: 0 0 auto; align-self: center; gap: 4px; margin-left: auto; white-space: nowrap; }
 
 /* Mr. Patel's car wash: tap the mud spots off (a morning rescue) */
 .wash { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: 4px; }
