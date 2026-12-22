@@ -10,11 +10,23 @@
  * How it works: a location is a list of passes, back to front. A "strip" pass is static art painted once (in world
  * units) onto an offscreen canvas wide enough for the view plus a margin; an "fn" pass draws the moving things every
  * frame. Once the camera is still, what is on screen of each strip is composed once more at device size on the pixel
- * grid, with the light of the hour in it (night tint, golden-hour warmth and the sun in the windows, rim light, lit
- * windows, the pools of lamplight in which a strip shows its daytime colours again; for the ground the shadows of what
- * stands on it and, in rain, the wet sheen and its reflections), and a frame lays each one down as a
- * straight copy. Sprites are drawn from copies at their exact size on screen, pixel-snapped; a sway is a stack of
- * whole-pixel slices.
+ * grid, with the light of the hour in it, and a frame lays each one down as a straight copy. Sprites are drawn from copies
+ * at their exact size on screen, pixel-snapped; a sway is a stack of whole-pixel slices.
+ *
+ * Light (art bible 2.6 and 5). Every painter paints neutral noon. The engine re-lights it, and nothing is repainted:
+ *   1. TONE: SS.Paint.tone with SS.Paint.light(env): one multiply for the whole town (golden hour, the violet night, rain)
+ *      and the night's lift. Strips are toned at screen size when they are composed, sprites as toned copies, both re-made
+ *      when the light's key moves. A sprite made with { live: 1 } (a car, a cyclist) takes the people's light instead:
+ *      by hour only, never by rain. K.lit(hex) gives a flat colour the same tone for what is drawn live.
+ *   2. CAST: everything that throws a shadow on the ground (the fence and hedge along the back of the walkway, K.caster
+ *      trees, K.cast sprites) goes into one layer, the layer is made one flat violet (#4d4790) so shadows that overlap do
+ *      not step, and it is laid at LT.shA, which fades with the sun, cloud, rain and night.
+ *   3. AIR: haze lies at the foot of every strip behind the main plane (p < 1; S.strip({ haze: 0 }) turns it off, a number
+ *      sets its strength, hazeY its height, S.air its colour under cloud); it fades with the sun. K.haze is the same dab
+ *      for a place's own.
+ *   4. LAMPS: lit windows are touches of lamp colour, glows and pools are soft dabs (never added light), and inside a pool
+ *      (S.wash) a strip shows its daytime painting again.
+ * For the ground also: in rain the wet sheen and its reflections.
  *
  * When a place is painted again (and only then): at boot, in one go under the loading splash; for a new place; for a new
  * pixel density; when the zoom has settled more than REBAKE (1.25x) away from the size the art was painted at; when the
@@ -47,7 +59,8 @@
   var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, abs = Math.abs;
   var floor = Math.floor, ceil = Math.ceil, round = Math.round, min = Math.min, max = Math.max;
   var CX = W.STAND_X, WALK = W.SIDEWALK_H;
-  var NIGHT_COL = '#0d1a50', NIGHT_A = 0.54, RIM_COL = '#ffae5e';
+  var P = SS.Paint, PAL = SS.ART.pal;
+  var SHADE = PAL.coolShade, LAMP = PAL.warmLight, LIGHT = PAL.lemonPale, PAPER = PAL.paper;   // the one violet of every shadow, every artificial light, the sun in the air, the only white
   var FONT = '"Figtree", system-ui, sans-serif';
   var NODASH = [];
 
@@ -58,10 +71,6 @@
 
   var hexCache = {};
   function rgb(h) { var c = hexCache[h]; if (c) return c; var n = parseInt(h.slice(1), 16); return (hexCache[h] = [n >> 16, (n >> 8) & 255, n & 255]); }
-  function mix(a, b, t) {
-    var A = rgb(a), B = rgb(b);
-    return 'rgb(' + round(A[0] + (B[0] - A[0]) * t) + ',' + round(A[1] + (B[1] - A[1]) * t) + ',' + round(A[2] + (B[2] - A[2]) * t) + ')';
-  }
   function mixHex(a, b, t) {
     var A = rgb(a), B = rgb(b), n = (round(A[0] + (B[0] - A[0]) * t) << 16) | (round(A[1] + (B[1] - A[1]) * t) << 8) | round(A[2] + (B[2] - A[2]) * t);
     return '#' + (0x1000000 + n).toString(16).slice(1);
@@ -70,121 +79,83 @@
 
   /* Light for this frame, shared by every pass. */
   var LT = { night: 0, dark: 0, warm: 0, sun: 1, rim: 0, heat: 0, wet: 0, cloud: 0, storm: 0, side: 1, budget: 0, q: -1, d: 0.5, shA: 0, shX: 0, shY: 0, gold: 0 };
-  var GOLD_PM = '#ffd29a', GOLD_AM = '#ffe3d2', GOLD_COL = GOLD_PM;   // evening amber, and a paler rose for sunrise
-  var INK = (SS.ART && SS.ART.ink) || '#1b1f3b';
-  var litMemo = {};
-  /** a flat colour under tonight's light (memoised until the light moves a step) */
+  var INK = SS.ART.ink;
+  var LL = P.light(null), DPR = 1, litMemo = {}, litKey = '';   // the town's light this frame (SS.Paint.light), the view's pixel density
+  /** a flat colour under this hour's light, toned as the town's art is (the multiply, then the night's lift); k = how much
+   *  of the tone it takes, 0..1. Memoised until the light moves a step: safe every frame */
   function lit(hex, k) {
-    var key = k == null ? hex : hex + k, v = litMemo[key];
-    return v || (litMemo[key] = mix(hex, NIGHT_COL, NIGHT_A * LT.dark * (k == null ? 1 : k)));
+    var key = k == null ? hex : hex + k, v = litMemo[key], c, m, l, t, a, i, o;
+    if (v) return v;
+    if (!LL.mul && !LL.liftA) return hex;
+    t = k == null ? 1 : k; c = rgb(hex); m = LL.mul ? rgb(LL.mul) : null; l = rgb(LL.lift); a = LL.liftA * t; o = [];
+    for (i = 0; i < 3; i++) { v = c[i] * (m ? lerp(1, m[i] / 255, t) : 1); o[i] = round(v + (l[i] - v) * a); }
+    return (litMemo[key] = 'rgb(' + o[0] + ',' + o[1] + ',' + o[2] + ')');
   }
   function setLight(env) {
     var l = SS.light(env.dayT || 0), w = env.weather || {}, d = (((env.dayT || 0) % 1.6) + 1.6) % 1.6;
+    LL = P.light(env);
+    if (LL.key !== litKey) { litKey = LL.key; litMemo = {}; }
     LT.night = l.night; LT.warm = l.warm; LT.sun = l.sun; LT.d = d;
     // art starts to dim a little before the lamps come on, so sunset reads as sunset
     LT.dark = max(1 - Math.pow(1 - l.night, 1.8), d > 0.78 && d < 1.14 ? 0.3 * SS.smooth((d - 0.78) / 0.22) : 0);
     LT.heat = clamp(w.heat || 0, 0, 1); LT.wet = clamp(w.wet || 0, 0, 1); LT.cloud = clamp(w.cloud || 0, 0, 1); LT.storm = clamp(w.storm || 0, 0, 1);
-    // cast shadows: long at sunrise and sunset, short at noon, lying away from the sun and toward us; soft under cloud, gone in rain and at night
-    var len = lerp(1.5, 0.3, SS.smooth(l.sun * 1.15)), lat = d <= 1 ? cos(PI * d) : 0;
-    LT.shA = 0.2 * clamp(l.sun * 8, 0, 1) * (1 - clamp(l.night * 2.2, 0, 1)) * (1 - LT.wet) * (1 - 0.75 * SS.smooth((LT.cloud - 0.3) / 0.6));
+    // cast shadows: long at sunrise and sunset, short at noon, lying away from the sun and toward us; faint under cloud, gone in rain
+    // and at night; in a heatwave a fifth shorter and a little stronger. 0.3 of the violet lands the pale stage at value 70
+    var len = lerp(1.5, 0.3, SS.smooth(l.sun * 1.15)) * (1 - 0.2 * LT.heat), lat = d <= 1 ? cos(PI * d) : 0;
+    LT.shA = 0.3 * (1 + 0.15 * LT.heat) * clamp(l.sun * 8, 0, 1) * (1 - clamp(l.night * 2.2, 0, 1)) * (1 - clamp(LT.wet * 1.5, 0, 1)) * (1 - 0.75 * SS.smooth((LT.cloud - 0.3) / 0.6));
     LT.shX = lat * 0.6 * len; LT.shY = 0.08 + 0.3 * len * (0.55 + 0.45 * abs(lat));
     LT.rim = l.warm * 0.7 * (1 - 0.85 * clamp(w.cloud || 0, 0, 1)) * (1 - l.night * 0.7);
     LT.side = d < 0.5 || d > 1.45 ? -1 : 1;              // which side the low sun is on
-    GOLD_COL = LT.side < 0 ? GOLD_AM : GOLD_PM;
-    LT.gold = round(l.warm * (1 - 0.8 * LT.cloud) * (1 - l.night * 0.6) * 8) * (LT.side < 0 ? -1 : 1);   // golden hour, in eight steps: the art is steeped in warm light
+    LT.gold = round(l.warm * (1 - 0.8 * LT.cloud) * (1 - l.night * 0.6) * 8) * (LT.side < 0 ? -1 : 1);   // golden hour, in eight steps: the low sun in the windows
     LT.budget = 5;                                        // tinted or fitted copies we may make this frame
-    var q = round(LT.dark * 48);
-    if (q !== LT.q) { LT.q = q; litMemo = {}; }
+    LT.q = round(LT.dark * 48);                           // a step of the dusk, for a place's own caches
   }
 
-  /* Pre-rendered soft glows (never shadowBlur). */
-  var glowCache = {};
-  function glowSpr(hex) {
-    var c = glowCache[hex];
-    if (c) return c;
-    c = mk(96, 96);
-    var g = c.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
-    gr.addColorStop(0, rgba(hex, 0.95)); gr.addColorStop(0.16, rgba(hex, 0.55)); gr.addColorStop(0.42, rgba(hex, 0.17));
-    gr.addColorStop(0.72, rgba(hex, 0.04)); gr.addColorStop(1, rgba(hex, 0));
-    g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
-    return (glowCache[hex] = c);
+  /* Light in the air is a soft dab of paint (SS.Paint.dab: one cached sprite per colour), laid over what is there and
+   * never added to it: no bloom, no flare. A place that still sets an adding blend round these calls gets plain paint all the same. */
+  function dabOver(ctx, hex, x, y, rx, ry, a) {
+    var op = ctx.globalCompositeOperation, over = op === 'source-over';
+    if (!over) ctx.globalCompositeOperation = 'source-over';
+    P.dab(ctx, hex, x, y, rx, ry, a);
+    if (!over) ctx.globalCompositeOperation = op;
   }
-  /** caller sets globalCompositeOperation; alpha is reset by the caller too */
+  /** a glow: one soft dab. A small one (a lantern, a bulb) is a touch of the colour; a large one is air, 0.35 at most.
+   *  `a` is the strength the old added glows were written for */
   function glow(ctx, hex, x, y, rx, a, ry) {
     if (a <= 0.004) return;
-    ry = ry || rx;
-    ctx.globalAlpha = a > 1 ? 1 : a;
-    ctx.drawImage(glowSpr(hex), x - rx, y - ry, rx * 2, ry * 2);
+    var big = max(rx, ry || rx) > 20;
+    dabOver(ctx, hex, x, y, rx, ry || rx, min(big ? 0.35 : 0.9, a * (big ? 0.6 : 1)));
   }
-  /* A pool of light: even in the middle and soft at the rim, with no hot spot. */
-  var poolCache = {};
-  function pool(ctx, hex, x, y, rx, a, ry) {
-    if (a <= 0.004) return;
-    var c = poolCache[hex], g, gr;
-    if (!c) {
-      c = poolCache[hex] = mk(96, 96); g = c.getContext('2d'); gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
-      gr.addColorStop(0, rgba(hex, 0.92)); gr.addColorStop(0.3, rgba(hex, 0.76)); gr.addColorStop(0.6, rgba(hex, 0.34)); gr.addColorStop(0.85, rgba(hex, 0.07)); gr.addColorStop(1, rgba(hex, 0));
-      g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
-    }
-    ctx.globalAlpha = a > 1 ? 1 : a;
-    ctx.drawImage(c, x - rx, y - (ry || rx), rx * 2, (ry || rx) * 2);
-  }
-  var puffC = null;
-  function puff(ctx, x, y, r, a) {
-    if (a <= 0.004) return;
-    if (!puffC) {
-      puffC = mk(64, 64);
-      var g = puffC.getContext('2d'), gr = g.createRadialGradient(28, 26, 2, 32, 32, 32);
-      gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.55, 'rgba(244,246,250,.6)'); gr.addColorStop(1, 'rgba(235,240,246,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    }
-    ctx.globalAlpha = a > 1 ? 1 : a;
-    ctx.drawImage(puffC, x - r, y - r, r * 2, r * 2);
-  }
+  /** a pool of light on the ground or up a wall: one soft dab, 0.35 at most */
+  function pool(ctx, hex, x, y, rx, a, ry) { if (a > 0.004) dabOver(ctx, hex, x, y, rx, ry || rx, min(0.35, a)); }
+  /** a puff of smoke or steam: a dab of paper */
+  function puff(ctx, x, y, r, a) { if (a > 0.004) P.dab(ctx, PAPER, x, y, r, r, min(1, a)); }
+  /** haze between the planes (art bible 5): the sun's own colour lying low, the place's air colour (`air`) under cloud;
+   *  it fades with the sun and is gone at night. a = its strength on a clear noon (0.2 to 0.34) */
+  function hazeA() { return clamp(LT.sun * 3, 0, 1) * (1 - clamp(LT.night * 2.2, 0, 1)); }
+  function hazeCol(air) { var c = round(LT.cloud * 4) / 4; return c && air ? mixHex(LIGHT, air, c) : LIGHT; }
+  function haze(ctx, x, y, rx, ry, a, air) { a *= hazeA(); if (a > 0.01) P.dab(ctx, hazeCol(air), x, y, rx, ry, a); }
 
-  /* A picture with a lazily made copy under tonight's light, a rim-light copy and copies at the exact size it lands on screen. */
+  /* A picture with a lazily made copy in this hour's light and copies at the exact size it lands on screen. */
   function Img(c, w, h, ax, ay, ppu, o) {
-    this.c = c; this.n = null; this.nq = 0; this.r = null; this.rs = 0; this.fits = null; this.fitN = 0;
+    this.c = c; this.n = null; this.nq = ''; this.fits = null; this.fitN = 0;
     this.w = w; this.h = h; this.ax = ax; this.ay = ay; this.ppu = ppu;
-    this.nk = o && o.nk != null ? o.nk : 1;               // how much night darkens it
-    this.rk = o && o.rk != null ? o.rk : 1;               // how much rim light it takes
+    this.nk = o && o.nk != null ? o.nk : 1;               // how much of the hour's tone it takes (0 = none: a shadow, a light)
+    this.live = !!(o && o.live);                          // lit as the people are (a car, a cyclist): by hour only, never by rain
   }
-  function rimOf(im, ra) {
-    if (im.r && im.rs === LT.side) return im.r;
-    if (LT.budget <= 0 && ra < 0.15) return null;
-    LT.budget--;
-    var r = im.r || mk(im.c.width, im.c.height), g = r.getContext('2d'), d = max(1.2, im.ppu * 2.4);
-    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-    g.clearRect(0, 0, r.width, r.height);
-    g.drawImage(im.c, 0, 0);
-    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 0.88;
-    g.drawImage(im.c, -LT.side * d, d);
-    g.globalCompositeOperation = 'source-in'; g.globalAlpha = 1; g.fillStyle = RIM_COL;
-    g.fillRect(0, 0, r.width, r.height);
-    im.rs = LT.side;
-    return (im.r = r);
-  }
-  /** the picture as it looks in this light: one canvas with tonight's tint and the low sun's rim on it, re-made when the
-   *  light has moved a step (so dusk and golden hour are one draw, not a stack of cross-fades) */
+  /** `src` re-lit for the light L into g's canvas (the same size): the kit's one way of doing it, as a small bake of its own */
+  function tone(g, src, L, k, opaque) { P.begin(g, 1, 0, DPR); P.tone(g, src, L, k, opaque); P.end(); }
+  /** the picture as it looks in this light: a toned copy, re-made when the light has moved a step */
   function toned(im) {
-    var q = round(LT.dark * im.nk * 32), ra = LT.rim * im.rk, rq = ra > 0.03 ? round(ra * 12) * LT.side : 0, wq = im.rk > 0 ? LT.gold : 0, key = (q * 64 + rq) * 32 + wq + 8, n, g, r;
-    if (!q && !rq && !wq) return im.c;
-    if (im.nq === key && im.n) return im.n;
-    if (LT.budget <= 0 && (im.n || q < 6)) return im.n || im.c;   // a step behind for a frame or two (but never a daylight sprite in the dark)
+    var L = im.live ? LL.p : LL, n;
+    if (!im.nk || (!L.mul && !(L.liftA > 0))) return im.c;
+    if (im.nq === L.key && im.n) return im.n;
+    if (LT.budget <= 0 && (im.n || LT.dark < 0.18)) return im.n || im.c;   // a step behind for a frame or two (but never a daylight sprite in the dark)
     LT.budget--;
-    n = im.n || (im.n = mk(im.c.width, im.c.height)); g = n.getContext('2d');
-    g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.drawImage(im.c, 0, 0);
-    if (wq) warmth(g, im.c, 0, 0, n.width, n.height, wq);
-    if (q) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, n.width, n.height); }
-    if (rq && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, abs(rq) / 12); g.drawImage(r, 0, 0); }
-    im.nq = key;
+    n = im.n || (im.n = mk(im.c.width, im.c.height));
+    tone(n.getContext('2d'), im.c, L, im.nk, false);
+    im.nq = L.key;
     return n;
-  }
-  /** golden hour: multiply what is drawn so far by a warm light (keeps the contrast a wash would flatten), then trim back to the art's own edge */
-  function warmth(g, src, x, y, w, h, wq) {
-    g.globalCompositeOperation = 'multiply'; g.globalAlpha = 1; g.fillStyle = mixHex('#ffffff', GOLD_COL, abs(wq) / 8); g.fillRect(0, 0, g.canvas.width, g.canvas.height);
-    g.globalCompositeOperation = 'destination-in'; g.drawImage(src, x, y, w, h);
-    g.globalCompositeOperation = 'source-over';
   }
   function blit(ctx, im, x, y, w, h) { ctx.drawImage(toned(im), x, y, w, h); }
   /** rows r0..r1 of a picture, laid 1:1 at device pixel (X, Y + r0); the context is on the raw pixel grid */
@@ -262,30 +233,39 @@
     ctx.setTransform(m.a, 0, 0, m.d, m.e, m.f);
     return true;
   }
-  /** a sprite's shadow: its own outline laid along the ground from (x, y), away from the sun */
+  /** a sprite's shadow: its own outline laid along the ground from (x, y), away from the sun. It is only noted here: the
+   *  ground lays it with its other cast shadows, as one flat layer (castLayer), so a main-plane (p = 1) pass must call
+   *  this every frame it draws the sprite. The ground is drawn before most of what stands on it, so it uses last frame's notes */
   function cast(ctx, im, x, y, sc) {
-    var sh = im.s, g;
-    if (LT.shA < 0.02) return;
-    if (!sh) {
-      if (LT.budget <= 0) return;
-      LT.budget--;
-      sh = im.s = mk(im.c.width, im.c.height); g = sh.getContext('2d');
-      g.drawImage(im.c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = INK; g.fillRect(0, 0, sh.width, sh.height);
-    }
-    sc = sc || 1;
-    ctx.save(); ctx.transform(1, 0, -LT.shX, -LT.shY, x, y); ctx.globalAlpha = LT.shA;
-    ctx.drawImage(sh, -im.ax * sc, -im.ay * sc, im.w * sc, im.h * sc);
-    ctx.restore(); ctx.globalAlpha = 1;
+    var S = DS, a, n;
+    if (!S || LT.shA < 0.02) return;
+    a = S.spr; n = S.sprN; a[n] = im; a[n + 1] = x; a[n + 2] = y; a[n + 3] = sc || 1; S.sprN = n + 4;
   }
   /** the contract's contact shadow under a prop standing at (x, y), `w` wide (world units) */
   function contact(ctx, x, y, w, env) { if (SS.ART && SS.ART.shadow) SS.ART.shadow(ctx, x, y, w, env); }
   /** note a tree (base x, y; crown `hgt` up, `rx` wide) so that its shade falls across the ground once the ground is drawn */
   function caster(S, x, y, hgt, rx) { var c = S.cast, n = S.castN; c[n] = x; c[n + 1] = y; c[n + 2] = hgt; c[n + 3] = rx; S.castN = n + 4; }
-  /** the shade under something round and tall (a tree): a flat ellipse that stretches and slides away from the sun */
+  /* A tree's shade: one violet shape with a dragged edge and leaf-shaped holes where the sun gets through, baked once. */
+  var dapC = null;
+  function dapple() {
+    var g, i;
+    if (dapC) return dapC;
+    dapC = mk(512, 160); g = dapC.getContext('2d');
+    P.begin(g, DPR, 0, DPR);
+    P.cast(g, P.blobPts(256, 80, 222, 58, 5, 16, 0.24), 1, { seed: 41, rag: 5, amp: 7, soft: true });
+    g.globalCompositeOperation = 'destination-out';
+    for (i = 0; i < 13; i++) P.mark(g, 74 + P.H(i, 61) * 364, 46 + P.H(i, 62) * 68, 20 + P.H(i, 63) * 30, 5 + P.H(i, 64) * 7, -0.25 + P.H(i, 65) * 0.5, SHADE);
+    g.globalCompositeOperation = 'source-over';
+    P.end();
+    return dapC;
+  }
+  /** the shade right under something round and tall (a tree), on the lawn it stands on: the dappled violet shape, which
+   *  stretches and slides away from the sun and fades with it. `col` is kept for old callers and not used: every shadow
+   *  is the one violet */
   function shade(ctx, x, y, rx, ry, hgt, col) {
-    ctx.fillStyle = col; ctx.globalAlpha = 0.6 + 2 * LT.shA;
-    ctx.beginPath(); ctx.ellipse(x + LT.shX * hgt * 0.3, y + LT.shY * hgt * 0.04, rx * (1 + abs(LT.shX) * 0.6), ry * (1 + LT.shY), 0, 0, TAU); ctx.fill();
-    ctx.globalAlpha = 1;
+    var a = (0.1 + 0.7 * LT.shA) * (1 - LT.night), w = rx * (1 + abs(LT.shX) * 0.6) * 1.15, h = ry * (1 + LT.shY) * 1.4;
+    if (a < 0.02) return;
+    ctx.globalAlpha = a; ctx.drawImage(dapple(), x + LT.shX * hgt * 0.3 - w, y + LT.shY * hgt * 0.04 - h, w * 2, h * 2); ctx.globalAlpha = 1;
   }
   /** wind sway at world x (world units of lean per unit of "bendiness") */
   function swayAt(x, env) {
@@ -305,9 +285,10 @@
     this.v = { camX: view.camX, cx: view.cx, w: view.w };
     this.margin = 0.32 * view.w / scale + 48;
     this.back = []; this.front = []; this.glows = []; this.steps = []; this.cur = null; this.tf = null; this.short = false;
-    this.frontCol = '#555b66'; this.wetCol = '#101828'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1; this.cast = []; this.castN = 0;
+    this.frontCol = PAL.asphalt; this.wetCol = PAL.indigo; this.air = '#cfd3ee'; this.puddles = null; this.gutter = null; this.groundBot = 300; this.cacheBudget = 1;
+    this.cast = []; this.castN = 0; this.spr = []; this.sprN = 0; this.sprP = []; this.sprPN = 0;   // this frame's shadow casters: trees (caster), sprites (cast), and last frame's sprites
     try { LOCS[loc](this); } catch (e) { warn(loc + ' setup', e); }
-    onGround(this, function (S) { S.wash(CX, WALK * 0.56, 240, 50, '#ffc56e', 0.75, 0.25); });   // the stand stands in its own light at night
+    onGround(this, function (S) { S.wash(CX, WALK * 0.56, 240, 50, LAMP, 0.75, 0.25); });   // the stand stands in its own light at night
   }
   /** add something to the painting of the ground strip (night washes, mostly) */
   function onGround(S, more) {
@@ -318,7 +299,9 @@
   }
   Scene.prototype.strip = function (o) {
     var S = this, st = { p: o.p == null ? 1 : o.p, top: o.top, bot: o.bot || 0, res: o.res || 1, paint: o.paint, g: null, i: 0, im: null, a: 0, b: 0,
-      lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, glint: !!o.glint, ground: !!o.ground, nk: o.nk, rk: o.rk, name: o.name || 'strip' };
+      lights: [], lo: 1, washes: [], revThr: 0.3, rev: null, glint: !!o.glint, ground: !!o.ground, nk: o.nk, name: o.name || 'strip',
+      haze: o.haze != null ? o.haze : (o.p == null ? 1 : o.p) < 1 && !o.front ? 0.26 : 0,   // air at the foot of every plane behind the main one ...
+      hy: o.hazeY != null ? o.hazeY : lerp(-88, -22, clamp(((o.p == null ? 1 : o.p) - 0.2) / 0.4, 0, 1)) };   // ... about where the plane in front hides it (hazeY: its height, world units)
     if (!o.hidden) (o.front ? S.front : S.back).push(st);   // hidden strips are built but drawn by an fn pass
     if (st.ground) { S.groundBot = st.bot; S.groundSt = st; }
     var step = function () { return buildStrip(S, st); };
@@ -330,30 +313,24 @@
   /** a pass of pure light (lamps, bulbs, neon), drawn additively over the finished, graded scene: see SS.Backdrops.drawLights */
   Scene.prototype.lightFn = function (p, fn) { this.glows.push({ p: p, fn: fn, name: 'light' }); };
   /** w, h in world units; (ax, ay) = anchor inside it; paint(g) draws with the anchor at 0,0 (or a list of such functions: one step each).
-   *  o.ink = width of an ink outline round the whole silhouette (the props that share the pavement with the people wear one, as they do) */
+   *  o = { res: paint it smaller (0.7 for far things), nk: how much of the hour's tone it takes, live: 1 = lit as the people
+   *  are (a car, a cyclist: by hour only, never by rain) }. Nothing wears an outline: the old `ink` option is not read */
   Scene.prototype.sprite = function (w, h, ax, ay, paint, o) {
-    var ink = (o && o.ink) || 0;
-    if (ink) { w += 2 * ink + 2; h += 2 * ink + 2; ax += ink + 1; ay += ink + 1; }
     var ppu = this.pr * ((o && o.res) || 1), c = mk(w * ppu, h * ppu), im = new Img(c, w, h, ax, ay, ppu, o), S = this;
     var list = typeof paint !== 'function', i = 0;
     S.steps.push(function () {
       var g = c.getContext('2d');
       g.setTransform(ppu, 0, 0, ppu, ax * ppu, ay * ppu);
       if (list) g.save();
+      bake(g, ppu, -ax, S);
       try { (list ? paint[i] : paint)(g); } catch (e) { warn(S.loc + ' sprite', e); }
       if (list) { g.restore(); if (++i < paint.length) return false; }   // false: call this step again for the next function
-      if (ink) outline(c, ink * ppu);
     });
     return im;
   };
-  /** put the art on a slightly larger copy of its own silhouette, in ink */
-  function outline(c, px) {
-    var t = mk(c.width, c.height), g = t.getContext('2d'), cg = c.getContext('2d'), i, n = 24;
-    for (i = 0; i < n; i++) g.drawImage(c, cos(i / n * TAU) * px, sin(i / n * TAU) * px);
-    g.globalCompositeOperation = 'source-in'; g.fillStyle = INK; g.fillRect(0, 0, t.width, t.height);
-    g.globalCompositeOperation = 'source-over'; g.drawImage(c, 0, 0);
-    cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'copy'; cg.drawImage(t, 0, 0); cg.globalCompositeOperation = 'source-over';
-  }
+  /* Every step is painted inside a bake of the painter's kit (SS.Paint.begin): the units are set (Paint.u = one CSS pixel in
+   * the painter's units, the grain anchored to the world), so a painter need not begin one. runSteps ends it. */
+  function bake(g, ppu, ox, S) { KIT.px = S.dpr; P.begin(g, ppu, ox, S.dpr); }
   /** a window or lamp that switches on at night; call while a strip is being painted */
   Scene.prototype.light = function (x, y, w, h, o) {
     if (!this.cur) return;
@@ -362,8 +339,8 @@
     if (tf) { x = tf.x + x * tf.k; y = tf.y + y * tf.k; w *= tf.k; h *= tf.k; gl *= tf.k; gy *= tf.k; }
     var thr = o.thr == null ? 0.3 + H(x * 3.1 + y, 5) * 0.42 : o.thr;
     if (thr < this.cur.lo) this.cur.lo = thr;             // the strip's first light comes on here
-    this.cur.lights.push({ x: x, y: y, w: w, h: h, thr: thr, c: o.c || '#ffd98f',
-      k: o.k == null ? 0.92 : o.k, g: gl, gy: gy, ga: o.ga == null ? 0.42 : o.ga, gc: o.gc || o.c || '#ffd98f', arch: !!o.arch, a: 0 });
+    this.cur.lights.push({ x: x, y: y, w: w, h: h, thr: thr, c: o.c || LAMP,
+      k: o.k == null ? 0.92 : o.k, g: gl, gy: gy, ga: o.ga == null ? 0.42 : o.ga, gc: o.gc || o.c || LAMP, arch: !!o.arch, a: 0 });
   };
   /** light falling on the ground or up a wall at night: inside it the strip shows its daytime colours again, warmed by the
    *  lamp's own (centre, radii, colour, strength 0..1, the dusk level it comes on at). Call while a strip is being painted. */
@@ -392,6 +369,7 @@
     if (!list || st.i < p.length) {
       S.cur = st;
       if (list) g.save();
+      bake(g, st.im.ppu, st.a, S);
       try { (list ? p[st.i] : p)(g, st.a, st.b, S); } catch (e) { warn(S.loc + ' ' + st.name, e); }
       if (list) g.restore();
       S.cur = null; S.tf = null;
@@ -400,16 +378,17 @@
     st.g = null;
     if (st.washes.length) reveal(st);
   }
-  /* What a strip's night lights show: its own daytime art inside each pool of light, tinted by the lamp. Made once; at
-   * night it is laid over the darkened strip, so lit ground and lit canvas keep their colour and texture. */
+  /* What a strip's night lights show: its own daytime painting inside each pool of light, warmed by the lamp. Made once;
+   * at night it is laid over the toned strip, so lit ground and lit canvas keep their colour and their brushwork: a warm
+   * hole in the violet. A pool is a soft dab and shows at most REVEAL of the day, or the ground would outshine the people. */
+  var REVEAL = 0.6;
   function reveal(st) {
-    var im = st.im, k = im.ppu, c = mk(im.c.width, im.c.height), g = c.getContext('2d'), m = mk(im.c.width, im.c.height), mg = m.getContext('2d'), ws = st.washes, i, w;
-    mg.setTransform(k, 0, 0, k, -st.a * k, st.top * k); mg.globalCompositeOperation = 'lighter';
-    for (i = 0; i < ws.length; i++) { w = ws[i]; pool(mg, '#ffffff', w.x, w.y, w.rx, w.a, w.ry); }
-    g.drawImage(im.c, 0, 0);
-    g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0);
+    var im = st.im, k = im.ppu, c = mk(im.c.width, im.c.height), g = c.getContext('2d'), ws = st.washes, i, w;
+    g.setTransform(k, 0, 0, k, -st.a * k, st.top * k);
+    for (i = 0; i < ws.length; i++) { w = ws[i]; P.dab(g, w.c, w.x, w.y, w.rx, w.ry, min(1, w.a) * REVEAL); }   // the pools: where two overlap they are one
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.drawImage(im.c, 0, 0);          // inside them, the day's painting
     g.globalCompositeOperation = 'source-atop'; g.setTransform(k, 0, 0, k, -st.a * k, st.top * k);
-    for (i = 0; i < ws.length; i++) { w = ws[i]; pool(g, w.c, w.x, w.y, w.rx, w.a * 0.3, w.ry); }
+    for (i = 0; i < ws.length; i++) { w = ws[i]; P.dab(g, w.c, w.x, w.y, w.rx, w.ry, min(1, w.a) * 0.3); }        // in the lamp's own colour
     st.rev = c;
   }
   /** how strongly a strip's pools of light show tonight */
@@ -433,44 +412,45 @@
       if (ms > WORST[h] * k) WORST[h] = ms / k;
       if (ms > STATS.stepMs) STATS.stepMs = ms;
     }
+    if (n) P.end();                                       // the kit's bake the steps were painted in (bake): its colour tiles served all of this frame's steps
     S.ms += sum;
     if (budgetMs > 0 && sum > STATS.frameMs) STATS.frameMs = sum;
     if (!S.steps.length) STATS.placeMs = S.ms;
     return !S.steps.length;
   }
 
+  /* Lit windows and lamps of a strip: a soft dab of the light round those that glow (0.35 at most, no wider than one and a
+   * half times the light plus a little), then each pane as a touch of its colour, its corners a little off the square. */
   function drawLights(ctx, ls, va, vb) {
-    var i, l, a, n = LT.night, any = false;
+    var i, l, a, n = LT.night, j, s;
     for (i = 0; i < ls.length; i++) {
       l = ls[i]; l.a = 0;
       if (l.x - l.g > vb || l.x + l.w + l.g < va) continue;
       a = (n - l.thr) * 7;
       if (a <= 0) continue;
       l.a = a > 1 ? 1 : a;
-      if (l.g) any = true;
-      ctx.globalAlpha = l.a * l.k; ctx.fillStyle = l.c;
-      if (l.arch) { ctx.beginPath(); ctx.moveTo(l.x, l.y + l.h); ctx.lineTo(l.x, l.y + l.w * 0.42); ctx.quadraticCurveTo(l.x + l.w / 2, l.y - l.w * 0.42, l.x + l.w, l.y + l.w * 0.42); ctx.lineTo(l.x + l.w, l.y + l.h); ctx.fill(); }
-      else ctx.fillRect(l.x, l.y, l.w, l.h);
+      if (l.g) { j = min(l.g, max(l.w, l.h) * 1.5 + 8); P.dab(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, j, l.gy ? min(l.gy, j) : j, min(0.35, l.a * l.ga * 0.8)); }
     }
-    if (any) {
-      ctx.globalCompositeOperation = 'lighter';
-      for (i = 0; i < ls.length; i++) {
-        l = ls[i]; if (l.g && l.a > 0) glow(ctx, l.gc, l.x + l.w / 2, l.y + l.h / 2, l.g, l.a * l.ga, l.gy);
-      }
-      ctx.globalCompositeOperation = 'source-over';
+    for (i = 0; i < ls.length; i++) {
+      l = ls[i]; if (l.a <= 0) continue;
+      ctx.globalAlpha = l.a * l.k; ctx.fillStyle = l.c; j = min(l.w, l.h) * 0.07; s = l.x * 3.1 + l.y;
+      ctx.beginPath();
+      if (l.arch) { ctx.moveTo(l.x, l.y + l.h); ctx.lineTo(l.x, l.y + l.w * 0.42); ctx.quadraticCurveTo(l.x + l.w / 2, l.y - l.w * 0.42, l.x + l.w, l.y + l.w * 0.42); ctx.lineTo(l.x + l.w, l.y + l.h); }
+      else { ctx.moveTo(l.x + j * (H(s, 31) - 0.5), l.y + j * H(s, 32)); ctx.lineTo(l.x + l.w - j * H(s, 33), l.y - j * (H(s, 34) - 0.5)); ctx.lineTo(l.x + l.w + j * (H(s, 35) - 0.5), l.y + l.h - j * H(s, 36)); ctx.lineTo(l.x + j * H(s, 37), l.y + l.h + j * (H(s, 38) - 0.5)); }
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
 
   /** golden hour: the low sun flashes in the windows that face it (about half of them, the same ones every evening) */
   function drawGlints(ctx, ls, va, vb) {
-    var a = abs(LT.gold) / 8 * 0.62, i, l;
-    ctx.fillStyle = LT.side < 0 ? '#ffd9c2' : '#ffbe5c';
+    var a = abs(LT.gold) / 8 * 0.62, i, l, sun = P.anchor.rimGold;
+    ctx.fillStyle = sun;
     for (i = 0; i < ls.length; i++) {
       l = ls[i];
       if (l.w < 4 || l.h < 4 || l.arch || l.x > vb || l.x + l.w < va || H(l.x * 7.1 + l.y, 9) > 0.5) continue;
       ctx.globalAlpha = a * (0.5 + 0.5 * H(l.y + l.x * 3.3, 8)); ctx.fillRect(l.x, l.y, l.w, l.h);
-      ctx.globalAlpha = a * 0.7; ctx.fillStyle = '#fff6dc'; ctx.fillRect(l.x + l.w * 0.56, l.y, l.w * 0.2, l.h); ctx.fillStyle = LT.side < 0 ? '#ffd9c2' : '#ffbe5c';   // the streak across the glass
+      ctx.globalAlpha = a * 0.7; ctx.fillStyle = PAPER; ctx.fillRect(l.x + l.w * 0.56, l.y, l.w * 0.2, l.h); ctx.fillStyle = sun;   // the streak across the glass
     }
     ctx.globalAlpha = 1;
   }
@@ -489,7 +469,7 @@
     }
   }
   function wetBase(g, S, va, vb, deep) {
-    var wet = LT.wet, sheen = lit('#c9deef', 0.8), hi = lit('#f4faff', 0.6);
+    var wet = LT.wet, sheen = lit('#dcd9e4', 0.8), hi = lit(PAPER, 0.6);   // the rain sky's horizon in the puddles, one paper sliver
     g.globalAlpha = 0.3 * wet; g.fillStyle = S.wetCol;
     g.fillRect(va - 4, 0, vb - va + 8, deep);
     eachPuddle(S, va, vb, function (x, y, rx) {
@@ -503,7 +483,7 @@
   }
   function wetLive(ctx, S, env, va, vb) {
     var wet = LT.wet, t = env.reduced ? 0.4 : env.t, k, u, x, y, i;
-    ctx.strokeStyle = lit('#f4faff', 0.6); ctx.lineWidth = 0.7;
+    ctx.strokeStyle = lit(PAPER, 0.6); ctx.lineWidth = 0.7;
     eachPuddle(S, va, vb, function (px, py, rx, i, r) {   // rain rings
       var ry = rx * 0.17;
       for (k = 0; k < 2; k++) {
@@ -525,8 +505,8 @@
   }
 
   /* A strip's screen picture: once the camera is still, what is on screen of a strip is composed once, at device size and
-   * on the pixel grid, with tonight's tint, the rim light, the lit windows and (for the ground) the wet sheen and its
-   * reflections already in it. A frame then lays each strip down as one straight copy. The ground's part below the back
+   * on the pixel grid, with the hour's tone, the haze at its foot, the lit windows and (for the ground) the cast shadows,
+   * the wet sheen and its reflections already in it. A frame then lays each strip down as one straight copy. The ground's part below the back
    * edge of the walkway is opaque and kept on its own opaque canvas, which copies faster still. */
   var SHAKE_PAD = 12, refT = null;
   function mainOf(S, ps) {                                // the strip standing on the ground: what a wet pavement mirrors
@@ -538,18 +518,18 @@
     var X = round(dx * dpr), Y = round(dy * dpr), Wd = round(dw * dpr), Hd = round(dh * dpr);
     var y0 = max(-P, Y), y1 = ps.ground ? CHd + P : min(CHd + P, Y + Hd);
     if (y1 - y0 < 1) return true;                         // nothing of it on screen
-    var na = LT.dark * im.nk, ra = LT.rim * im.rk, c = ps.cache || (ps.cache = { key: null, want: null, geo: null, a: null, b: null, y0: 0, yg: 0, y1: 0 });
+    var c = ps.cache || (ps.cache = { key: null, want: null, geo: null, a: null, b: null, y0: 0, yg: 0, y1: 0 });
     var main = ps.ground && LT.wet > 0.02 ? mainOf(S, ps) : null;
     var geo = X + '|' + Y + '|' + Wd + '|' + CWd + '|' + (y1 - y0);
-    var key = geo + '|' + round(na * 32) + '|' + LT.gold + '|' + (ra > 0.03 ? round(ra * 16) * LT.side : 0) + '|' + (ps.lights.length && LT.night > ps.lo ? round(LT.night * 60) : 0) + '|' + round(revA(ps) * 24) +
-      (ps.ground ? '|' + round(LT.wet * 16) + '|' + (LT.shA > 0.02 ? round(LT.shA * 24) + ',' + round(LT.shX * 14) + ',' + round(LT.shY * 14) : 0) + (main && main.cache ? '|' + main.cache.key : '') : '');
+    var key = geo + '|' + (im.nk ? LL.key : 0) + '|' + (ps.glint ? LT.gold : 0) + '|' + (ps.haze ? round(ps.haze * hazeA() * 20) + hazeCol(S.air) : 0) + '|' + (ps.lights.length && LT.night > ps.lo ? round(LT.night * 60) : 0) + '|' + round(revA(ps) * 24) +
+      (ps.ground ? '|' + round(LT.wet * 16) + '|' + (LT.shA > 0.02 ? round(LT.shA * 48) + ',' + round(LT.shX * 14) + ',' + round(LT.shY * 14) + ',' + S.castN + ',' + S.sprPN : 0) + (main && main.cache ? '|' + main.cache.key : '') : '');
     if (c.key !== key) {
       if (c.want === key && S.cacheBudget > 0) {          // the same for two frames running: worth composing
         S.cacheBudget--;
         var yg = ps.ground ? clamp(Y + round(ps.top * S.fk), y0, y1) : y1, k = S.fk, pad = P / k;
         c.y0 = y0; c.yg = yg; c.y1 = y1; c.key = key; c.geo = geo;
-        if (yg > y0) c.a = composeStrip(c.a, false, S, ps, CWd + 2 * P, y0, yg, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, null);
-        if (y1 > yg) c.b = composeStrip(c.b, true, S, ps, CWd + 2 * P, yg, y1, X + P, Y, Wd, Hd, na, ra, va - pad, vb + pad, main);
+        if (yg > y0) c.a = composeStrip(c.a, false, S, ps, CWd + 2 * P, y0, yg, X + P, Y, Wd, Hd, va - pad, vb + pad, null);
+        if (y1 > yg) c.b = composeStrip(c.b, true, S, ps, CWd + 2 * P, yg, y1, X + P, Y, Wd, Hd, va - pad, vb + pad, main);
       }
       c.want = key;
       if (c.geo !== geo) return false;                    // the camera moved: drawn live until it settles
@@ -565,35 +545,44 @@
     if (m) ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
     return true;
   }
-  function composeStrip(cv, opaque, S, ps, W, r0, r1, X, Y, Wd, Hd, na, ra, va, vb, main) {
-    var im = ps.im, g, r, k = S.fk, h = r1 - r0, q = round(na * 32);
+  var toneC = null;
+  function composeStrip(cv, opaque, S, ps, W, r0, r1, X, Y, Wd, Hd, va, vb, main) {
+    var im = ps.im, g, t, k = S.fk, h = r1 - r0, lightOn = im.nk && (LL.mul || LL.liftA > 0), gc = ps.cache;
     if (!cv) { cv = mk(W, h); cv.g = cv.getContext('2d', opaque ? { alpha: false } : undefined); }
     if (cv.width !== W || cv.height !== h) { cv.width = W; cv.height = h; }
     g = cv.g;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-    if (opaque) { g.fillStyle = S.frontCol; g.fillRect(0, 0, W, h); } else g.clearRect(0, 0, W, h);
-    g.drawImage(im.c, X, Y - r0, Wd, Hd);
-    if (LT.gold) {
-      if (opaque) { g.globalCompositeOperation = 'multiply'; g.fillStyle = mixHex('#ffffff', GOLD_COL, abs(LT.gold) / 8); g.fillRect(0, 0, W, h); g.globalCompositeOperation = 'source-over'; }
-      else warmth(g, im.c, X, Y - r0, Wd, Hd, LT.gold);
-    }
-    if (q > 0) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = NIGHT_A * q / 32; g.fillStyle = NIGHT_COL; g.fillRect(0, 0, W, h); }
-    if (ra > 0.03 && (r = rimOf(im, 1))) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = min(1, ra); g.drawImage(r, X, Y - r0, Wd, Hd); }
-    g.globalCompositeOperation = 'source-over'; g.globalAlpha = revA(ps);
+    if (lightOn) {                                        // the day's painting goes to a scratch picture first, and comes back toned
+      if (!toneC) { toneC = mk(W, h); toneC.g = toneC.getContext('2d'); }
+      if (toneC.width !== W || toneC.height !== h) { toneC.width = W; toneC.height = h; }
+      t = toneC.g;
+    } else t = g;
+    t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'source-over'; t.globalAlpha = 1;
+    if (opaque) { t.fillStyle = S.frontCol; t.fillRect(0, 0, W, h); } else t.clearRect(0, 0, W, h);
+    t.drawImage(im.c, X, Y - r0, Wd, Hd);
+    if (lightOn) tone(g, toneC, LL, im.nk, opaque);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = revA(ps);
     if (g.globalAlpha > 0.01) g.drawImage(ps.rev, X, Y - r0, Wd, Hd);
     g.globalAlpha = 1;
     var wetNow = ps.ground && opaque && LT.wet > 0.02, lights = ps.lights.length && LT.night > ps.lo;
-    var glints = LT.gold && ps.glint && ps.lights.length;
-    if (wetNow || lights || glints) {
+    var glints = LT.gold && ps.glint && ps.lights.length, hz = ps.haze && hazeA() > 0.04;
+    if (wetNow || lights || glints || hz) {
       g.setTransform(k, 0, 0, k, X - ps.a * k, Y + ps.top * k - r0);
+      if (hz) stripHaze(g, S, ps, va, vb);
       if (wetNow) wetBase(g, S, va, vb, h / k + 4);
       if (glints) drawGlints(g, ps.lights, va, vb);
       if (lights) drawLights(g, ps.lights, va, vb);
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
-    if (wetNow && main && main.cache && main.cache.a) mirror(g, W, h, main.cache, ps.cache, r0, k);
-    if (ps.ground && opaque && LT.shA > 0.02 && ps.cache.a && ps.cache.yg > ps.cache.y0) castTop(g, ps.cache);
+    if (wetNow && main && main.cache && main.cache.a) mirror(g, W, h, main.cache, gc, r0, k);
+    if (ps.ground && opaque && LT.shA > 0.02) {           // the cast pass, into the still picture
+      g.globalAlpha = LT.shA; g.drawImage(castLayer(S, W, h, k, X - ps.a * k, Y + ps.top * k - r0, gc.a && gc.yg > gc.y0 ? gc.a : null), 0, 0); g.globalAlpha = 1;
+    }
     return cv;
+  }
+  /** the air at the foot of a plane behind the main one: a row of soft dabs (g is in the strip's world units) */
+  function stripHaze(g, S, ps, va, vb) {
+    var col = hazeCol(S.air), a = ps.haze * hazeA(), i;
+    for (i = floor(va / 380) - 1; i * 380 < vb + 380; i++) P.dab(g, col, i * 380 + H(i, 71) * 190, ps.hy - H(i, 72) * 18, 250 + 90 * H(i, 73), 42 + 16 * H(i, 74), a);
   }
   /* Wet pavement mirrors what stands behind it: the bottom of the strip above (lit windows and all) and the fence,
    * flipped, squashed and smeared downwards, fading as it comes toward us. */
@@ -615,54 +604,63 @@
     g.drawImage(refT, 0, 0, tw, th, 0, 0, W, min(h, round(Rh * 0.8)));
     g.globalAlpha = 1;
   }
-  /* By day whatever stands along the back edge of the walkway (fence, hedge, gate, mailboxes) throws its shadow across it. */
-  function castTop(g, gc) {
-    var W = gc.a.width, Ha = gc.yg - gc.y0, x;
-    if (!refT) refT = mk(W, Ha);
-    if (refT.width !== W || refT.height !== Ha) { refT.width = W; refT.height = Ha; }
-    x = refT.getContext('2d');
-    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'copy'; x.drawImage(gc.a, 0, 0);
-    x.globalCompositeOperation = 'source-in'; x.fillStyle = INK; x.fillRect(0, 0, W, Ha);
-    g.save(); g.setTransform(1, 0, -LT.shX, -LT.shY, LT.shX * Ha, LT.shY * Ha); g.globalAlpha = LT.shA;
-    g.drawImage(refT, 0, 0);
-    g.restore(); g.globalAlpha = 1;
+  /* THE CAST PASS. Every shadow that falls on the ground from what stands on it goes into one picture: whatever stands
+   * along the back edge of the walkway (`top`: the ground strip's own screen picture above that edge, so fence, hedge,
+   * gate and mailboxes), the trees noted with K.caster (a trunk and the dappled shape of the crown) and the sprites noted
+   * with K.cast (their own outline). The picture is then made one flat violet, so where two shadows overlap the value
+   * does not step, and the caller lays it at LT.shA. World (x, y) is at device (x * k + tx, y * k + ty) in it. */
+  var castC = null;
+  function castLayer(S, W, h, k, tx, ty, top) {
+    var c = castC || (castC = mk(W, h)), g, i, a = S.cast, im, cx, cy, q, rx, ry, D = dapple();
+    if (c.width !== W || c.height !== h) { c.width = W; c.height = h; }
+    g = c.g || (c.g = c.getContext('2d'));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W, h);
+    if (top) { g.setTransform(1, 0, -LT.shX, -LT.shY, LT.shX * top.height, LT.shY * top.height); g.drawImage(top, 0, 0); }
+    g.setTransform(k, 0, 0, k, tx, ty); g.fillStyle = SHADE;
+    for (i = 0; i < S.castN; i += 4) {
+      cx = a[i] + LT.shX * a[i + 2]; cy = a[i + 1] + LT.shY * a[i + 2];
+      if (cy < 6) continue;
+      q = lerp(a[i], cx, (3 - a[i + 1]) / (cy - a[i + 1]));   // the trunk's shadow starts where the walkway does
+      g.beginPath(); g.moveTo(q - 5.5, 3); g.lineTo(q + 5, 3); g.lineTo(cx + 4, cy); g.lineTo(cx - 3.5, cy); g.fill();
+      rx = a[i + 3] * (1 + 0.45 * abs(LT.shX)) * 1.15; ry = a[i + 3] * 0.22 * (1 + LT.shY) * 1.4;
+      g.drawImage(D, cx - rx, cy - ry, rx * 2, ry * 2);
+    }
+    for (i = 0, a = S.sprP; i < S.sprPN; i += 4) {
+      im = a[i]; q = a[i + 3];
+      g.save(); g.transform(1, 0, -LT.shX, -LT.shY, a[i + 1], a[i + 2]); g.drawImage(im.c, -im.ax * q, -im.ay * q, im.w * q, im.h * q); g.restore();
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillRect(0, 0, W, h);
+    return c;
   }
-  /** a cloud's soft shadow at the size it lies on screen, so that sliding it along is a straight copy */
+  /** the same pass while the camera moves and no still picture holds it: made and laid every frame.
+   *  shortcut: no fence or hedge shadow while the camera moves (it is cut from the ground's still picture, which does not
+   *  exist then); it comes back the frame the camera rests. Upgrade if a place ever scrolls for long by day */
+  function castLive(ctx, S, view, s, ox) {
+    var dpr = view.dpr || 1, W = round(view.w * dpr), Yg = round(view.groundY * dpr), h = round(view.h * dpr) - Yg, m, c;
+    if (h < 1 || !(S.castN || S.sprPN) || !ctx.getTransform) return;
+    c = castLayer(S, W, h, s * dpr, ox * dpr, view.groundY * dpr - Yg, null);
+    m = ctx.getTransform(); ctx.setTransform(1, 0, 0, 1, round(m.e), round(m.f));
+    ctx.globalAlpha = LT.shA; ctx.drawImage(c, 0, Yg); ctx.globalAlpha = 1;
+    ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+  }
+  /** a cloud's shadow at the size it lies on screen, so that sliding it along is a straight copy: one violet shape, its edge dragged */
   function cloudShade(S) {
     var w = 760, h = 116, k = S.pr, c = mk(w * k, h * k), g = c.getContext('2d');
-    g.setTransform(k, 0, 0, k, w / 2 * k, h / 2 * k); glow(g, INK, 0, 0, w / 2, 1, h / 2);
-    return new Img(c, w, h, w / 2, h / 2, k, { nk: 0, rk: 0 });
+    g.setTransform(k, 0, 0, k, w / 2 * k, h / 2 * k);
+    P.begin(g, k, -w / 2, S.dpr); P.cast(g, P.blobPts(0, 0, w * 0.46, h * 0.4, 77, 16, 0.26), 1, { seed: 78, rag: 5, amp: 8, soft: true }); P.end();
+    return new Img(c, w, h, w / 2, h / 2, k, { nk: 0 });
   }
-  /* On the ground, under the people: the shade of passing clouds on a bright day, and of the trees. */
+  /* On the ground, under the people: the shade of passing clouds on a bright day. (It moves, so it is not in the cast layer.) */
   function groundFx(ctx, S, env, va, vb) {
-    var cs = LT.shA * 5 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
+    var cs = LT.shA * 3.3 * SS.smooth((LT.cloud - 0.08) / 0.2) * (1 - SS.smooth((LT.cloud - 0.55) / 0.25)), i, x, span;
     if (cs > 0.03) {
       span = vb - va + 1100;
       if (!S.cloudIm) S.cloudIm = cloudShade(S);
-      ctx.globalAlpha = min(1, cs * 0.17);
+      ctx.globalAlpha = min(1, cs * 0.26);
       for (i = 0; i < 2; i++) {
         x = va - 550 + (((H(i, 77) * span + (env.reduced ? 0 : env.t) * (9 + 50 * (env.wind || 0)) * (1 + 0.3 * i)) % span) + span) % span;
         put(ctx, S.cloudIm, x, 56 + i * 84, 1);
       }
-    }
-    if (LT.shA > 0.02 && S.castN) {                       // the trees' shade, flat and long when the sun is low
-      var c = S.cast, cx, cy, k, rx, ry, a, r;
-      ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.globalAlpha = LT.shA * 0.8;
-      for (i = 0; i < S.castN; i += 4) {
-        cx = c[i] + LT.shX * c[i + 2]; cy = c[i + 1] + LT.shY * c[i + 2];
-        if (cy < 6) continue;
-        k = (3 - c[i + 1]) / (cy - c[i + 1]);             // the trunk's shadow starts where the walkway does
-        ctx.beginPath(); ctx.moveTo(lerp(c[i], cx, k), 3); ctx.lineTo(cx, cy); ctx.stroke();
-        rx = c[i + 3] * (1 + 0.45 * abs(LT.shX)); ry = c[i + 3] * 0.2 * (1 + LT.shY);
-        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#fff3c8'; ctx.globalAlpha = LT.shA * 0.5;                // sunlight finding its way through the leaves
-        for (k = 0; k < 7; k++) {
-          a = H(c[i], k + 90) * TAU; r = 0.2 + 0.62 * H(c[i], k + 97); x = 5 + 8 * H(c[i], k + 104);
-          ctx.beginPath(); ctx.ellipse(cx + cos(a) * rx * r + (env.reduced ? 0 : sin(env.t * 1.2 + k * 1.7 + c[i]) * 3.5), cy + sin(a) * ry * r, x * (1 + 0.3 * abs(LT.shX)), x * 0.24 * (1 + LT.shY), 0, 0, TAU); ctx.fill();
-        }
-        ctx.fillStyle = INK; ctx.globalAlpha = LT.shA * 0.8;
-      }
-      ctx.lineCap = 'butt';
     }
     ctx.globalAlpha = 1;
   }
@@ -679,7 +677,8 @@
 
   function drawScene(ctx, S, view, env, front) {
     var list = front === 2 ? S.glows : front ? S.front : S.back, i, ps;
-    if (!front) S.castN = 0;
+    DS = S;
+    if (!front) { S.castN = 0; ps = S.sprP; S.sprP = S.spr; S.sprPN = S.sprN; S.spr = ps; S.sprN = 0; }   // a new frame's shadow notes; the sprites' become last frame's
     for (i = 0; i < list.length; i++) {
       ps = list[i];
       if (ps.dead) continue;
@@ -712,22 +711,22 @@
     if (revA(ps) > 0.01) { ctx.globalAlpha = revA(ps); ctx.drawImage(ps.rev, dx, dy, dw, dh); ctx.globalAlpha = 1; }
     if (ps.ground) {                                      // flat colour on to the bottom of the canvas, then rain
       var gy = dy + dh - 1;
-      if (gy < view.h) { ctx.fillStyle = groundFill(S.frontCol); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
+      if (gy < view.h) { ctx.fillStyle = lit(S.frontCol, im.nk); ctx.fillRect(0, gy, view.w, view.h - gy + 2); }
     }
-    if (lights || ps.ground || (LT.gold && ps.glint)) {
+    if (lights || ps.ground || ps.haze || (LT.gold && ps.glint)) {
       ctx.save(); ctx.translate(ox, view.groundY); ctx.scale(s, s);
+      if (ps.haze && hazeA() > 0.04) stripHaze(ctx, S, ps, va, vb);
       if (wet) { wetBase(ctx, S, va, vb, (view.h - view.groundY) / s + 4); wetLive(ctx, S, env, va, vb); }
       if (LT.gold && ps.glint) drawGlints(ctx, ps.lights, va, vb);
       if (lights) drawLights(ctx, ps.lights, va, vb);
       if (ps.ground) groundFx(ctx, S, env, va, vb);
       ctx.restore();
+      if (ps.ground && LT.shA > 0.02) castLive(ctx, S, view, s, ox);
     }
   }
-  /** the colour a strip pixel of `hex` ends up on screen, for the flat fill under the ground strip */
-  function groundFill(hex) { return LT.dark > 0.004 ? mix(hex, NIGHT_COL, NIGHT_A * LT.dark) : hex; }
 
   /* ------------------------------------------------------------------ bookkeeping */
-  var cur = null, prev = null, pending = null, wipe0 = 0, ticked = false;
+  var cur = null, prev = null, pending = null, wipe0 = 0, ticked = false, DS = null;   // DS: the Scene being drawn (K.cast notes into it)
   var lastScale = 0, predScale = 0, stable = 0;
   var sizeW = 0, sizeH = 0, sizeD = 0, sizeAt = 0, resized = false;
   var WIPE_MS = 560;
@@ -736,6 +735,7 @@
   function far(S, T) { var k = S.scale / T; return k > REBAKE || k * REBAKE < 1; }
 
   function tick(view, env) {
+    DPR = view.dpr || 1;
     setLight(env);
     if (!(view.w > 1 && view.h > 1 && view.scale > 0)) return;
     var loc = LOCS[env.loc] ? env.loc : 'street', s = view.scale, dt = env.dt || 0, T = s, t = now(), dpr = view.dpr || 1, why;
@@ -778,17 +778,20 @@
     ctx.beginPath(); ctx.moveTo(-40, -20); ctx.lineTo(x + sl, -20); ctx.lineTo(x - sl, view.h + 20); ctx.lineTo(-40, view.h + 20); ctx.closePath(); ctx.clip();
     drawScene(ctx, cur, view, env, front);
     ctx.restore();
-    if (!front) {                                         // a soft sheen along the edge
-      var gr = ctx.createLinearGradient(x - 26, 0, x + 10, 0);
-      gr.addColorStop(0, 'rgba(255,250,225,0)'); gr.addColorStop(0.8, 'rgba(255,250,225,.5)'); gr.addColorStop(1, 'rgba(255,250,225,0)');
+    if (!front) {                                         // a soft sheen along the edge: one tall dab of the sun's colour
       ctx.save(); ctx.transform(1, 0, -2 * sl / (view.h + 40), 1, sl + 2 * sl * 20 / (view.h + 40), 0);
-      ctx.fillStyle = gr; ctx.fillRect(x - 26, -20, 36, view.h + 40);
+      P.dab(ctx, LIGHT, x - 4, view.h / 2, 20, view.h, 0.5);
       ctx.restore();
     }
   }
 
   /* ================================================================== registry and API */
   var LOCS = {};                                          // id -> build(Scene), filled by SS.Backdrops.register
+  /* what backdrops-kit.js and the places borrow from the engine. px = the pixel density of the scene being painted */
+  var KIT = { FONT: FONT, NODASH: NODASH, H: H, mk: mk, mixHex: mixHex, rgba: rgba, LT: LT, INK: INK, lit: lit,
+    glow: glow, pool: pool, puff: puff, haze: haze, blit: blit, PM: PM, put: put, putLean: putLean, putFlip: putFlip,
+    slowDraw: slowDraw, cast: cast, contact: contact, caster: caster, shade: shade, swayAt: swayAt,
+    onGround: onGround, px: 1 };
 
   SS.Backdrops = {
     update: function (dt, view, env) {
@@ -815,9 +818,6 @@
     /** for probes: paintings started by cause, re-fits, the dearest step, the dearest background frame and the last whole place (whole ms; a probe may zero them) */
     stats: STATS,
     /** what backdrops-kit.js and the places borrow from the engine; backdrops-kit.js adds the shared painters to it */
-    kit: { FONT: FONT, NODASH: NODASH, H: H, mk: mk, mixHex: mixHex, rgba: rgba, LT: LT, INK: INK, lit: lit,
-      glow: glow, pool: pool, puff: puff, blit: blit, PM: PM, put: put, putLean: putLean, putFlip: putFlip,
-      slowDraw: slowDraw, cast: cast, contact: contact, caster: caster, shade: shade, swayAt: swayAt,
-      onGround: onGround }
+    kit: KIT
   };
 })();
