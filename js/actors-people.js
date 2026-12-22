@@ -15,40 +15,44 @@
   // borrowed from actors-kit.js (its limb, chain, box, ink, dot and star lay an ink edge; people have none, so they are not used here)
   var W = AK.W, TAU = AK.TAU, ART = AK.ART, pick = AK.pick, under = AK.under, lum = AK.lum, rr = AK.rr, IK = AK.IK, bend = AK.bend, oval = AK.oval, arcAt = AK.arcAt;
   var heartPath = AK.heartPath, twinkle = AK.twinkle, noteGlyph = AK.noteGlyph;
-  var PAL = ART.pal, INK = PAL.ink, PAPER = PAL.paper, LEMON = PAL.lemon, CREAM = '#f4eedd', MUSTARD = PAL.mustard, mix = ART.mix, shade = ART.shade, tint = ART.tint, PI = Math.PI;
+  var PAL = ART.pal, INK = PAL.ink, PAPER = PAL.paper, LEMON = PAL.lemon, CREAM = '#f4eedd', MUSTARD = '#e3bc64', mix = ART.mix, shade = ART.shade, tint = ART.tint, PI = Math.PI;
   /* The cast's colours (art bible 2.3): gouache, every array as long as it was and the same hue at every index, so a saved regular in
      "the red shirt" keeps a red shirt. No customer wears lemon (SHIRT[2] and SHOE[5] are mustard) and every white is paper. */
   var SKIN = ['#f6dcc6', '#f2cfae', '#eabf9c', '#dcaa80', '#c9946a', '#a97752', '#87593c', '#653f2b'];
-  var HAIR = ['#2e2420', '#40302a', '#5c3f2b', '#7b5034', '#a45f38', '#c9793f', '#dcb765', '#ecd596', '#2f2d4a'];
+  var HAIR = ['#2e2420', '#40302a', '#5c3f2b', '#7b5034', '#a46948', '#c98958', '#dcb765', '#ecd596', '#2f2d4a'];   // nobody's colour is purer than 56%: the awning's lemon (65%) is the purest thing on the street
   var GREY = ['#e9e6e0', '#d3d0d4', '#b9b6c2', '#f4f0e8', '#928e9e'];      // elders: white, silver, salt and pepper
   var FUN = ['#e58ab0', '#6fa6dd', '#9884d4', '#56b79c'];                  // a teen sometimes dyes it
-  var SHIRT = ['#e8705f', '#6fb6d6', MUSTARD, '#5fb27c', '#8674c9', '#e0718f', '#eea05a', CREAM, '#4fa79b', '#f0b9c2', '#a9cf6e', '#6f86cf'];
+  var SHIRT = ['#e87566', '#6fb6d6', MUSTARD, '#5fb27c', '#8674c9', '#e0718f', '#eea869', CREAM, '#4fa79b', '#f0b9c2', '#a9cf6e', '#6f86cf'];
   var PANTS = ['#3b4573', '#4a5566', '#7a5744', '#3f8f63', '#55597c', '#94684a', '#d6b98a', '#6a8ac9'];
   var SUIT = ['#3b4573', '#4a5566', '#55597c', '#7a5744'];
   var INNER = [CREAM, '#f6e8b8', '#d5e8ee', '#f3d6da'];                    // inner shirts and polo collars
-  var SHOE = [PAPER, '#e8705f', '#6fb6d6', '#7a5744', '#4a5566', MUSTARD];
-  var FRAME = [INK, '#8674c9', '#c9503f', '#7a5744'];
+  var SHOE = [PAPER, '#e87566', '#6fb6d6', '#7a5744', '#4a5566', MUSTARD];
+  var FRAME = [INK, '#8674c9', '#c96758', '#7a5744'];
   var SIZE = { kid: 0.66, teen: 0.86, parent: 1, jogger: 0.98, elder: 0.92, tourist: 1, office: 1.02, skater: 0.88, vip: 1 };
-  /* NINE KINDS, NINE SILHOUETTES (characters.md 5.1): each is told from its outline at 60 px, filled black. A row only bends the
-     drawing; heights, shoulders, hips and arm lengths are geo()'s and never move.
-     head: over the adult head (0.178 H) · sw, hw: shoulders and hips over the build's · hem: how far the top hangs below the hip ·
-     back: a rounded upper back · chest: the front edge pushed out, cy of the way down it · fwd: the head carried forward ·
-     lean: the shoulders carried forward (+) or back (-) of the hips (all in heights) · sq: square shoulders · lw: leg width ·
-     sl: how much of the upper arm a short sleeve covers.
-     kid = a bean under a big head · teen = a slouched S · parent = a soft trapezoid · jogger = a forward wedge · elder = a stooped
-     teardrop · tourist = a wide A under a hat · office = a narrow column · skater = a low triangle · vip = a long column in a coat. */
+  /* NINE KINDS, NINE SILHOUETTES (characters.md 5.1): each is told from its outline at 60 px, filled black, with its hat off. A row
+     only bends the drawing; the heights of feet, hips and shoulders and the arm lengths are geo()'s and never move.
+     head: over 0.178 H (a grown-up's head is a small one on a neck, a child's a big one on its shoulders) · nk: how far the head is
+     carried above its old seat, in head radii (the neck) · sw, hw: shoulders and hips over the build's · slope: how far the
+     shoulders fall away from the neck · hem: how far the top hangs below the hip · back: a rounded upper back · chest: the front
+     edge pushed out, cy of the way down it · fwd: the head carried forward · lean: the shoulders carried forward (+) or back (-)
+     of the hips (all in heights) · sq: square shoulders · lw: leg width · sl: how much of the upper arm a short sleeve covers ·
+     el: how bent the elbows hang at rest (radians) · coat: a coat or dress that falls this far below the hip and flares.
+     kid = a bean under a big head · teen = a slouched S: shoulders back, upper back round, head and hips forward · parent = a pear:
+     narrow soft shoulders, wide hips · jogger = a forward wedge on bare legs, fists up · elder = a stooped teardrop ·
+     tourist = a wide A with a belly · office = a tall narrow column with square shoulders · skater = a low triangle on a board ·
+     vip = a long coat that flares to the shin. */
   var KIND = {
-    kid: { head: 1.18, sw: 0.92, hw: 1.1, hem: 0, back: 0, chest: 0.035, cy: 0.7, fwd: 0, lean: -0.012, lw: 1, sl: 0.6 },
-    teen: { head: 1.04, sw: 0.92, hw: 0.84, hem: 0.035, back: 0.02, chest: -0.006, cy: 0.5, fwd: 0.05, lean: -0.05, lw: 0.92, sl: 0.7 },
-    parent: { head: 0.97, sw: 1, hw: 1.1, hem: 0.006, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 1, sl: 0.7 },
-    jogger: { head: 0.94, sw: 1.2, hw: 0.68, hem: -0.022, back: 0, chest: 0.03, cy: 0.26, fwd: 0.035, lean: 0.035, lw: 0.9, sl: 0.25 },
-    elder: { head: 1.04, sw: 0.82, hw: 1.38, hem: 0.085, back: 0.04, chest: 0, cy: 0.5, fwd: 0.085, lean: 0.055, lw: 1, sl: 0.7 },
-    tourist: { head: 1, sw: 0.94, hw: 1.32, hem: 0.03, back: 0, chest: 0.012, cy: 0.66, fwd: 0, lean: 0, lw: 1.1, sl: 0.6 },
-    office: { head: 0.9, sw: 1, hw: 1.08, hem: 0.085, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 1.1, sl: 0.7, sq: 1 },
-    skater: { head: 1.02, sw: 0.84, hw: 1.38, hem: 0.08, back: 0.008, chest: 0, cy: 0.5, fwd: 0.012, lean: 0, lw: 1.36, sl: 0.95 },
-    vip: { head: 0.92, sw: 0.9, hw: 0.96, hem: 0, back: 0, chest: 0, cy: 0.5, fwd: -0.012, lean: -0.015, lw: 0.94, sl: 0.7 },
-    vendor: { head: 1.08, sw: 1, hw: 1, hem: 0, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 1, sl: 0.7 },
-    any: { head: 1, sw: 1, hw: 1, hem: 0, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 1, sl: 0.7 }
+    kid: { head: 1.22, nk: 0, sw: 0.9, hw: 1.12, slope: 0.036, hem: 0, back: 0, chest: 0.03, cy: 0.72, fwd: 0, lean: -0.012, lw: 1, sl: 0.6, el: 0.25 },
+    teen: { head: 0.98, nk: 0.26, sw: 0.86, hw: 0.8, slope: 0.046, hem: 0.045, back: 0.046, chest: -0.012, cy: 0.34, fwd: 0.078, lean: -0.062, lw: 0.86, sl: 0.7, el: 0.12 },
+    parent: { head: 0.88, nk: 0.4, sw: 0.82, hw: 1.34, slope: 0.056, hem: 0.036, back: 0, chest: 0.012, cy: 0.8, fwd: 0, lean: 0, lw: 1.08, sl: 0.7, el: 0.3 },
+    jogger: { head: 0.84, nk: 0.44, sw: 1.26, hw: 0.62, slope: 0.03, hem: -0.03, back: 0, chest: 0.03, cy: 0.2, fwd: 0.04, lean: 0.062, lw: 0.86, sl: 0.25, el: 1.2 },
+    elder: { head: 1, nk: 0.08, sw: 0.8, hw: 1.38, slope: 0.05, hem: 0.085, back: 0.045, chest: 0, cy: 0.5, fwd: 0.09, lean: 0.06, lw: 1, sl: 0.7, el: 0.3 },
+    tourist: { head: 0.9, nk: 0.24, sw: 0.98, hw: 1.3, slope: 0.04, hem: 0.03, back: 0, chest: 0.046, cy: 0.7, fwd: 0, lean: -0.012, lw: 1.1, sl: 0.6, el: 0.3 },
+    office: { head: 0.82, nk: 0.5, sw: 0.94, hw: 0.84, slope: 0.036, hem: 0.085, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 0.92, sl: 0.7, sq: 1, el: 0.16 },
+    skater: { head: 0.96, nk: 0.16, sw: 0.84, hw: 1.38, slope: 0.036, hem: 0.08, back: 0.008, chest: 0, cy: 0.5, fwd: 0.012, lean: 0, lw: 1.36, sl: 0.95, el: 0.35 },
+    vip: { head: 0.84, nk: 0.5, sw: 0.9, hw: 0.9, slope: 0.04, hem: 0, back: 0, chest: 0, cy: 0.5, fwd: -0.012, lean: -0.015, lw: 0.9, sl: 0.7, el: 0.2, coat: 0.3 },
+    vendor: { head: 1.08, nk: 0, sw: 1, hw: 1, slope: 0.036, hem: 0, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 1, sl: 0.7, el: 0.16 },
+    any: { head: 1, nk: 0, sw: 1, hw: 1, slope: 0.036, hem: 0, back: 0, chest: 0, cy: 0.5, fwd: 0, lean: 0, lw: 1, sl: 0.7, el: 0.16 }
   };
   // hairstyles per group: A shorter cuts, B longer ones, hat* the ones that fit under a hat, elder grey cuts
   var STYLES = { A: ['crop', 'side', 'quiff', 'spiky', 'curly', 'afro', 'bun', 'side', 'crop'],
@@ -59,7 +63,7 @@
   var EARLESS = { long: 1, bob: 1 };                                         // hair covers the ear
   var HL = { side: 'swoop', pony: 'swoop', ponyUp: 'swoop', long: 'long', quiff: 'high', spiky: 'high', buns: 'fringe', pigtails: 'fringe', bob: 'bob' };   // hairline per style, else 'crop'
   var FRONT = { crop: -0.55, swoop: -0.24, long: -0.24, high: -0.7, fringe: -0.3, bob: -0.3 };   // where the back hair's edge meets the face's, y in head radii
-  var PROP = ['#8674c9', '#e8705f', '#5fb27c', '#6fb6d6', '#eea05a', '#e0718f'];   // caps, backpacks, headphones, headbands, hair ties
+  var PROP = ['#8674c9', '#e87566', '#5fb27c', '#6fb6d6', '#eea869', '#e0718f'];   // caps, backpacks, headphones, headbands, hair ties
   var TOPS = { kid: ['tee', 'stripe', 'overalls', 'hoodie', 'dress', 'tee'], teen: ['hoodie', 'tee', 'stripe', 'jacket', 'dress', 'hoodie'],
     parent: ['tee', 'polo', 'stripe', 'jacket', 'dress', 'hoodie', 'overalls'], jogger: ['tee'], elder: ['jacket', 'polo', 'dress', 'jacket'],
     tourist: ['stripe', 'tee', 'polo'], office: ['jacket'], skater: ['hoodie', 'tee', 'stripe'], vip: ['jacket', 'dress'] };
@@ -67,11 +71,11 @@
     skater: ['shorts', 'trousers'], parent: ['trousers', 'shorts', 'skirt', 'trousers'] };
   var LONG = { hoodie: 1, jacket: 1 };                                       // tops with long sleeves
   // the newer variety (lookOf() draws these from hash indices 20 and up, so the older ones above keep their meaning)
-  var BUILD = [[0.124, 0.106, 0, -0.8], [0.14, 0.122, 0, 0], [0.158, 0.134, 0.012, 0.8], [0.15, 0.156, 0.04, 1.4]];   // slim, regular, broad, round: shoulders, hips, belly (heights), limb width
+  var BUILD = [[0.116, 0.1, 0, -0.9], [0.137, 0.12, 0, 0], [0.158, 0.136, 0.014, 0.9], [0.153, 0.162, 0.046, 1.5]];   // slim, regular, broad, round: shoulders, hips, belly (heights), limb width. Round is a third wider than slim
   var BUILD_CUT = { kid: [0.35, 0.8, 0.8], teen: [0.5, 0.9, 0.95], jogger: [0.6, 1, 1], elder: [0.2, 0.55, 0.65], skater: [0.5, 0.9, 0.95] }, BUILD_ANY = [0.22, 0.62, 0.8];
   var ACC = ['bow', 'flower', 'hband', 'clip', null], ACC_CUT = [0.12, 0.22, 0.36, 0.46], FHAIR = ['mo', 'beard', null], FH_OLD = [0.28, 0.46], FH_ANY = [0.1, 0.2];
   var GFX = { tee: ['star', 'heart', 'lemon', 'band', 'num', 'pocket'], hoodie: ['logo', 'logo', 'star'], dress: ['dots', 'dots', 'hem', 'hem'], polo: ['band', 'pocket'], overalls: ['heart', 'star'], none: [] };
-  var GFX_CUT = [0.13, 0.25, 0.37, 0.47, 0.55, 0.63], GCOL = ['#e8705f', '#3b4573', '#8674c9', '#3f8f63'], SOCK_CUT = [0.35, 0.5];
+  var GFX_CUT = [0.13, 0.25, 0.37, 0.47, 0.55, 0.63], GCOL = ['#e87566', '#3b4573', '#8674c9', '#3f8f63'], SOCK_CUT = [0.35, 0.5], ES_CUT = [0.3, 0.7];
   var FRINGE = { pony: 1, bun: 1, braids: 1, curly: 1 };                     // cuts that can wear a fringe
   var looks = new Map();
   function lookOf(c) {
@@ -120,6 +124,8 @@
     l.gv = h(33) < 0.6 ? 0 : 1;                              // round or square frames
     // new traits from index 40 up: nothing above changes for a saved regular
     v = h(40); l.jaw = k === 'kid' ? (v < 0.55 ? 0 : 2) : Math.min(4, Math.floor(v * 5));   // the face's lower half: round, egg, cheeky bean, long, soft square
+    l.es = under(h(41), ES_CUT) - 1;                         // eyes close together, middling or wide apart
+    v = h(42); l.nose = k === 'kid' ? 0 : v < 0.2 ? 1 : v < 0.36 ? 2 : 0;   // a third of faces carry a real nose: a button, or a long one
     looks.set(c.id, l);
     return l;
   }
@@ -133,31 +139,77 @@
   function sc(a, k, ox, oy) { var o = [], i; for (i = 0; i < a.length; i += 2) o.push((ox || 0) + a[i] * k, (oy || 0) + a[i + 1] * k); return o; }
   function starPath(g, x, y, r) { g.beginPath(); for (var i = 0; i < 10; i++) { var a = -PI / 2 + i * PI / 5, q = i % 2 ? r * 0.46 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); }
   function pap(c) { return c && lum(c) > 0.96 ? PAPER : c; }   // a look made in another file may still say pure white: every white is paper
+  /* FORM AND BRUSH, painted into a sprite over what is already there ('source-atop' keeps both inside the figure).
+     shadeOn: the form turns from the sun as ONE cut shape of the street's violet on the far side and underneath (amber where the
+     paint is lemon: lemon never goes violet). tracksOn: a few dry strokes that follow the form (down the hang of a coat, along the
+     fall of hair), a light one then a dark one, each broken where the hairs skip. Never on skin, never on lemon. */
+  var DASH = [[17, 4, 26, 6], [24, 5, 12, 7], [11, 4, 31, 5]], NODASH = [], SHADE = mix(PAL.coolShade, INK, 0.45);   // SHADE: the street's violet, deep enough that it darkens the darkest skin too (the plain violet turned it pale)
+  function shadeOn(g, cx, cy, rx, ry, y0, amber, a) {      // everything in the sprite outside the lit oval (cx, cy, rx, ry) and below y0: a crescent on the far side that curls under, never a panel
+    g.globalCompositeOperation = 'source-atop'; g.globalAlpha = a || (amber ? 0.34 : 0.24); g.fillStyle = amber ? PAL.lemonDeep : SHADE;
+    g.save(); g.beginPath(); g.rect(cx - rx * 4, y0, rx * 8, cy + ry * 5 - y0); g.clip();
+    g.beginPath(); g.rect(cx - rx * 4, cy - ry * 5, rx * 8, ry * 10); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); g.fill('evenodd'); g.restore();
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  function tracksOn(g, t, col, k) {                         // t = [x1, y1, cx, cy, x2, y2, ...]: one stroke each
+    var u = P.u, lt = tint(col, lum(col) < 0.4 ? 0.16 : 0.42), dk = shade(col, 0.3), i, j, d;   // a pale stroke on dark cloth reads as stitching: there it is only a breath lighter
+    g.globalCompositeOperation = 'source-atop'; g.lineCap = 'butt';
+    for (i = 0, j = 0; i < t.length; i += 6, j++) {
+      d = DASH[j % 3]; g.setLineDash([d[0] * u, d[1] * u, d[2] * u, d[3] * u]); g.lineDashOffset = j * 5.3 * u;
+      g.globalAlpha = (j % 2 ? 0.1 : 0.13) * k; arc3(g, t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5], (j % 3 ? 1.7 : 2.6) * u, j % 2 ? dk : lt);
+    }
+    g.setLineDash(NODASH); g.globalAlpha = 1; g.lineCap = 'round'; g.globalCompositeOperation = 'source-over';
+  }
   function lemonAt(g, x, y, s) {                            // a tiny lemon with its leaf
     ell(g, x, y, s, s * 0.74, -0.35, LEMON); ell(g, x + s * 0.5, y - s * 0.78, s * 0.42, s * 0.2, -0.6, PAL.leaf);
   }
 
   /* ---- light: one bucket for everybody. A sprite is toned by Paint.tone when it is baked; what is drawn live takes the same
      multiply through tq(), so an arm never glows beside its own sleeve at night. ---- */
-  var RIMK = [1, 1, 0.5, 0], toned = {};
+  var RIMK = [1, 1, 0.5, 0], toned = {}, HUSH = '#c2adad', STAGE = PAL.stone;   // HUSH: the band heads are read against · STAGE: the pavement
+  /* THE CROWD'S LIGHT. The stand and its crew take the kit's light for people (Paint.light().p) as it is. A customer after dark
+     is a step dimmer than that, so the stand under its lamp is the brightest thing on the street and a face sits one step above
+     the wall behind it, not three; and whoever walks behind the line's lane is a step dimmer again, so a crowd of seventy falls
+     into two depths in grey. By day and at golden hour nothing changes (and nothing more is baked). LITE: 0 = a figure outside the
+     crowd (the crew, Mom, a postcard), 1 = a customer, 2 = a customer on the back lanes. */
+  var LITE = 0, DIM = [null, null, [{ mul: '#c6bde0', lift: PAL.indigo, liftA: 0, key: 'p2n' }, { mul: '#b3abd6', lift: PAL.indigo, liftA: 0, key: 'p2f' }],
+    [{ mul: '#948ec8', lift: PAL.indigo, liftA: 0.05, key: 'p3n' }, { mul: '#7f79b8', lift: PAL.indigo, liftA: 0.04, key: 'p3f' }]];
+  function pl(L) { return LITE && DIM[L.q] ? DIM[L.q][LITE - 1] : L.p; }
   function tq(hex, L) {
-    var m = L.p.mul, k, v, a, b;
+    var p = pl(L), m = p.mul, k, v, a, b;
     if (!m) return hex;
-    k = hex + L.p.key; v = toned[k];
+    k = hex + p.key; v = toned[k];
     if (!v) {
       a = parseInt(hex.slice(1), 16); b = parseInt(m.slice(1), 16);
       v = '#' + (0x1000000 + (Math.round((a >> 16) * (b >> 16) / 255) << 16) + (Math.round((a >> 8 & 255) * (b >> 8 & 255) / 255) << 8) + Math.round((a & 255) * (b & 255) / 255)).toString(16).slice(1);
-      if (L.p.liftA) v = mix(v, L.p.lift, L.p.liftA);
+      if (p.liftA) v = mix(v, p.lift, p.liftA);
       toned[k] = v;
     }
     return v;
   }
+  /* AIR. What stands far back takes a little of the air between: the hush band's own colour under the town's light. Umbrellas use it
+     (l.far, 0 on the line's lane and in front, 1 at the back of the street), so a back row of them steps away from the front row. */
+  var AIRS = {}, airN = 0, airKey = '', airCol = '';
+  function air(hex, far) {
+    var q = far > 0.75 ? 3 : far > 0.45 ? 2 : far > 0.15 ? 1 : 0, L, k, v;
+    if (!q) return hex;
+    L = P.light(SS.env);
+    if (airKey !== L.key) { airKey = L.key; airCol = stageOf(L, HUSH); }
+    k = hex + q + L.key; v = AIRS[k];
+    if (!v) { if (++airN > 500) { AIRS = {}; airN = 0; } v = AIRS[k] = mix(hex, airCol, q * 0.11); }
+    return v;
+  }
+  /** a colour of the town (a wall, the pavement) under the town's own light this frame */
+  function stageOf(L, hex) {
+    var a, b, v = hex;
+    if (L.mul) { a = parseInt(hex.slice(1), 16); b = parseInt(L.mul.slice(1), 16); v = '#' + (0x1000000 + (Math.round((a >> 16) * (b >> 16) / 255) << 16) + (Math.round((a >> 8 & 255) * (b >> 8 & 255) / 255) << 8) + Math.round((a & 255) * (b & 255) / 255)).toString(16).slice(1); }
+    return L.liftA > 0 ? mix(v, L.lift, L.liftA) : v;
+  }
   /** a look's live colours under the light of this frame (near side, far side, and the deeper tone that peeks lower right): made once per bucket */
   function tones(l) {
-    var L = P.light(SS.env), c = l.lc, sh = l.shirt, pa = l.pants || PANTS[0], so = pap(l.shoe) || PAPER, f;
-    if (c && c.k === L.p.key && c.a === sh && c.b === l.skin) return c;
+    var L = P.light(SS.env), key = pl(L).key, c = l.lc, sh = l.shirt, pa = l.pants || PANTS[0], so = pap(l.shoe) || PAPER, f;
+    if (c && c.k === key && c.a === sh && c.b === l.skin) return c;
     f = function (h) { return tq(P.shaded(h, 0.8), L); };
-    return (l.lc = { k: L.p.key, a: sh, b: l.skin, L: L, skin: tq(l.skin, L), skinF: f(l.skin), skinR: tq(ART.rim(l.skin), L), shirt: tq(sh, L), shirtF: f(sh), shirtR: tq(ART.rim(sh), L),
+    return (l.lc = { k: key, a: sh, b: l.skin, L: L, skin: tq(l.skin, L), skinF: f(l.skin), skinR: tq(ART.rim(l.skin), L), shirt: tq(sh, L), shirtF: f(sh), shirtR: tq(ART.rim(sh), L),
       pants: tq(pa, L), pantsF: f(pa), pantsR: tq(ART.rim(pa), L), shoe: tq(so, L), shoeF: f(so), sole: tq(shade(so, 0.55), L), sock: l.sock ? tq(l.sock, L) : null, hair: tq(l.hair, L) });
   }
 
@@ -179,18 +231,25 @@
   function moodExpr(m) { return m > 0.7 ? 'beam' : m > 0.25 ? 'smile' : m < -0.6 ? 'angry' : m < -0.25 ? 'sad' : 'flat'; }
   var LIVE_R = 9;                                            // a head this many CSS px in radius, or more, wears a live face; a smaller one is baked with its expression (all 20 names)
   var MOUTH = mix(INK, PAL.coralDeep, 0.45), TONGUE = '#e58a7c';
+  function relL(hex) {                                       // relative luminance, as contrast ratios are measured
+    var n = parseInt(hex.slice(1, 7), 16), f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(n >> 16 & 255) + 0.7152 * f(n >> 8 & 255) + 0.0722 * f(n & 255);
+  }
+  var EYE_K = 3.05, EX = [[0.235, 0.625], [0.18, 0.66], [0.13, 0.7]];   // an ink eye holds 3:1 on every skin (art bible 7) · where the near and far eye sit (head radii) for l.es -1, 0, 1
   function faceCols(l) {                                     // made once per look: brows from the hair, lips from the skin
-    var dk = lum(l.skin) < 0.45;
-    return l.fk || (l.fk = { dk: dk, brow: lum(l.hair) < 0.5 ? mix(l.hair, INK, 0.4) : shade(l.hair, 0.55), lip: dk ? mix(l.skin, TONGUE, 0.62) : mix(l.skin, '#7a2a2a', 0.72),
-      white: tint(l.skin, 0.55), blush: mix(l.skin, PAL.coral, 0.3) });
+    var dk = lum(l.skin) < 0.45, li = relL(INK) + 0.05, t = 0, so = l.skin;
+    if (l.fk) return l.fk;
+    while (t < 0.5 && (relL(so) + 0.05) / li < EYE_K) { t += 0.02; so = tint(l.skin, t); }   // the eye's socket: the skin's own colour, only as much lighter as 3:1 needs (none on most skins, about 12% and 30% on the two darkest)
+    return (l.fk = { dk: dk, brow: lum(l.hair) < 0.5 ? mix(l.hair, INK, 0.4) : shade(l.hair, 0.55), lip: dk ? mix(l.skin, TONGUE, 0.62) : mix(l.skin, '#7a2a2a', 0.72),
+      white: tint(l.skin, 0.55), sock: t > 0 ? so : null, blush: mix(l.skin, PAL.coral, 0.3) });
   }
   /** Eyes, brows and a mouth from a face vector f, in head units round the head's centre (the head faces +x). Plain fills and
       strokes, so it is baked into a small head and drawn live on a big one. acc: f's accent; shut: a blink; L: the light, when live. */
   function face(g, r, l, f, acc, shut, L) {
-    var c = faceCols(l), ink = INK, lip = c.lip, bro = c.brow, wh = c.white, mark;
-    var ew = 0.1 * r + 0.3, eh = (0.155 * r + 0.4) * f[3], ey = 0.1 * r, x1 = 0.18 * r, x2 = 0.66 * r, lid = shut ? 1 : f[2], m = f[4], op = f[5], sk = f[6];
+    var c = faceCols(l), ink = INK, lip = c.lip, bro = c.brow, wh = c.white, so = c.sock, ex = EX[(l.es || 0) + 1], mark;
+    var ew = 0.1 * r + 0.3, eh = (0.155 * r + 0.4) * f[3], ey = 0.1 * r, x1 = ex[0] * r, x2 = ex[1] * r, lid = shut ? 1 : f[2], m = f[4], op = f[5], sk = f[6];
     var lw = Math.max(1.1, 0.075 * r), mx = (0.44 + sk * 0.07) * r, my = 0.58 * r, mw = (0.19 + 0.05 * Math.abs(m)) * r, by = ey - 0.3 * r - f[0] * 0.08 * r, bl = 0.15 * r, s = f[1], y0, y1, q;
-    if (L) { lip = tq(lip, L); bro = tq(bro, L); wh = tq(wh, L); }
+    if (L) { lip = tq(lip, L); bro = tq(bro, L); wh = tq(wh, L); if (so) so = tq(so, L); }
     mark = c.dk ? wh : ink;                                  // a shut eye is a line: light on dark skin, ink on light
     g.lineCap = 'round'; g.lineJoin = 'round';
     if (!l.shades) {
@@ -206,7 +265,7 @@
         g.strokeStyle = mark; g.lineWidth = lw; g.stroke();
       } else {
         q = eh * (1 - 0.72 * lid); y0 = ey + eh * lid * 0.45 + (f[8] || 0) * 0.04 * r; y1 = (f[7] || 0) * 0.05 * r;
-        if (c.dk) { g.beginPath(); g.ellipse(x1, y0, ew * 1.5, q * 1.26, 0, 0, TAU); if (acc !== 'wink') g.ellipse(x2, y0, ew * 1.4, q * 1.22, 0, 0, TAU); g.fillStyle = wh; g.fill(); }   // the socket: dark skin keeps its eyes
+        if (so) { g.beginPath(); g.ellipse(x1, y0, ew * 1.3, q * 1.2, 0, 0, TAU); if (acc !== 'wink') { g.moveTo(x2 + ew * 1.2, y0); g.ellipse(x2, y0, ew * 1.2, q * 1.17, 0, 0, TAU); } g.fillStyle = so; g.fill(); }   // the socket: two small patches 1.3 times the eye, never joined across the nose
         g.beginPath(); g.ellipse(x1 + y1, y0, ew, q, 0, 0, TAU);                                   // tall ink beans, never circles
         if (acc === 'wink') { g.fillStyle = ink; g.fill(); g.beginPath(); arcAt(g, x2, ey - 0.3 * ew, 1.2 * ew, 0.15 * PI, 0.85 * PI); g.strokeStyle = mark; g.lineWidth = lw; g.stroke(); }
         else { g.moveTo(x2 + y1 + ew * 0.92, y0); g.ellipse(x2 + y1, y0, ew * 0.92, q * 0.96, 0, 0, TAU); g.fillStyle = ink; g.fill(); }
@@ -238,9 +297,9 @@
   }
   /** a blink on a baked face: lids in the skin's own colour and a lash line */
   function lids(g, r, l) {
-    var ew = 0.1 * r + 0.3, eh = 0.155 * r + 0.4, ey = 0.1 * r, c = tones(l), fc = faceCols(l);
-    g.beginPath(); g.ellipse(0.18 * r, ey, ew * 1.65, eh * 1.36, 0, 0, TAU); g.ellipse(0.66 * r, ey, ew * 1.55, eh * 1.32, 0, 0, TAU); g.fillStyle = c.skin; g.fill();
-    g.beginPath(); arcAt(g, 0.18 * r, ey - 0.5 * ew, 1.3 * ew, 0.15 * PI, 0.85 * PI); arcAt(g, 0.66 * r, ey - 0.5 * ew, 1.2 * ew, 0.15 * PI, 0.85 * PI);
+    var ew = 0.1 * r + 0.3, eh = 0.155 * r + 0.4, ey = 0.1 * r, c = tones(l), fc = faceCols(l), ex = EX[(l.es || 0) + 1], x1 = ex[0] * r, x2 = ex[1] * r;
+    g.beginPath(); g.ellipse(x1, ey, ew * 1.5, eh * 1.36, 0, 0, TAU); g.ellipse(x2, ey, ew * 1.4, eh * 1.32, 0, 0, TAU); g.fillStyle = c.skin; g.fill();
+    g.beginPath(); arcAt(g, x1, ey - 0.5 * ew, 1.3 * ew, 0.15 * PI, 0.85 * PI); arcAt(g, x2, ey - 0.5 * ew, 1.2 * ew, 0.15 * PI, 0.85 * PI);
     g.strokeStyle = fc.dk ? tq(fc.white, c.L) : INK; g.lineWidth = Math.max(1.1, 0.075 * r); g.stroke();
   }
 
@@ -250,11 +309,11 @@
      the head, the face covers its inside, and the front hair lies over the scalp with its hairline. Nothing is stroked round.
      hairTails() draws the parts that swing (ponytail, pigtails, braids) live, so they can follow a beat late. */
   var SKULL = [-0.94, -0.2, -0.68, -0.86, 0, -1.03, 0.74, -0.84, 1.04, -0.2];
-  var JAW = [[1.08, 0.36, 0.84, 0.88, 0.3, 1.12, -0.3, 1.02, -0.84, 0.52],          // round
-    [1.04, 0.3, 0.76, 0.86, 0.34, 1.2, -0.2, 1.06, -0.8, 0.46],                      // egg
-    [1.16, 0.46, 0.9, 0.94, 0.3, 1.06, -0.34, 0.96, -0.86, 0.48],                    // cheeky bean
-    [1.04, 0.42, 0.86, 1.02, 0.36, 1.28, -0.24, 1.14, -0.82, 0.56],                  // long
-    [1.08, 0.42, 1.0, 0.98, 0.38, 1.14, -0.42, 1.08, -0.9, 0.56]];                   // soft square
+  var JAW = [[1.08, 0.36, 0.86, 0.9, 0.3, 1.1, -0.3, 1.0, -0.84, 0.52],           // round
+    [1.02, 0.3, 0.7, 0.9, 0.3, 1.3, -0.18, 1.12, -0.78, 0.46],                       // egg: a narrow chin
+    [1.2, 0.5, 0.96, 0.98, 0.3, 1.04, -0.36, 0.94, -0.88, 0.48],                     // cheeky bean: wide low cheeks
+    [1.0, 0.44, 0.84, 1.1, 0.36, 1.42, -0.22, 1.24, -0.8, 0.58],                     // long
+    [1.1, 0.46, 1.06, 1.04, 0.42, 1.16, -0.46, 1.1, -0.92, 0.58]];                   // soft square
   var BK = [-0.88, 0.5, -1.08, 0.2, -1.12, -0.36, -0.8, -0.95, -0.18, -1.15, 0.52, -1.06], BK2 = BK.slice(2).concat([0.96, -0.76]);
   var FRONTP = {                                            // the front hair, from where the hairline meets the face's edge, round the ear and over the top (nothing comes lower than -0.36 in front: brows live there)
     crop: [0.9, -0.68, 0.52, -0.7, 0.14, -0.48, -0.04, -0.16, 0, 0.16, -0.36, 0.4].concat(BK),
@@ -388,7 +447,7 @@
     return y + 0.2 * r;
   }
   var COVER = { cap: 1, capBack: 1, bucket: 1, beanie: 1, helmet: 1, flat: 1, sunhat: 1, brim: 1, fedora: 1 };   // hats that hide the top of the hair: a fringe shows under each, so nobody looks bald beneath one
-  var HEAD_M = { rim: 0, tex: 0.2, shade: 0.2, fade: 0 };
+  var HEAD_M = { rim: 0, tex: 0, shade: 0, fade: 0 };
   /* The head and all that is fixed to it, around its centre: hair, the still parts of the face, hat. ex: a FACE name to bake that
      face in (a small head, and the stand's crew), or null for a head whose face is drawn live. lit = where the sun is in the
      figure's own space (-1 behind them, 1 in front): part() bakes that side mirrored, so the rim always lands on the screen's left. */
@@ -399,16 +458,19 @@
     fp = fillP(g, sc(SKULL.concat(JAW[l.jaw || 0]), r), sk);
     zone(sc(FRONTP[t].slice(0, HLN[t]).concat(JAWB[l.jaw || 0], [1.04, -0.2]), r), false, 0.35, 0);   // the skin: from the hairline round the jaw (the rest of the head is hair, the sprite's own material)
     if (!small) {                                            // the still parts of a face: cheeks, freckles, a nose. A head under 9 px is eyes, brows and a mouth
-      if (l.blush) { g.beginPath(); g.ellipse(0.08 * r, 0.47 * r, 0.17 * r, 0.1 * r, 0.25, 0, TAU); g.ellipse(0.86 * r, 0.45 * r, 0.1 * r, 0.085 * r, -0.1, 0, TAU); g.fillStyle = fc.blush; g.fill(); }
+      if (l.blush) { i = 3 + ((l.n || 0) * 7 | 0); fillP(g, P.blobPts(0.07 * r, 0.48 * r, 0.19 * r, 0.1 * r, i, 6, 0.34), fc.blush); fillP(g, P.blobPts(0.87 * r, 0.46 * r, 0.1 * r, 0.085 * r, i + 1, 5, 0.3), fc.blush); }   // blush: two uneven patches, never circles
       if (l.freckles) { g.beginPath(); for (i = 0; i < FRK.length; i += 2) arcAt(g, FRK[i] * r, (FRK[i + 1] + 0.06) * r, 0.035 * r + 0.3, 0, TAU); g.fillStyle = mix(sk, '#96542e', 0.6); g.fill(); }
-      arc3(g, 0.5 * r, 0.2 * r, 0.64 * r, 0.36 * r, 0.46 * r, 0.38 * r, Math.max(1, 0.06 * r), ART.rim(sk));
+      if (!l.nose) arc3(g, 0.5 * r, 0.2 * r, 0.64 * r, 0.36 * r, 0.46 * r, 0.38 * r, Math.max(1, 0.06 * r), ART.rim(sk));
     }
+    if (l.nose === 1) ell(g, 1.07 * r, 0.31 * r, 0.16 * r, 0.14 * r, 0, sk);                                         // a button nose, past the face's own edge: it shows in the outline
+    else if (l.nose === 2) fillP(g, [0.9 * r, -0.02 * r, 1.12 * r, 0.14 * r, 1.3 * r, 0.4 * r, 1.12 * r, 0.47 * r, 0.9 * r, 0.42 * r], sk);   // a long one
     if (l.fh === 'beard') {                                  // along the jaw, cut to the face's own edge
       g.save(); P.trace(g, fp, true); g.clip();
       g.beginPath(); g.arc(0, 0, 1.5 * r, -0.03 * PI, 0.62 * PI); g.quadraticCurveTo(0.14 * r, 0.6 * r, 0.3 * r, 0.34 * r); g.quadraticCurveTo(0.72 * r, 0.54 * r, 1.5 * r, -0.14 * r); g.fillStyle = l.hair; g.fill(); g.restore();
     }
     fillP(g, sc(FRONTP[t], r), l.hair);
     g.beginPath(); arcAt(g, 0, 0, r * 0.84, 1.02 * PI, 1.26 * PI); arcAt(g, 0, 0, r * 0.64, 1.3 * PI, 1.54 * PI); g.strokeStyle = shade(l.hair, 0.32); g.lineWidth = 0.07 * r + 0.4; g.stroke();   // two darker strands along the fall
+    g.beginPath(); arcAt(g, 0, 0, r * 0.95, 1.2 * PI, 1.46 * PI); arcAt(g, 0, 0, r * 0.74, 1.06 * PI, 1.2 * PI); arcAt(g, 0, 0, r * 0.5, 1.36 * PI, 1.58 * PI); g.strokeStyle = tint(l.hair, lum(l.hair) < 0.45 ? 0.2 : 0.38); g.lineWidth = 0.045 * r + 0.3; g.stroke();   // and three where the brush left it lighter: the tracks follow the hair, not a hatch
     if (l.pencil) { g.lineCap = 'butt'; seg(g, -0.66 * r, 0.1 * r, -0.16 * r, -0.13 * r, Math.max(1.4, 0.11 * r), l.pencil); seg(g, -0.16 * r, -0.13 * r, -0.06 * r, -0.176 * r, Math.max(1.4, 0.11 * r), PAL.kraft); g.lineCap = 'round'; seg(g, -0.05 * r, -0.18 * r, -0.03 * r, -0.19 * r, Math.max(1, 0.05 * r), INK); }   // tucked over the ear
     if (!EARLESS[st]) {
       ell(g, -0.12 * r, 0.17 * r, 0.15 * r, 0.2 * r, 0, sk);
@@ -420,11 +482,11 @@
     if (l.fh === 'mo') arc3(g, 0.24 * r, 0.47 * r, 0.46 * r, 0.3 * r, 0.7 * r, 0.45 * r, 0.13 * r + 0.5, l.hair);
     if (ex) face(g, r, l, FACE[ex] || FACE.flat, ACCENT[ex], false, null);
     if (l.glasses || l.shades) {
-      q = 0.27 * r; i = 0.12 * r; g.beginPath();
-      if (l.shades) { g.rect(0.18 * r - q, i - q * 0.62, 2 * q, 1.3 * q); g.rect(0.66 * r - q * 0.9, i - q * 0.62, 1.8 * q, 1.3 * q); g.fillStyle = PAL.indigo; g.fill(); }
+      q = 0.27 * r; i = 0.12 * r; f = EX[(l.es || 0) + 1]; lo = f[1] * r; f = f[0] * r; g.beginPath();
+      if (l.shades) { g.rect(f - q, i - q * 0.62, 2 * q, 1.3 * q); g.rect(lo - q * 0.9, i - q * 0.62, 1.8 * q, 1.3 * q); g.fillStyle = PAL.indigo; g.fill(); }
       else {
-        if (l.gv) { g.rect(0.18 * r - q, i - q * 0.8, 2 * q, 1.6 * q); g.rect(0.66 * r - q * 0.9, i - q * 0.8, 1.8 * q, 1.6 * q); } else { arcAt(g, 0.18 * r, i, q, 0, TAU); arcAt(g, 0.66 * r, i, q * 0.92, 0, TAU); }
-        g.moveTo(0.18 * r - q, i); g.lineTo(-0.06 * r, i - 0.04 * r); g.lineJoin = 'round'; g.strokeStyle = l.glasses; g.lineWidth = Math.max(1.1, 0.07 * r); g.stroke();
+        if (l.gv) { g.rect(f - q, i - q * 0.8, 2 * q, 1.6 * q); g.rect(lo - q * 0.9, i - q * 0.8, 1.8 * q, 1.6 * q); } else { arcAt(g, f, i, q, 0, TAU); arcAt(g, lo, i, q * 0.92, 0, TAU); }
+        g.moveTo(f - q, i); g.lineTo(-0.06 * r, i - 0.04 * r); g.lineJoin = 'round'; g.strokeStyle = l.glasses; g.lineWidth = Math.max(1.1, 0.07 * r); g.stroke();
       }
     }
     lo = null;
@@ -458,6 +520,8 @@
     else if (l.acc === 'flower') { for (i = 0; i < 5; i++) ell(g, -0.72 * r + Math.cos(i * 1.257) * 0.15 * r, -0.62 * r + Math.sin(i * 1.257) * 0.15 * r, 0.11 * r + 0.4, 0.11 * r + 0.4, 0, PAPER); ell(g, -0.72 * r, -0.62 * r, 0.09 * r + 0.3, 0.09 * r + 0.3, 0, MUSTARD); }
     else if (l.acc === 'hband') { g.beginPath(); g.arc(0, 0, r + 2, 1.16 * PI, 1.7 * PI); g.strokeStyle = prop; g.lineWidth = 0.16 * r + 1.4; g.stroke(); }
     else if (l.acc === 'clip') seg(g, -0.02 * r, -0.74 * r, 0.24 * r, -0.64 * r, Math.max(1.6, 0.13 * r), prop);
+    i = -lit;                                                // the side away from the sun: the far cheek and under the chin, or the nape. A lemon cap stays out of it (lemon never goes violet)
+    shadeOn(g, -i * 0.3 * r, -0.36 * r, 1.2 * r, 1.3 * r, hc === LEMON && lo != null ? lo : -4 * r, false, 0.2);
     HEAD_M.rim = hr;
     return HEAD_M;
   }
@@ -468,7 +532,7 @@
   var GEO = { H: 0, r: 0, sh: 0, hip: 0, hy: 0, tw: 0, bw: 0, belly: 0, lw: 0, aw: 0, kg: KIND.any };
   function geo(l, k) {
     var H = W.CHAR_H * l.s, b = BUILD[l.build == null ? 1 : l.build], th = 0.62 + 0.38 * Math.min(1, l.s), g = GEO, kg = KIND[k] || KIND.any;
-    g.kg = kg; g.H = H; g.r = 0.178 * H * (l.head || kg.head); g.sh = -0.7 * H; g.hip = -0.4 * H; g.hy = g.sh - 0.8 * g.r;
+    g.kg = kg; g.H = H; g.r = 0.178 * H * (l.head || kg.head); g.sh = -0.7 * H; g.hip = -0.4 * H; g.hy = g.sh - (0.8 + kg.nk) * g.r;   // nk: a grown-up's head sits on a neck
     g.tw = b[0] * H * kg.sw; g.bw = b[1] * H * kg.hw; g.belly = b[2] * H; g.lw = (8.6 + b[3]) * th * kg.lw; g.aw = 6.2 * th * th;      // limbs a little thinner on small people
     return g;
   }
@@ -478,13 +542,19 @@
     ctx.quadraticCurveTo(m + bel * 1.5, T * 0.4 + B * 0.6, bw, B - 4); ctx.quadraticCurveTo(bw, B, bw - 4, B); ctx.lineTo(-bw + 4, B); ctx.quadraticCurveTo(-bw, B, -bw, B - 4);
     ctx.quadraticCurveTo(-m - bel * 0.4, T * 0.5 + B * 0.5, -tw, T + rad); ctx.quadraticCurveTo(-tw, T, -tw + rad, T); ctx.closePath();
   }
-  /** the top's outline round the hips (0, 0), for a soft trace: the kind bends it (a kid's tummy, a teen's slouch, a runner's chest, an elder's rounded back, an office worker's square shoulders) */
+  /** the top's outline round the hips (0, 0), for a soft trace (the curve runs through the middle of each pair of points, so a bump
+      is given twice over). The kind bends it: a kid's tummy, a teen's sunk chest and round back, a parent's pear, a runner's wedge,
+      an elder's stoop, a tourist's belly, an office worker's square column. */
   function bodyPts(ge, T, B) {
-    var kg = ge.kg, H = ge.H, tw = ge.tw, bw = ge.bw, m = Math.max(tw, bw), e = 0.012 * H, p;
-    p = [-tw * 0.5, T - 0.016 * H, tw * 0.56, T - 0.016 * H];
-    if (kg.sq) p.push(tw + 0.004 * H, T - 0.012 * H, tw + 0.012 * H, T + 0.004 * H, tw + 0.012 * H, T + 0.07 * H); else p.push(tw + 0.004 * H, T + 0.036 * H);
-    p.push(Math.min(0.25 * H, m + (kg.chest + ge.belly * 1.5) * 2), T + (B - T) * kg.cy, bw, B - e, bw - e, B, -bw + e, B, -bw, B - e, -m - ge.belly * 0.5 - kg.back * H * 0.7, T * 0.42 + B * 0.58, -tw - kg.back * H * 2, T + 0.13 * H);
-    if (kg.sq) p.push(-tw - 0.012 * H, T + 0.07 * H, -tw - 0.012 * H, T + 0.004 * H, -tw - 0.004 * H, T - 0.012 * H); else p.push(-tw - 0.004 * H, T + 0.036 * H);
+    var kg = ge.kg, H = ge.H, tw = ge.tw, bw = ge.bw, e = 0.012 * H, hg = B - T, sl = kg.slope * H, bel = ge.belly, bk = kg.back * H, p, x, q;
+    p = [-tw * 0.42, T - 0.016 * H, tw * 0.5, T - 0.016 * H];
+    if (kg.sq) p.push(tw + 0.008 * H, T - 0.012 * H, tw + 0.016 * H, T + 0.004 * H, tw + 0.012 * H, T + 0.08 * H); else p.push(tw + 0.004 * H, T + sl);
+    x = Math.min(0.27 * H, tw + (bw - tw) * kg.cy + (kg.chest * H + bel * 1.5) * 1.7); q = x - tw - (bw - tw) * kg.cy;   // the front edge at its fullest · how far that is past a straight side
+    if (q > 0.03 * H) p.push(tw + (bw - tw) * (kg.cy - 0.24) + q * 0.62, T + hg * (kg.cy - 0.24), x, T + hg * kg.cy, bw + (x - bw) * 0.7, T + hg * Math.min(0.94, kg.cy + 0.22));   // a belly is round: three points, not one
+    else p.push(x, T + hg * kg.cy);
+    p.push(bw, B - e, bw - e, B, -bw + e, B, -bw, B - e,
+      -(tw + (bw - tw) * 0.58) - bel * 0.5 - bk * 0.7, T + hg * 0.58, -tw - bk * 2, T + 0.13 * H);
+    if (kg.sq) p.push(-tw - 0.012 * H, T + 0.08 * H, -tw - 0.016 * H, T + 0.004 * H, -tw - 0.008 * H, T - 0.012 * H); else p.push(-tw - 0.004 * H, T + sl);
     return p;
   }
   function skirt(g, top, bot, w0, w1, col) {
@@ -497,12 +567,12 @@
   /* The body and what is worn on it, around the hips (0, 0): bag, hood, neck, the top and its details, skirt, apron. Painted once per look. */
   function torsoArt(g, l, k, lit, hideLegs) {
     var ge = geo(l, k), kg = ge.kg, H = ge.H, T = ge.sh - ge.hip, B = (0.055 + kg.hem) * H, tw = ge.tw, bw = ge.bw, wear = l.wear || 'tee', legs = l.legs || 'trousers';
-    var prop = l.prop || PROP[0], col = l.shirt, c2 = pap(l.shirt2) || PAPER, gc = l.gcol || PAPER, dk = shade(col, 0.3), sk = l.skin, coat = k === 'vip' && wear === 'jacket', ap = pap(l.apron), body, y, i, p;
+    var prop = l.prop || PROP[0], col = l.shirt, c2 = pap(l.shirt2) || PAPER, gc = l.gcol || PAPER, dk = shade(col, 0.3), sk = l.skin, coat = k === 'vip' && wear === 'jacket', ap = pap(l.apron), long2 = kg.coat && (coat || wear === 'dress'), body, y, i, p;
     if (kg.lean) g.transform(1, 0, kg.lean * H / T, 1, 0, 0);                                                       // posture: the whole top leans from the hips (an elder stoops, a teen slouches back)
     if (l.bag === 'backpack') { rrF(g, -tw - 0.11 * H, T + 0.02 * H, 0.17 * H, 0.27 * H, 0.05 * H, prop); rrF(g, -tw - 0.095 * H, T + 0.16 * H, 0.08 * H, 0.09 * H, 0.022 * H, shade(prop, 0.24)); }
     if (wear === 'hoodie') ell(g, -0.08 * H, T + 0.014 * H, 0.115 * H, 0.064 * H, -0.2, shade(col, 0.18));          // the hood, down
-    seg(g, 0.015 * H, T + 4, 0.02 * H, T - 0.075 * H, 0.07 * H, P.shaded(sk, 0.6));                                 // the neck, in the chin's shade
-    if (coat) skirt(g, -0.05 * H, 0.2 * H, bw, bw + 0.03 * H, col);                             // the critic's long coat
+    g.lineCap = 'butt'; seg(g, 0.014 * H, T + 4, 0.016 * H + kg.fwd * H * 0.5, T - Math.max(0.075 * H, (0.3 + kg.nk) * ge.r), (0.056 + 0.014 * kg.head) * H, P.shaded(sk, 0.6)); g.lineCap = 'round';   // the neck, in the chin's shade, up under the head
+    if (long2) skirt(g, -0.05 * H, kg.coat * H, bw, bw + 0.075 * H, col);   // the critic's long coat (or gown): it flares to the shin
     else if (wear === 'dress') skirt(g, -0.06 * H, 0.22 * H, bw, Math.max(0.2 * H, bw + 0.06 * H), col);
     body = fillP(g, bodyPts(ge, T, B), col);
     if (wear === 'stripe' || l.gfx === 'band') {
@@ -576,7 +646,15 @@
       g.beginPath(); g.arc(0.02 * H, T - 0.012 * H, 0.078 * H, 0.08 * PI, 0.92 * PI); g.strokeStyle = prop; g.lineWidth = 2.6; g.stroke();
       rrF(g, -0.09 * H, T - 0.034 * H, 0.056 * H, 0.076 * H, 0.022 * H, prop); rrF(g, 0.072 * H, T - 0.034 * H, 0.056 * H, 0.076 * H, 0.022 * H, prop);
     }
-    return matOf(col);
+    p = matOf(col); i = -lit; y = long2 ? kg.coat * H : wear === 'dress' ? 0.22 * H : legs === 'skirt' && !hideLegs ? 0.15 * H : B;                            // i: the side away from the sun · y: where the garment ends
+    if (p.tex > 0 && ap !== LEMON) {                        // tracks down the hang of the cloth, from the shoulders to the hem, spreading as the garment does
+      body = [];
+      for (dk = -0.74; dk < 0.9; dk += 0.44) body.push(dk * tw, T + 0.05 * H, dk * (tw + bw) * 0.56 + 0.012 * H, (T + y) * 0.5, dk * (y > B ? bw + 0.06 * H : bw), y - 0.012 * H);
+      tracksOn(g, body, col, p.tex / 0.17);
+    }
+    dk = Math.max(tw, bw, y > B ? bw + 0.06 * H : 0);          // the far fifth of the body, wider toward the hem, curling under it
+    shadeOn(g, -i * 0.4 * dk, T + (y - T) * 0.3, 1.03 * dk, (y - T) * 0.8, T - 0.2 * H, col === LEMON || ap === LEMON);
+    return p;
   }
   var CLOTH_M = { rim: 0.5, tex: 0.17, shade: 0.2, fade: [0.2, 0.75] }, PALE_M = { rim: 0.5, tex: 0.09, shade: 0.2, fade: [0.2, 0.75] }, DARK_M = { rim: 0.3, tex: 0.15, shade: 0.2, fade: [0.2, 0.75] }, LEMON_M = { rim: 0, tex: 0, shade: 0, fade: [0.2, 0.75] };
 
@@ -586,37 +664,51 @@
      too and turned back at the blit, and Paint.lightSprite's rim lands on the screen's left for both.
      LIGHT BUCKETS (master plan 5.2): a sprite carries the light it was baked under. When the bucket changes it is baked again,
      but only so much baking happens in one frame: the others blit the old bucket until their turn. A brand new sprite in a frame
-     that has spent its budget is laid in flat (no lightSprite) and lit a frame or two later. The budget is counted in sprite
-     pixels, not on a clock: lighting costs about 0.09 ms per thousand pixels (a software canvas, a quiet machine), so 30
-     thousand is about 3 ms, and the same frame is the same bytes on every machine.
+     that has spent its budget is laid in flat (no lightSprite) and lit a few frames later. The budget is counted in sprite
+     pixels, not on a clock, so the same frame is the same bytes on every machine. MEASURED (headless Chrome, software canvas,
+     a machine shared with other browsers, so rough and on the high side): one lit person is two sprites, 26 thousand pixels at
+     Z 2, and costs 4.4 ms against 0.6 cached, about 0.15 ms per thousand pixels with its painting. In play (Z 1.5, 25 to 28
+     people, noon jumping to night) a budget of 30 cost up to 6.3 ms extra in a frame, 12 up to 4.2 to 6, and 6 up to 3.2 to
+     3.5: one sprite a frame (a second only after a small one), so a crowd of 70 is lit again over about two seconds, each
+     figure keeping its old light until its turn. The limit is 3 ms a frame.
      Only the crowd waits: a figure drawn by person() without o.cache (the truck's crew, Mom, a postcard, the gallery) is lit at once. */
   var POOL = [], MAT = null, RK = 1, CSSU = 1, SCR = null, SIDE = 1, NOW = false, bakeAt = -1, bakePx = 0;
-  AK.bakeBudget = 30;                                        // thousands of sprite pixels lit in one frame
+  AK.waitAt = 0; AK.bakeBudget = 6;                                         // thousands of sprite pixels lit in one frame before the next sprite waits (see MEASURED above)
   /** a look is gone: its sprite canvases go back for reuse, or give their memory up at once (iOS Safari caps total canvas memory) */
   function freeLook(l) {
     for (var k in l.sp) { if (POOL.length < 48) POOL.push(l.sp[k].cv); else l.sp[k].cv.width = l.sp[k].cv.height = 0; }
     l.sp = null;
   }
-  function zone(pts, soft, rim, tex, sh) { if (MAT) MAT.push({ pts: pts, soft: !!soft, rim: rim * RK, tex: tex, shade: sh == null ? 0.2 : sh }); }
+  function zone(pts, soft, rim) { if (MAT) MAT.push({ pts: pts, soft: !!soft, rim: rim * RK }); }   // a material's own rim strength inside its outline (tracks and shade are painted here, by hand: see shadeOn)
+  /* The crowd's contact shadow: Paint.shadow's own violet, strength and lean, laid as one flat cut shape instead of a blit (seventy
+     blits a frame took the heaviest night over its drawImage limit). The stand, Dex and the props keep Paint.shadow.
+     shortcut: the strength and lean are copied from Paint.shadow, change both together; better, give Paint.shadow a flat mode. */
+  function ground(ctx, x, y, w, env) {
+    var L = SS.light(env ? env.dayT : 0.5), wet = env && env.weather ? (env.weather.wet || 0) : 0, a = (0.34 - 0.14 * L.night) * (1 - 0.6 * wet), lean = (1 - L.sun) * 0.35 * (1 - L.night);
+    var rx = w * (0.5 + lean * 0.3), ry = Math.max(2, w * 0.13);
+    if (a <= 0.01) return;
+    x += w * lean * 0.5; ctx.globalAlpha = a; ctx.beginPath(); ctx.ellipse(x - rx * 0.06, y, rx * 0.94, ry, 0, 0, TAU); ctx.ellipse(x + rx * 0.24, y + ry * 0.16, rx * 0.76, ry * 0.8, 0.06, 0, TAU);   // two overlapping ovals, filled once: not a perfect ellipse
+    ctx.fillStyle = PAL.coolShade; ctx.fill(); ctx.globalAlpha = 1;
+  }
   function room() {                                        // may another sprite be lit this frame? (always, where nothing counts frames)
     if (bakeAt !== AK.frameNo) { bakeAt = AK.frameNo; bakePx = 0; }
     return NOW || !AK.frameNo || bakePx < AK.bakeBudget;     // NOW: a figure outside the crowd
   }
   function bake(l, e, key, x0, y0, x1, y1, paint, k, a, b, full) {
-    var Z = AK.Z, L = P.light(SS.env), flip = key.charCodeAt(key.length - 2) !== 45, w = Math.ceil((x1 - x0) * Z), h = Math.ceil((y1 - y0) * Z);
+    var Z = AK.Z, L = P.light(SS.env), LP = pl(L), flip = key.charCodeAt(key.length - 2) !== 45, w = Math.ceil((x1 - x0) * Z), h = Math.ceil((y1 - y0) * Z);
     var dpr = Math.max(1, Math.min(Z, (SS.view && SS.view.dpr) || window.devicePixelRatio || 1)), cv = e ? e.cv : POOL.pop() || document.createElement('canvas'), t = cv, g, m;
-    if (L.p.mul) { t = SCR || (SCR = document.createElement('canvas')); cv.width = w; cv.height = h; }                // toned art is painted aside, then toned into its canvas
+    if (LP.mul) { t = SCR || (SCR = document.createElement('canvas')); cv.width = w; cv.height = h; }                // toned art is painted aside, then toned into its canvas
     t.width = w; t.height = h; g = t.getContext('2d');
     if (flip) g.setTransform(-Z, 0, 0, Z, x1 * Z, -y0 * Z); else g.setTransform(Z, 0, 0, Z, -x0 * Z, -y0 * Z);
     g.lineJoin = 'round'; g.lineCap = 'round';
     MAT = full ? [] : null; RK = RIMK[L.q]; CSSU = Z / dpr;
     P.begin(g, Z, 0, dpr);
     m = paint(g, l, k, a, b);
-    if (full) P.lightSprite(t, { rim: m.rim * RK, tex: m.tex, shade: m.shade, fade: m.fade, mat: MAT, rimHex: L.q === 1 ? P.anchor.rimGold : null });
-    if (t !== cv) P.tone(cv.getContext('2d'), t, L.p);
+    if (full) P.lightSprite(t, { rim: m.rim * RK, tex: 0, shade: 0, fade: m.fade, mat: MAT.length ? MAT : null, rimHex: L.q === 1 ? P.anchor.rimGold : null });   // the kit's part: the dry edge and the sun-side rim. Its one-angle scumble and its soft shade are not used on people
+    if (t !== cv) P.tone(cv.getContext('2d'), t, LP);
     P.end(); MAT = null;
     if (full && !NOW) bakePx += w * h / 1000;
-    return { cv: cv, z: Z, x: x0, y: y0, x1: x1, w: w / Z, h: h / Z, q: L.p.key, lit: full, flip: flip };
+    return { cv: cv, z: Z, x: x0, y: y0, x1: x1, w: w / Z, h: h / Z, q: LP.key, lit: full, flip: flip };
   }
   /* The least box that holds a head or a body: a sprite's cost is its pixels, and the boxes callers pass hold the widest hat on the
      biggest hair. Head: [back, front, up, up] past the head, in head radii (the last in units). */
@@ -625,24 +717,26 @@
   var HAIRX = { afro: [1.46, 1.06], curly: [1.3, 0], curls: [1.38, 0], spiky: [1.46, 0], long: [1.22, 1.98], bob: [1.22, 1.08] }, BX = [0, 0, 0, 0];
   function headBox(l, k) {
     var r = geo(l, k).r, st = l.style || 'side', h = HATX[l.cap ? (l.capBack ? 'capBack' : 'cap') : l.hat], s = HAIRX[st], top = r * (1 + (LIFT[st] || 0) + (st === 'curls' ? 0.18 : 0)) + 3.5;
-    BX[0] = -(Math.max(h ? h[0] : 1.06, s ? s[0] : 1.06) * r + 5.5); BX[2] = Math.max(h ? h[1] : 0, 1.2) * r + 2.5;
-    BX[1] = -(top + (h ? h[2] * r + h[3] : 0) + (l.acc === 'bow' ? 0.2 * r : 0) + 2); BX[3] = Math.max(s ? s[1] : 0, 1.32) * r + 2.5;
+    BX[0] = -(Math.max(h ? h[0] : 1.06, s ? s[0] : 1.06) * r + 5.5); BX[2] = Math.max(h ? h[1] : 0, l.nose ? 1.36 : 1.24) * r + 2.5;
+    BX[1] = -(top + (h ? h[2] * r + h[3] : 0) + (l.acc === 'bow' ? 0.2 * r : 0) + 2); BX[3] = Math.max(s ? s[1] : 0, 1.44) * r + 2.5;
   }
   function torsoBox(l, k) {
-    var ge = geo(l, k), kg = ge.kg, H = ge.H, m = Math.max(ge.tw, ge.bw), wear = l.wear || 'tee', sk = wear === 'dress' || l.legs === 'skirt' || (k === 'vip' && wear === 'jacket') ? Math.max(0.2 * H, ge.bw + 0.06 * H) : 0;
-    var le = Math.abs(kg.lean) * H * 1.3, b = l.bag;
-    BX[0] = -(Math.max(m + ge.belly * 0.5 + kg.back * 2 * H + 0.016 * H, sk, b === 'backpack' ? ge.tw + 0.115 * H : b === 'tote' ? ge.tw + 0.085 * H : 0, wear === 'hoodie' ? 0.2 * H : 0, l.apron ? 0.12 * H : 0) + le + 2);
-    BX[2] = Math.max(m + (kg.chest + ge.belly * 1.5) * 2 + 0.016 * H, sk, b === 'cross' ? ge.bw * 0.2 + 0.135 * H : 0, l.towel ? 0.205 * H : l.apron ? 0.17 * H : 0, 0.14 * H) + le + 2;
-    BX[1] = (ge.sh - ge.hip) - 0.085 * H - 2; BX[3] = Math.max((0.055 + kg.hem) * H, wear === 'dress' ? 0.225 * H : sk ? 0.205 * H : 0, b === 'tote' ? 0.165 * H : 0, l.apron ? 0.145 * H : 0) + 3;
+    var ge = geo(l, k), kg = ge.kg, H = ge.H, T = ge.sh - ge.hip, wear = l.wear || 'tee', long = kg.coat && (wear === 'jacket' || wear === 'dress'), p = bodyPts(ge, T, (0.055 + kg.hem) * H), x0 = 0, x1 = 0, i;
+    var sk = long ? ge.bw + 0.085 * H : wear === 'dress' || l.legs === 'skirt' ? Math.max(0.2 * H, ge.bw + 0.06 * H) : 0, le = Math.abs(kg.lean) * H * 1.3, b = l.bag;
+    for (i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); }
+    BX[0] = -(Math.max(-x0 + 0.004 * H, sk, b === 'backpack' ? ge.tw + 0.115 * H : b === 'tote' ? ge.tw + 0.085 * H : 0, wear === 'hoodie' ? 0.2 * H : 0, l.apron ? 0.12 * H : 0) + le + 2);
+    BX[2] = Math.max(x1 + 0.004 * H, sk, b === 'cross' ? ge.bw * 0.2 + 0.135 * H : 0, l.towel ? 0.205 * H : l.apron ? 0.17 * H : 0, 0.14 * H) + le + 2;
+    BX[1] = T - Math.max(0.085 * H, (0.36 + kg.nk) * ge.r) - 2; BX[3] = Math.max((0.055 + kg.hem) * H, long ? (kg.coat + 0.012) * H : wear === 'dress' ? 0.225 * H : sk ? 0.205 * H : 0, b === 'tote' ? 0.165 * H : 0, l.apron ? 0.145 * H : 0) + 3;
   }
   function part(ctx, l, key, x0, y0, x1, y1, paint, k, a, b) {
-    var sp = l.sp || (l.sp = {}), e = sp[key];
-    if (!e || e.z < AK.Z || !e.lit || e.q !== P.light(SS.env).p.key) {
+    var sp = l.sp || (l.sp = {}), e = sp[key], lk = pl(P.light(SS.env)).key;
+    if (!e || e.z < AK.Z || !e.lit || e.q !== lk) {
       if (paint === headArt) headBox(l, k); else if (paint === torsoArt) torsoBox(l, k); else { BX[0] = x0; BX[1] = y0; BX[2] = x1; BX[3] = y1; }
       x0 = Math.max(x0, BX[0]); y0 = Math.max(y0, BX[1]); x1 = Math.min(x1, BX[2]); y1 = Math.min(y1, BX[3]);
     }
     if (!e || e.z < AK.Z) e = sp[key] = bake(l, e, key, x0, y0, x1, y1, paint, k, a, b, room());
-    else if ((!e.lit || e.q !== P.light(SS.env).p.key) && room()) e = sp[key] = bake(l, e, key, x0, y0, x1, y1, paint, k, a, b, true);
+    else if ((!e.lit || e.q !== lk) && room()) e = sp[key] = bake(l, e, key, x0, y0, x1, y1, paint, k, a, b, true);
+    if (!e.lit || e.q !== lk) AK.waitAt = AK.frameNo;         // the last frame in which a sprite still waited for its light (a probe warms up until this stops moving)
     SIDE = e.flip ? -1 : 1;
     if (e.flip) { ctx.scale(-1, 1); ctx.drawImage(e.cv, -e.x1, e.y, e.w, e.h); ctx.scale(-1, 1); }
     else ctx.drawImage(e.cv, e.x, e.y, e.w, e.h);
@@ -676,20 +770,28 @@
     else { FT.hx = x0 + fx - fl * 0.38; FT.hy = base + fy; FT.tx = FT.hx + fl * Math.cos(a); FT.ty = FT.hy + fl * Math.sin(a); }
     FT.ax = FT.hx + fl * 0.22; FT.ay = FT.hy - sw * 0.3;
   }
-  /* ---- live parts: limbs, hands, shoes. One stroke each on the far side; on the near side the fill's own deeper tone is laid
-     first, a hair down and away from the sun, so it shows lower right only (never a ring: that would be an outline). ---- */
-  /** a limb that bends softly through its joint (jx, jy) */
-  function soft(ctx, x1, y1, jx, jy, x2, y2, w, col, rim) {
-    var cx = jx + (jx - (x1 + x2) / 2) * 0.5, cy = jy + (jy - (y1 + y2) / 2) * 0.5, e;
-    ctx.lineWidth = w;
-    if (rim) { e = Math.max(0.5, w * 0.14); ctx.beginPath(); ctx.moveTo(x1 + SIDE * e, y1 + e); ctx.quadraticCurveTo(cx + SIDE * e, cy + e, x2 + SIDE * e, y2 + e); ctx.strokeStyle = rim; ctx.stroke(); }
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.strokeStyle = col; ctx.stroke();
+  /* ---- live parts: limbs, hands, shoes. A limb is one cut shape: it tapers from its root to the wrist or ankle and bends through
+     its joint (no tube, no stroke). On the near side the fill's own deeper tone is laid first, a hair down and away from the sun,
+     so it shows lower right only (never a ring: that would be an outline). No trigonometry: a crowd draws four of these each. ---- */
+  /** the outline of a limb from (x1, y1), h0 half-wide, through its joint (jx, jy) to (x2, y2), h1 half-wide, shifted by (ox, oy) */
+  function limbPath(ctx, x1, y1, jx, jy, x2, y2, h0, h1, ox, oy) {
+    var cx = jx + (jx - (x1 + x2) / 2) * 0.8, cy = jy + (jy - (y1 + y2) / 2) * 0.8, ax = cx - x1, ay = cy - y1, bx = x2 - cx, by = y2 - cy;
+    var la = Math.sqrt(ax * ax + ay * ay) || 1, lb = Math.sqrt(bx * bx + by * by) || 1, ux = ax / la, uy = ay / la, vx = bx / lb, vy = by / lb;
+    var k = (h0 + h1) * 0.54 / Math.max(0.6, 1 + ux * vx + uy * vy), mx = -(uy + vy) * k, my = (ux + vx) * k, a = h0 * 1.33, b = h1 * 1.33;
+    x1 += ox; y1 += oy; x2 += ox; y2 += oy; cx += ox; cy += oy;
+    ctx.beginPath(); ctx.moveTo(x1 - uy * h0, y1 + ux * h0);
+    ctx.quadraticCurveTo(cx + mx, cy + my, x2 - vy * h1, y2 + vx * h1);
+    ctx.bezierCurveTo(x2 - vy * h1 + vx * b, y2 + vx * h1 + vy * b, x2 + vy * h1 + vx * b, y2 - vx * h1 + vy * b, x2 + vy * h1, y2 - vx * h1);   // a round end
+    ctx.quadraticCurveTo(cx - mx, cy - my, x1 + uy * h0, y1 - ux * h0);
+    ctx.bezierCurveTo(x1 + uy * h0 - ux * a, y1 - ux * h0 - uy * a, x1 - uy * h0 - ux * a, y1 + ux * h0 - uy * a, x1 - uy * h0, y1 + ux * h0);
   }
-  function cuff(ctx, x1, y1, x2, y2, w, col, rim) {          // a sleeve or a trouser leg over part of a limb
+  /** a limb that bends through its joint (jx, jy), w0 wide at its root and w1 at its end */
+  function soft(ctx, x1, y1, jx, jy, x2, y2, w0, w1, col, rim) {
     var e;
-    if (rim) { e = Math.max(0.5, w * 0.14); seg(ctx, x1 + SIDE * e, y1 + e, x2 + SIDE * e, y2 + e, w, rim); }
-    seg(ctx, x1, y1, x2, y2, w, col);
+    if (rim) { e = Math.max(0.5, w0 * 0.13); limbPath(ctx, x1, y1, jx, jy, x2, y2, w0 * 0.5, w1 * 0.5, SIDE * e, e); ctx.fillStyle = rim; ctx.fill(); }
+    limbPath(ctx, x1, y1, jx, jy, x2, y2, w0 * 0.5, w1 * 0.5, 0, 0); ctx.fillStyle = col; ctx.fill();
   }
+  function cuff(ctx, x1, y1, x2, y2, w0, w1, col, rim) { soft(ctx, x1, y1, (x1 + x2) / 2, (y1 + y2) / 2, x2, y2, w0, w1, col, rim); }   // a sleeve or a trouser leg over part of a limb
   /** a bean shoe on a darker sole, from FT's heel to its toe */
   function shoeAt(ctx, col, sole, sw) {
     var dx = FT.tx - FT.hx, dy = FT.ty - FT.hy, n = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / n, uy = dy / n, vx = uy, vy = -ux, b = -(sw * 0.5 + 1.3), hx = FT.hx, hy = FT.hy;
@@ -704,89 +806,103 @@
     var c = tones(l), sk = far ? c.skinF : c.skin, pa = far ? c.pantsF : c.pants, kx, ky, q;
     bend(x1, y1, FT.ax, FT.ay, L, L, 1); kx = IK.x; ky = IK.y;
     if (bare || legs === 'shorts') {
-      soft(ctx, x1, y1, kx, ky, FT.ax, FT.ay, Math.min(w, 8.4) * 0.8, sk, far ? null : c.skinR);
-      if (c.sock) seg(ctx, FT.ax + (kx - FT.ax) * 0.3, FT.ay + (ky - FT.ay) * 0.3, FT.ax, FT.ay, Math.min(w, 8.4) * 0.82, c.sock);
-      if (!bare) { q = w > 10 ? 0.94 : 0.8; cuff(ctx, x1, y1, x1 + (kx - x1) * q, y1 + (ky - y1) * q, w + 1.6, pa, far ? null : c.pantsR); }   // shorts: a skater's are baggy and reach the knee
-    } else soft(ctx, x1, y1, kx, ky, FT.ax, FT.ay, w, pa, far ? null : c.pantsR);
+      q = Math.min(w, 8.4) * 0.84;
+      soft(ctx, x1, y1, kx, ky, FT.ax, FT.ay, q * 1.14, q * 0.72, sk, far ? null : c.skinR);                           // a bare leg: a calf that narrows to the ankle
+      if (c.sock) cuff(ctx, FT.ax + (kx - FT.ax) * 0.34, FT.ay + (ky - FT.ay) * 0.34, FT.ax, FT.ay, q * 0.84, q * 0.76, c.sock, null);
+      if (!bare) { q = w > 10 ? 0.94 : 0.8; cuff(ctx, x1, y1, x1 + (kx - x1) * q, y1 + (ky - y1) * q, w + 1.2, (w + 1.6) * 1.1, pa, far ? null : c.pantsR); }   // shorts flare a little: a skater's are baggy and reach the knee
+    } else soft(ctx, x1, y1, kx, ky, FT.ax, FT.ay, w * 1.16, w * 0.8, pa, far ? null : c.pantsR);
     shoeAt(ctx, far ? c.shoeF : c.shoe, c.sole, sw);
   }
-  var HAND = { x: 0, y: 0, a: 0 }, GRIP = false;
+  var HAND = { x: 0, y: 0, a: 0, ux: 0, uy: 1 }, GRIP = false;
   /** one arm from the shoulder: swinging by angle a with the elbow bent by b, or (wt > 0) reaching for (tx, ty). Leaves the hand in HAND. */
   function armOf(ctx, l, sx, sy, a, b, ua, fa, w, long, far, tx, ty, wt) {
     var ex = sx + Math.sin(a) * ua, ey = sy + Math.cos(a) * ua, hx = ex + Math.sin(a + b) * fa, hy = ey + Math.cos(a + b) * fa, c = tones(l), q = l.sl || GEO.kg.sl;
-    var sk = far ? c.skinF : c.skin, sh = far ? c.shirtF : c.shirt;
+    var sk = far ? c.skinF : c.skin, sh = far ? c.shirtF : c.shirt, d;
     if (wt > 0) { hx += (tx - hx) * wt; hy += (ty - hy) * wt; bend(sx, sy, hx, hy, ua, fa, -1); ex = IK.x; ey = IK.y; }
-    if (long) soft(ctx, sx, sy, ex, ey, hx, hy, w + 0.8, sh, far ? null : c.shirtR);
-    else { soft(ctx, sx, sy, ex, ey, hx, hy, w * 0.94, sk, far ? null : c.skinR); cuff(ctx, sx, sy, sx + (ex - sx) * q, sy + (ey - sy) * q, w + 1.5, sh, far ? null : c.shirtR); }
-    if (l.band && !far) seg(ctx, sx + (ex - sx) * 0.5, sy + (ey - sy) * 0.5, sx + (ex - sx) * 0.8, sy + (ey - sy) * 0.8, w + 1.6, tq(PANTS[1], c.L));
-    HAND.x = hx; HAND.y = hy; HAND.a = Math.atan2(hy - ey, hx - ex);
+    if (long) soft(ctx, sx, sy, ex, ey, hx, hy, (w + 0.8) * 1.18, (w + 0.8) * 0.86, sh, far ? null : c.shirtR);     // a sleeve: full at the shoulder, a narrower cuff
+    else { soft(ctx, sx, sy, ex, ey, hx, hy, w * 1.06, w * 0.7, sk, far ? null : c.skinR); cuff(ctx, sx, sy, sx + (ex - sx) * q, sy + (ey - sy) * q, (w + 1.5) * 1.1, w + 1.5, sh, far ? null : c.shirtR); }   // a bare arm narrows to the wrist
+    if (l.band && !far) cuff(ctx, sx + (ex - sx) * 0.5, sy + (ey - sy) * 0.5, sx + (ex - sx) * 0.8, sy + (ey - sy) * 0.8, w + 1.6, w + 1.4, tq(PANTS[1], c.L), null);
+    d = Math.sqrt((hx - ex) * (hx - ex) + (hy - ey) * (hy - ey)) || 1;
+    HAND.x = hx; HAND.y = hy; HAND.ux = (hx - ex) / d; HAND.uy = (hy - ey) / d; HAND.a = Math.atan2(hy - ey, hx - ex);
   }
-  /** a mitten hand, longer than wide along the forearm (the last armOf's), with a thumb when it grips something */
+  /** a mitten hand, a quarter longer than wide along the forearm (the last armOf's), with its thumb: a nub at rest, wrapped round when it holds something */
   function handAt(ctx, l, x, y, w, far) {
-    var c = tones(l), a = HAND.a, ca = Math.cos(a), sa = Math.sin(a), ry = w * 0.5 + 1.2;
-    ctx.beginPath(); ctx.ellipse(x + ca * w * 0.2, y + sa * w * 0.2, ry * 1.25, ry, a, 0, TAU);
-    if (GRIP) { ctx.moveTo(x - sa * ry * SIDE + ry * 0.5, y + ca * ry * SIDE * 0.4 - ry * 0.7); ctx.arc(x - sa * ry * SIDE, y + ca * ry * SIDE * 0.4 - ry * 0.7, ry * 0.5, 0, TAU); }
+    var c = tones(l), a = HAND.a, ca = HAND.ux, sa = HAND.uy, ry = w * 0.45 + 1.1, rx = ry * 1.27, t = GRIP ? 0.74 : 0.56;
+    ctx.beginPath(); ctx.ellipse(x + ca * rx * 0.34, y + sa * rx * 0.34, rx, ry, a, 0, TAU);
+    ctx.ellipse(x + ca * rx * 0.3 + sa * ry * 0.8, y + sa * rx * 0.3 - ca * ry * 0.8, ry * t, ry * t * 0.62, a - 0.75, 0, TAU);
     ctx.fillStyle = far ? c.skinF : c.skin; ctx.fill();
   }
   /** THE cup (on the counter, under the pitcher, in every customer's hand): bottom centre at (x, y), tipped by a, filled 0..1 with
       col, the straw `straw` of the way in (0 = none). A glass of pale cerulean with Squeezy's lemon sticker; its far edge in shade. */
   var GLASS = '#e2eef0', GLASS_D = '#a9c0cf';
   function cup(ctx, x, y, a, fill, col, straw) {
+    var L = P.light(SS.env);                                 // everything in it takes the people's light: no bright glass at night
     ctx.save(); ctx.translate(x, y); if (a) ctx.rotate(a);
-    if (straw > 0) { var up = (1 - straw) * 12; seg(ctx, 4.2, -13 - up, 10, -30 - up, 2, PAL.coral); }
-    ctx.beginPath(); ctx.moveTo(-6.8, -18); ctx.lineTo(7.4, -18); ctx.lineTo(5.8, 0); ctx.lineTo(-5.2, 0); ctx.closePath(); ctx.fillStyle = GLASS_D; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(-6.8, -18); ctx.lineTo(6.4, -18); ctx.lineTo(4.9, 0); ctx.lineTo(-5.2, 0); ctx.closePath(); ctx.fillStyle = GLASS; ctx.fill();
+    if (straw > 0) { var up = (1 - straw) * 12; seg(ctx, 4.2, -13 - up, 10, -30 - up, 2, tq(PAL.coral, L)); }
+    ctx.beginPath(); ctx.moveTo(-6.8, -18); ctx.lineTo(7.4, -18); ctx.lineTo(5.8, 0); ctx.lineTo(-5.2, 0); ctx.closePath(); ctx.fillStyle = tq(GLASS_D, L); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-6.8, -18); ctx.lineTo(6.4, -18); ctx.lineTo(4.9, 0); ctx.lineTo(-5.2, 0); ctx.closePath(); ctx.fillStyle = tq(GLASS, L); ctx.fill();
     if (fill > 0.02) {
       var top = -1.5 - 13 * Math.min(1, fill), hw = 3.9 + 1.25 * (-1.5 - top) / 13;
-      ctx.beginPath(); ctx.moveTo(-hw, top); ctx.lineTo(hw, top); ctx.lineTo(3.9, -1.5); ctx.lineTo(-3.9, -1.5); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
-      ctx.fillStyle = PAL.lemonPale; ctx.fillRect(-hw, top, hw * 2, 1.4);                                              // the meniscus
+      ctx.beginPath(); ctx.moveTo(-hw, top); ctx.lineTo(hw, top); ctx.lineTo(3.9, -1.5); ctx.lineTo(-3.9, -1.5); ctx.closePath(); ctx.fillStyle = typeof col === 'string' && col.charAt(0) === '#' && col.length === 7 ? tq(col, L) : col; ctx.fill();
+      ctx.fillStyle = tq(PAL.lemonPale, L); ctx.fillRect(-hw, top, hw * 2, 1.4);                                       // the meniscus
     }
-    ctx.fillStyle = PAPER; ctx.fillRect(-4.6, -14, 1.6, 9);                                                             // one paper touch
-    ctx.beginPath(); ctx.ellipse(1.2, -7.5, 3.1, 2.4, -0.4, 0, TAU); ctx.fillStyle = LEMON; ctx.fill();
-    ctx.beginPath(); ctx.arc(3.6, -9.9, 1.2, 0, TAU); ctx.fillStyle = PAL.leaf; ctx.fill();
+    ctx.fillStyle = tq(PAPER, L); ctx.fillRect(-4.6, -14, 1.6, 9);                                                      // one paper touch
+    ctx.beginPath(); ctx.ellipse(1.2, -7.5, 3.1, 2.4, -0.4, 0, TAU); ctx.fillStyle = tq(LEMON, L); ctx.fill();
+    ctx.beginPath(); ctx.arc(3.6, -9.9, 1.2, 0, TAU); ctx.fillStyle = tq(PAL.leaf, L); ctx.fill();
     ctx.restore();
   }
+  /* An umbrella: cloth on four uneven ribs, cut by hand, never a dome. Three values of its colour (the panel that faces the sun, the
+     cloth itself, the far panel in shade) over the dark of its own underside, which shows under the hem between the rib tips. All
+     opaque, all under the people's light; one far back takes a little air (l.far). SIDE says which way the shade lies. */
+  var RIB = [1.03, 0.58, 0.1, -0.44, -1], SCAL = [0.2, 0.28, 0.22, 0.3];
   function brolly(ctx, l, hx, hy, cx, cy, wd, open) {        // from the hand up to the canopy at (cx, cy); folded while open is near 0
-    var L = P.light(SS.env), c1 = tq(l.prop || PROP[0], L), c2 = tq(tint(l.prop || PROP[0], 0.5), L), hw = wd * 0.5 * (0.14 + 0.86 * open), hh = wd * (0.5 - 0.2 * open), wood = tq(PANTS[2], L), i, x;
-    seg(ctx, hx, hy + 6, cx, cy - hh - 3, 1.7, wood);
+    var L = P.light(SS.env), col = l.prop || PROP[0], f = l.far || 0, m = SIDE, hw = wd * 0.5 * (0.14 + 0.86 * open), hh = wd * (0.5 - 0.2 * open), wood = tq(PANTS[2], L), ax = cx - m * 0.06 * hw, ty = cy - hh, i;
+    seg(ctx, hx, hy + 6, cx, ty - 3, 1.7, wood);
     ctx.beginPath(); ctx.arc(hx - 3.5, hy + 6, 3.5, 0, Math.PI); ctx.strokeStyle = wood; ctx.lineWidth = 1.7; ctx.stroke();   // crook
-    ctx.beginPath(); ctx.moveTo(cx - hw, cy); ctx.quadraticCurveTo(cx - hw, cy - hh * 1.6, cx, cy - hh); ctx.quadraticCurveTo(cx + hw, cy - hh * 1.6, cx + hw, cy);
-    for (i = 3; i > 0; i--) { x = cx - hw + (i - 0.5) * hw * 2 / 3; ctx.quadraticCurveTo(x, cy - hh * 0.22 * open, x - hw / 3, cy); }
-    ctx.closePath(); ctx.fillStyle = c1; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(cx - hw / 3, cy - 1); ctx.quadraticCurveTo(cx - hw * 0.3, cy - hh * 0.9, cx, cy - hh); ctx.quadraticCurveTo(cx + hw * 0.3, cy - hh * 0.9, cx + hw / 3, cy - 1);
-    ctx.quadraticCurveTo(cx, cy - hh * 0.22 * open, cx - hw / 3, cy - 1); ctx.closePath(); ctx.fillStyle = c2; ctx.fill();   // the middle panel
+    ctx.beginPath(); ctx.moveTo(cx + m * 1.03 * hw, cy + hh * 0.05);                                                     // the underside: what shows beneath the hem's arches
+    for (i = 0; i < 4; i++) ctx.quadraticCurveTo(cx + m * (RIB[i] + RIB[i + 1]) * 0.5 * hw, cy - hh * (SCAL[i] + 0.12) * open, cx + m * RIB[i + 1] * hw, cy);
+    ctx.lineTo(cx - m * 0.9 * hw, cy + hh * 0.07 * open); ctx.lineTo(cx + m * 0.94 * hw, cy + hh * 0.12 * open); ctx.closePath(); ctx.fillStyle = air(tq(shade(col, 0.58), L), f); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - m * hw, cy); ctx.quadraticCurveTo(cx - m * 0.98 * hw, ty - hh * 0.3, ax, ty); ctx.quadraticCurveTo(cx + m * 0.94 * hw, ty - hh * 0.34, cx + m * 1.03 * hw, cy + hh * 0.05);
+    for (i = 0; i < 4; i++) ctx.quadraticCurveTo(cx + m * (RIB[i] + RIB[i + 1]) * 0.5 * hw, cy - hh * SCAL[i] * open, cx + m * RIB[i + 1] * hw, cy);
+    ctx.closePath(); ctx.fillStyle = air(tq(col, L), f); ctx.fill();                                                       // the cloth
+    ctx.beginPath(); ctx.moveTo(ax, ty); ctx.quadraticCurveTo(cx - m * 0.4 * hw, ty + hh * 0.08, cx - m * 0.44 * hw, cy);   // the panel that faces the sun
+    ctx.quadraticCurveTo(cx - m * 0.17 * hw, cy - hh * SCAL[2] * open, cx + m * 0.1 * hw, cy); ctx.quadraticCurveTo(cx + m * 0.1 * hw, ty + hh * 0.3, ax, ty); ctx.fillStyle = air(tq(tint(col, 0.4), L), f); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(ax, ty); ctx.quadraticCurveTo(cx + m * 0.56 * hw, ty + hh * 0.06, cx + m * 0.58 * hw, cy);   // the far panel, in shade
+    ctx.quadraticCurveTo(cx + m * 0.8 * hw, cy - hh * SCAL[0] * open, cx + m * 1.03 * hw, cy + hh * 0.05); ctx.quadraticCurveTo(cx + m * 0.94 * hw, ty - hh * 0.34, ax, ty); ctx.fillStyle = air(tq(shade(col, 0.26), L), f); ctx.fill();
   }
   var LAST = { nx: 0, ny: 0, fx: 0, fy: 0, hx: 0, hy: 0, r: 0, sh: 0 };   // where the last figure's hands, head and shoulders ended up (its own units)
   var KRAFT = PAL.kraft, SLATE = PANTS[1], LEATHER = PANTS[5];
-  function heldItem(ctx, l, o, what, hx, hy, far) {          // what a hand carries, drawn under the hand
+  function heldItem(ctx, l, o, what, hx, hy, far) {          // what a hand carries, drawn under the hand, in the people's light
+    var L = P.light(SS.env);
     switch (what) {
       case 'cup': cup(ctx, hx + 2, hy + 7, o.cupA || 0, 0.9, o.drink || LEMON, 1); break;
-      case 'phone': rrF(ctx, hx - 2, hy - 13, 9, 15, 2.5, SLATE); ctx.fillStyle = INNER[2]; ctx.fillRect(hx + 4, hy - 11, 1.8, 9); break;
+      case 'phone': rrF(ctx, hx - 2, hy - 13, 9, 15, 2.5, tq(SLATE, L)); ctx.fillStyle = tq(INNER[2], L); ctx.fillRect(hx + 4, hy - 11, 1.8, 9); break;
       case 'case':
-        ctx.beginPath(); ctx.arc(hx, hy + 5, 5, Math.PI, 0); ctx.strokeStyle = shade(LEATHER, 0.4); ctx.lineWidth = 2; ctx.stroke();
-        rrF(ctx, hx - 11, hy + 5, 22, 15, 3, LEATHER); ctx.fillStyle = shade(LEATHER, 0.3); ctx.fillRect(hx - 10, hy + 14.5, 20, 4.5); ell(ctx, hx, hy + 11, 1.7, 1.7, 0, MUSTARD);
+        ctx.beginPath(); ctx.arc(hx, hy + 5, 5, Math.PI, 0); ctx.strokeStyle = tq(shade(LEATHER, 0.4), L); ctx.lineWidth = 2; ctx.stroke();
+        fillP(ctx, [hx - 11.5, hy + 5.4, hx + 11, hy + 4.6, hx + 11.6, hy + 19.6, hx - 10.8, hy + 20.2], tq(LEATHER, L), true); ctx.fillStyle = tq(shade(LEATHER, 0.3), L); ctx.fillRect(hx - 10.6, hy + 14.5, 21.6, 5.2); ell(ctx, hx, hy + 11, 1.7, 1.7, 0, tq(MUSTARD, L));
         break;
       case 'cane':
         ctx.beginPath(); ctx.moveTo(o.caneX == null ? hx + 5 : o.caneX, -1 - (o.caneY || 0)); ctx.lineTo(hx + 1, hy - 3); ctx.arc(hx - 3, hy - 3, 4, 0, Math.PI, true);
-        ctx.strokeStyle = PANTS[2]; ctx.lineWidth = 2.8; ctx.stroke();
+        ctx.strokeStyle = tq(PANTS[2], L); ctx.lineWidth = 2.8; ctx.stroke();
         break;
       case 'note':
-        rrF(ctx, hx - 4, hy - 15, 13, 16, 2, INNER[1]);
-        ctx.beginPath(); ctx.moveTo(hx - 1, hy - 10.5); ctx.lineTo(hx + 6, hy - 10.5); ctx.moveTo(hx - 1, hy - 6.5); ctx.lineTo(hx + 4.5, hy - 6.5); ctx.strokeStyle = PAL.inkSoft; ctx.lineWidth = 1.3; ctx.stroke();
+        rrF(ctx, hx - 4, hy - 15, 13, 16, 2, tq(INNER[1], L));
+        ctx.beginPath(); ctx.moveTo(hx - 1, hy - 10.5); ctx.lineTo(hx + 6, hy - 10.5); ctx.moveTo(hx - 1, hy - 6.5); ctx.lineTo(hx + 4.5, hy - 6.5); ctx.strokeStyle = tq(PAL.inkSoft, L); ctx.lineWidth = 1.3; ctx.stroke();
         break;
       case 'cam': camera(ctx, hx + 1, hy - 5); break;
-      case 'coin': ell(ctx, hx + 3, hy - 4, 3.6, 3.6, 0, PAL.gold); ell(ctx, hx + 3.4, hy - 3.6, 1.6, 1.6, 0, PAL.goldDeep); break;
-      case 'pen': seg(ctx, hx + 1, hy - 7, hx - 2, hy + 6, 1.7, PAL.coral); break;
+      case 'coin': ell(ctx, hx + 3, hy - 4, 3.6, 3.6, 0, tq(PAL.gold, L)); ell(ctx, hx + 3.4, hy - 3.6, 1.6, 1.6, 0, tq(PAL.goldDeep, L)); break;
+      case 'pen': seg(ctx, hx + 1, hy - 7, hx - 2, hy + 6, 1.7, tq(PAL.coral, L)); break;
       case 'shop':
-        ctx.beginPath(); ctx.moveTo(hx - 5, hy + 9); ctx.lineTo(hx, hy + 1); ctx.lineTo(hx + 5, hy + 9); ctx.strokeStyle = shade(KRAFT, 0.5); ctx.lineWidth = 1.6; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(hx - 9, hy + 8); ctx.lineTo(hx + 9, hy + 8); ctx.lineTo(hx + 10.5, hy + 27); ctx.lineTo(hx - 10.5, hy + 27); ctx.closePath(); ctx.fillStyle = far ? P.shaded(KRAFT, 0.7) : KRAFT; ctx.fill();
-        lemonAt(ctx, hx - 1, hy + 19, 3.6);
+        ctx.beginPath(); ctx.moveTo(hx - 5, hy + 9); ctx.lineTo(hx, hy + 1); ctx.lineTo(hx + 5, hy + 9); ctx.strokeStyle = tq(shade(KRAFT, 0.5), L); ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(hx - 9, hy + 8); ctx.lineTo(hx + 9, hy + 8); ctx.lineTo(hx + 10.5, hy + 27); ctx.lineTo(hx - 10.5, hy + 27); ctx.closePath(); ctx.fillStyle = tq(far ? P.shaded(KRAFT, 0.7) : KRAFT, L); ctx.fill();
+        ell(ctx, hx - 1, hy + 19, 3.6, 2.7, -0.35, tq(LEMON, L));
         break;
     }
   }
   function camera(ctx, x, y) {
-    rrF(ctx, x - 8, y - 5.5, 16, 12, 3, SLATE); ctx.fillStyle = PANTS[4]; ctx.fillRect(x - 5, y - 8, 5, 3);
-    ell(ctx, x + 1, y + 0.5, 3.7, 3.7, 0, INNER[2]); ell(ctx, x + 1.4, y + 0.9, 1.7, 1.7, 0, PAL.skyDeep);
+    var L = P.light(SS.env);
+    rrF(ctx, x - 8, y - 5.5, 16, 12, 3, tq(SLATE, L)); ctx.fillStyle = tq(PANTS[4], L); ctx.fillRect(x - 5, y - 8, 5, 3);
+    ell(ctx, x + 1, y + 0.5, 3.7, 3.7, 0, tq(INNER[2], L)); ell(ctx, x + 1.4, y + 0.9, 1.7, 1.7, 0, tq(PAL.skyDeep, L));
   }
   /* One person, drawn in world units with the origin at the feet, facing +x. Returns the height of the top of the
      head, hair included (hats not: hatLift() adds those). Also SS.Actors.drawPerson, for other modules.
@@ -821,9 +937,9 @@
     var hipx = o.sway || 0, hipY = g.hip - bob - hop + (o.crouch || 0), T = (g.sh - g.hip) * sy, HY = (g.hy - g.hip) * sy - (o.nod || 0), hxl = (0.012 + g.kg.fwd) * H + (o.peek || 0);
     var sw = g.lw / g.kg.lw * 0.86, L = 0.5 * (-g.hip - (sw + 5) / 2 + 1 - 0.3 * sw) * 1.012, fl = 0.088 * H, ua = 0.15 * H, fa = 0.145 * H, aw = g.aw;
     var u = ph / TAU, stride = o.stride == null ? 1 : o.stride, shx = hipx - T * sl + g.kg.lean * H, shy = hipY + T * cl, hx = hipx + hxl * cl - HY * sl, hy = hipY + hxl * sl + HY * cl;
-    var top = -hy + r * (1 + (LIFT[st] || 0)) + 3.5, c = tones(l), x, y, a, b, tx, ty, wt, hold, f;
+    var top = -hy + r * (1 + (LIFT[st] || 0)) + 3.5, c, x, y, a, b, tx, ty, wt, hold, f;
     u -= Math.floor(u);
-    NOW = !o.cache;
+    NOW = !o.cache; LITE = o.cache ? (l.far > 0.5 ? 2 : 1) : 0; c = tones(l);
     if (NOW) {                                               // a caller outside the crowd: the sprites' density from the canvas itself, and a look that may have been edited
       a = String(l.s) + l.cap + l.shirt + l.hair + l.style; if (l.sg !== a) { if (l.sp) freeLook(l); l.sg = a; l.fk = null; }
       a = ctx.getTransform ? ctx.getTransform() : null; if (a) AK.Z = zStep(Math.sqrt(Math.abs(a.a * a.d - a.b * a.c)));
@@ -839,16 +955,16 @@
       footAt(u, G, H, mv, stride, -0.03 * H, hop, fl, sw, 0); legOf(ctx, l, hipx - 0.03 * H, hipY, L, g.lw, legs, bare, false, sw);
     }
     // 3/4 view: the far arm swings out past the chest's front edge, the near one down the back edge, so the chest stays visible
-    a = G.arm * c1 * mv; b = (run ? G.el : G.el * (0.45 + 0.55 * Math.max(0, c1))) * mv + 0.16;
+    a = G.arm * c1 * mv; b = (run ? G.el : G.el * (0.45 + 0.55 * Math.max(0, c1))) * mv + g.kg.el * (1 - 0.6 * mv);
     wt = o.fw || 0; tx = (o.fhead ? hx : shx) + (o.fx || 0); ty = (o.fhead ? hy : shy) + (o.fy || 0);
     armOf(ctx, l, shx + 0.078 * H * cl, shy + 0.078 * H * sl + 0.045 * H, a + lean * 0.4, b, ua, fa, aw, long, true, tx, ty, wt);
-    LAST.fx = x = HAND.x; LAST.fy = y = HAND.y; f = HAND.a;
+    LAST.fx = x = HAND.x; LAST.fy = y = HAND.y; f = HAND.a; a = HAND.ux; b = HAND.uy;
     if (o.fhold === 'brolly') brolly(ctx, l, x, y, SS.lerp(x + 2, hx + 0.05 * H, o.um), SS.lerp(y - 5, -top - 9 - (BRIM[l.hat] || 0), o.um), (0.5 + 0.34 * o.um) * H, o.um);
     else if (o.fhold) heldItem(ctx, l, o, o.fhold, x, y, true);
-    GRIP = !!o.fhold; HAND.a = f; handAt(ctx, l, x, y, aw, true); GRIP = false;
+    GRIP = !!o.fhold; HAND.a = f; HAND.ux = a; HAND.uy = b; handAt(ctx, l, x, y, aw, true); GRIP = false;
     if (o.fthumb) seg(ctx, x + 1, y - 3, x + 1, y - 4 - aw * 1.1, aw * 0.5, c.skinF);
     ctx.save(); ctx.translate(hipx, hipY); if (lean) ctx.rotate(lean); if (sy !== 1) ctx.scale(1 / sy, sy);
-    part(ctx, l, (o.hideLegs ? 'U' : 'T') + lit, -0.3 * H, -0.44 * H, 0.27 * H, 0.25 * H, torsoArt, k, lit, !!o.hideLegs);
+    part(ctx, l, (o.hideLegs ? 'U' : 'T') + lit, -0.32 * H, -0.46 * H, 0.3 * H, 0.34 * H, torsoArt, k, lit, !!o.hideLegs);
     if (k === 'tourist' && o.hold !== 'cam') {              // the camera hangs on its strap, out in front
       seg(ctx, -0.05 * H, g.sh - g.hip + 1, g.tw + 0.01 * H, g.sh - g.hip + 0.15 * H, 1.5, tq(PAL.inkSoft, c.L)); camera(ctx, g.tw + 0.025 * H, g.sh - g.hip + 0.19 * H);
     }
@@ -863,7 +979,7 @@
     }
     ctx.restore(); SIDE = lit > 0 ? -1 : 1;
     // the near arm, over everything: it sips, waves and carries
-    a = -G.arm * c1 * mv; b = (run ? G.el : G.el * (0.45 + 0.55 * Math.max(0, -c1))) * mv + 0.16;
+    a = -G.arm * c1 * mv; b = (run ? G.el : G.el * (0.45 + 0.55 * Math.max(0, -c1))) * mv + GEO.kg.el * (1 - 0.6 * mv);
     wt = o.nw || 0; tx = (o.nhead ? hx : shx) + (o.nx || 0); ty = (o.nhead ? hy : shy) + (o.ny || 0);
     hold = o.hold !== undefined ? o.hold : o.drink ? 'cup' : null;
     if (o.naw > 0) { tx = wt > 0 ? tx + (o.nax - tx) * o.naw : o.nax; ty = wt > 0 ? ty + (o.nay - ty) * o.naw : o.nay; wt = Math.max(wt, o.naw); }
@@ -872,12 +988,12 @@
     }
     if (o.cupA > 0 && !o.nhead) tx += (g.kg.fwd - g.kg.lean) * H * Math.min(1, o.cupA * 4);                        // a sip: the straw finds the mouth wherever this kind carries its head
     armOf(ctx, l, shx - 0.062 * H * cl, shy - 0.062 * H * sl + 0.045 * H, a + lean * 0.4, b, ua, fa, aw, long, false, tx, ty, wt);
-    LAST.nx = x = HAND.x; LAST.ny = y = HAND.y; f = HAND.a;
+    LAST.nx = x = HAND.x; LAST.ny = y = HAND.y; f = HAND.a; a = HAND.ux; b = HAND.uy;
     if (hold) heldItem(ctx, l, o, hold, x, y, false);
-    GRIP = !!hold; HAND.a = f; handAt(ctx, l, x, y, aw, false); GRIP = false;
+    GRIP = !!hold; HAND.a = f; HAND.ux = a; HAND.uy = b; handAt(ctx, l, x, y, aw, false); GRIP = false;
     if (o.thumb) seg(ctx, x + 1, y - 3, x + 1, y - 4 - aw * 1.1, aw * 0.5, c.skin);
     LAST.hx = hx; LAST.hy = hy; LAST.r = r; LAST.sh = shy;
-    AK.Z = zk; NOW = false;
+    AK.Z = zk; NOW = false; LITE = 0;
     return top;
   }
   /* ---- what each customer is doing this frame ---------------------------------------------------------------------
@@ -976,7 +1092,7 @@
       else if (bt === 'meh') { busy = true; o.expr = 'meh'; q = hump(rt, 0, 1.4, 0.2); o.fx = 0.21 * H; o.fy = 0.17 * H; o.fw = q; o.nod = -2 * q; }   // a shrug
       else if (bt === 'pricey') { busy = true; o.expr = 'sad'; o.tilt = red ? 0 : 0.1 * Math.sin(rt * 9) * Math.max(0, 1 - rt / 1.4); }
       if (w > 0 && !busy) {                                  // sipping through the straw, eyes shut
-        o.nx = SS.lerp(o.nx, 0.012 * H + 0.61 * r - 19, w); o.ny = SS.lerp(o.ny, 19.5 - 0.24 * r, w); o.cupA = 0.25 * w;
+        o.nx = SS.lerp(o.nx, 0.012 * H + 0.61 * r - 19, w); o.ny = SS.lerp(o.ny, 19.5 - (0.24 + g.kg.nk) * r, w); o.cupA = 0.25 * w;
         if (w > 0.5) { o.expr = 'sip'; o.tilt = 0.08; }
       }
     } else if (bt === 'pricey' || bt === 'soldout') {        // walks on without one: a shake of the head, or a droop
@@ -992,8 +1108,9 @@
       o.fhold = 'brolly'; o.um = l.um; o.fhead = o.fthumb = false; o.fx = SS.lerp(0.13, 0.2, l.um) * H; o.fy = SS.lerp(0.2, 0.1, l.um) * H; o.fw = 1;
     }
     l.lift = (BRIM[l.hat] || 0) + (o.fhold === 'brolly' ? SS.lerp(0.1, 0.27, l.um) * H + 12 : 0); l.brolly = l.um > 0.5;
+    l.far = SS.clamp((0.4 - c.lane) / 0.36, 0, 1);              // how far back of the line's lane it stands: its umbrella takes that much air
     w = 46 * l.s * s * (1 + 0.14 * (l.build || 0) / 3) * (1 - 0.5 * Math.min(1, o.hop / (0.12 * H)));
-    ART.shadow(ctx, x, y, w, env);
+    ground(ctx, x, y, w, env);
     ctx.save(); ctx.translate(x, y); ctx.scale(s * sg * Math.max(0.3, Math.abs(l.fc)), s);
     e = o.expr || moodExpr(mood); w = FACE[e]; q = l.fv || (l.fv = w.slice()); e = ACCENT[e]; dx = red ? 1 : 1 - Math.exp(-14 * dt);
     for (i = 0; i < 7; i++) q[i] += (w[i] - q[i]) * dx;      // the face eases from one expression to the next (its accent changes at once)
@@ -1109,11 +1226,11 @@
     figure(ctx, env, c, l, flavorCol, x, y, s);
   }
 
-  /* A passer-by in front of the stand fades to about half, so the sign and the line stay readable. The figure is drawn whole on a
-     scratch canvas of its own and laid down at once: alpha on each part would show the arms and legs through one another. Painting a
-     scratch canvas and using it at once makes a software renderer draw it there and then (about half a millisecond a figure, and it was
-     why this layer's cost swung from frame to frame), so at most two are repainted a frame, the stalest first; the others slide
-     along on the pose they had a frame or two ago, which nobody can see at half strength. */
+  /* A passer-by in front of the stand must not hide it and must not turn into a ghost: it stays OPAQUE and is washed toward the
+     pavement's own tone (up to 45% where it covers the stand most), so it reads as pale cut paper in front of the sign, and the eye
+     stays on the stand. The figure is drawn whole on a scratch canvas of its own, washed there in one fill, and laid down at once.
+     Painting a scratch canvas and using it at once makes a software renderer draw it there and then (about half a millisecond a
+     figure), so at most two are repainted a frame, the stalest first; the others keep the pose they had a frame or two ago. */
   var GHOSTS = []; AK.ghostN = 0; AK.ghostWas = 0; AK.ghostNow = 0;   // ghostN: repaints so far this frame; ghostWas / ghostNow: faded figures last frame / this one
   function ghostOf(id) {
     var i, g, old = null;
@@ -1136,8 +1253,10 @@
       g.fx = Math.round(78 * k); g.fy = Math.round(up * s * m.d); g.w = w; g.h = h; g.k = k; g.at = AK.frameNo; AK.ghostN++;
       g.q.setTransform(1, 0, 0, 1, 0, 0); g.q.clearRect(0, 0, w, h);
       g.q.setTransform(m.a, 0, 0, m.d, g.fx - m.a * x, g.fy - m.d * y); drawCustomer(g.q, view, env, c, col);
+      g.q.setTransform(1, 0, 0, 1, 0, 0); g.q.globalCompositeOperation = 'source-atop'; g.q.globalAlpha = 1 - a; g.q.fillStyle = stageOf(P.light(env), STAGE); g.q.fillRect(0, 0, w, h);   // the wash: toward the pavement's own tone, by as much as it covers
+      g.q.globalAlpha = 1; g.q.globalCompositeOperation = 'source-over';
     }
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(cv, 0, 0, g.w, g.h, Math.round(m.a * x + m.e) - g.fx, Math.round(m.d * y + m.f) - g.fy, g.w, g.h); ctx.restore();
   }
 
