@@ -79,6 +79,7 @@
       var x = rgb(a), y = rgb(b); t = Math.round(SS.clamp(t, 0, 1) * 64) / 64;
       return (memo[k] = hex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t));
     }
+    function shade(c, amt) { var d = deep[c]; if (!d) { var x = rgb(c); d = deep[c] = hex(x[0] * 0.5, x[1] * 0.46, x[2] * 0.6); } return mix(c, d, amt); }
     var pal = {
       ink: '#1b1f3b', inkSoft: '#5a5f85', inkFaint: '#c9cde6', paper: '#ffffff', paper2: '#f1f4ff',
       lemon: '#ffd83d', lemonDeep: '#f2ae00', lemonPale: '#fff4b8', leaf: '#35c977', leafDeep: '#1c9655',
@@ -93,12 +94,12 @@
       mix: mix,
       /** lighter (toward paper) / darker (the same hue, deepened a touch cool: yellow shades to amber, never to olive), amt 0..1 */
       tint: function (c, amt) { return mix(c, pal.paper, amt); },
-      shade: function (c, amt) { var d = deep[c]; if (!d) { var x = rgb(c); d = deep[c] = hex(x[0] * 0.5, x[1] * 0.46, x[2] * 0.6); } return mix(c, d, amt); },
+      shade: shade,
       /** 'rgba(r,g,b,a)' of a #rrggbb colour */
       alpha: function (c, a) { var x = rgb(c); return 'rgba(' + x[0] + ',' + x[1] + ',' + x[2] + ',' + a + ')'; },
       /** the rim of a painted form: its fill deepened 45% and mixed 25% toward umber (the shade side of a figure, the
        *  under-stroke of a live limb). Memoised: safe every frame */
-      rim: function (c) { return rims[c] || (rims[c] = mix(this.shade(c, 0.45), '#5b3a2e', 0.25)); },
+      rim: function (c) { return rims[c] || (rims[c] = mix(shade(c, 0.45), '#5b3a2e', 0.25)); },   // no `this`: modules keep these helpers in plain variables (vehicles.js: shade = ART.shade)
       /** the town's pigments: c = the lit tone, d = its dark; the shade tone is mix(c, d, 0.5). Start values, tuned on the key frame */
       pig: {
         lemon: { c: '#f8e272', d: '#d2941b' }, cream: { c: '#fbeccb', d: '#c9a05c' }, ochre: { c: '#f0d28c', d: '#b98a34' },
@@ -139,6 +140,10 @@
    *             so the hand is the same size on a 1x laptop and a 2x phone
    *   Paint.px  device pixels per CSS pixel (dpr)         Paint.ppu  device pixels per unit
    *   ox        the unit x of the canvas's left edge: the grain stays on the art when a strip is cut somewhere else
+   *             (fills match to the pixel; the browser draws a stroked line a hair differently where it crosses a cut,
+   *             so overlap strips by a few pixels or keep dry(), line() and hatch() off the seam)
+   *   One bake at a time: begin() and end() do not nest, and the units above belong to the last begin(). A bake spread
+   *   over several frames calls begin() again at the start of every step.
    *
    * RULES  Seeded only: the same call paints the same picture (no Math.random). Solid things are opaque by construction
    *   (the engine reads alpha as the silhouette). Light is never baked into a sprite except through Paint.light(env).q in
@@ -182,7 +187,7 @@
     }
 
     /* ---- tiles: one set per pixel density, made on its first use (25 to 60 ms), every tile 256 x 256 device px ---- */
-    var sets = {}, tileTs = 0, tLight, tDark, tToothMul, tToothA, masks = {}, tiles = {}, tileKeys = [], TILE_CAP = 24, shift = 0;
+    var sets = {}, tileTs = 0, tLight, tDark, tToothMul, tToothA, masks = {}, tiles = {}, tileKeys = [], TILE_CAP = 24, shift = 0, orig = 0;
     /** tileable value noise, S x S floats 0..1, with its own cell size on each axis: long cells along x are bristle tracks */
     function n2(S, cx, cy, seed) {
       var nx = S / cx, ny = S / cy, out = new Float32Array(S * S), x, y, gx, gy, fx, fy, a, b, c, d, o = 0;
@@ -251,7 +256,7 @@
      *  (the path keeps its place; only the paint is turned) */
     function patPaint(g, t, ang, a, lw) {
       var m = g.getTransform(), c = cos(ang), s = sin(ang);
-      g.setTransform(c, s, -s, c, shift, 0); g.globalAlpha = a;
+      g.setTransform(c, s, -s, c, orig, 0); g.globalAlpha = a;   // turned about the art's own x = 0, not the canvas's: a strip cut anywhere gets the same grain at any angle
       if (lw) { g.strokeStyle = pat(g, t); g.lineWidth = lw; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); } else { g.fillStyle = pat(g, t); g.fill(); }
       g.setTransform(m); g.globalAlpha = 1;
     }
@@ -315,7 +320,7 @@
     P.begin = function (g, ppu, ox, dpr) {
       P.px = dpr || 1; P.ppu = ppu || 1; P.u = P.px / P.ppu; P.ox = ox || 0;
       useTiles(P.px >= 1.5 ? 2 : 1);
-      shift = -((((P.ox * P.ppu) % T) + T) % T);
+      orig = -P.ox * P.ppu; shift = -(((-orig % T) + T) % T);
       baking = true;
     };
     /** end the bake: the colour tiles and the scratch canvases are given back */
@@ -428,7 +433,7 @@
       scratch(c.width, c.height);
       clean(SC); SC.clearRect(x, y, w, h);
       SC.save(); SC.beginPath(); SC.rect(x, y, w, h); SC.clip(); SC.setTransform(m.a, m.b, m.c, m.d, m.e, m.f); fn(SC); SC.restore();
-      clean(SC); SC.globalCompositeOperation = 'destination-in'; SC.fillStyle = pat(SC, masks[den]); SC.fillRect(x, y, w, h); SC.globalCompositeOperation = 'source-over';
+      clean(SC); SC.globalCompositeOperation = 'destination-in'; SC.fillStyle = pat(SC, masks[den]); SC.translate(shift, 0); SC.fillRect(x - shift, y, w, h); clean(SC);
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(SCc, x, y, w, h, x, y, w, h); g.restore();
     }
     /** short marks scattered in an ellipse: leaves, grass, petals. o.col(x, y, q, d) picks the colour */
