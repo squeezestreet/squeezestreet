@@ -139,7 +139,7 @@
       function () { openScreen('dealer'); }, { hidden: true });
 
     hud.snd = btn('btn btn--icon', null, toggleSound);
-    hud.truck = btn('btn btn--icon hud-truck', ico('truck'), function () { openScreen('campaign'); }, { 'aria-label': 'Food truck', title: 'Food truck', hidden: !truckShown() });
+    hud.truck = btn('btn btn--icon hud-truck', ico('truck'), function () { openScreen('campaign'); }, { 'aria-label': 'Food Truck', title: 'Food Truck', hidden: !truckShown() });
     hud.fr = btn('btn btn--icon hud-frbtn', ico('franchise'), function () { openScreen('franchise'); }, { 'aria-label': 'Franchise HQ', title: 'Franchise HQ', hidden: !frShown() });
     hud.btns = h('div', { class: 'hud-btns' },
       hud.fr, hud.truck,
@@ -202,15 +202,21 @@
       if (phase === 'day') items.push(menuItem('pause', 'Pause', function () { SS.setPaused(true); }));
       else items.push(menuItem('map', 'Map', function () { openScreen('map'); }));
       items.push(menuItem('brush', 'Customise', function () { openScreen('custom'); }));
-      if (truckShown()) items.push(menuItem('truck', 'Food truck', function () { openScreen('campaign'); }));
+      if (truckShown()) items.push(menuItem('truck', 'Food Truck', function () { openScreen('campaign'); }));
       items.push(menuItem(soundOn() ? 'sound' : 'mute', soundOn() ? 'Sound is on' : 'Sound is off', toggleSound));
       items.push(menuItem('gear', 'Settings', openSettings));
+      if (phase === 'day') items.push(h('p', { class: 'hud-menu-note', role: 'none' }, 'The day waits while this is open.'));
       hud.menu.replaceChildren.apply(hud.menu, items);
     }
     show(hud.menu, open);
     hud.menuBtn.setAttribute('aria-expanded', String(open));
     R.hud.classList.toggle('is-menu-open', open);
     if (open && hud.menu.firstChild) hud.menu.firstChild.focus();
+    // The day stands still while the menu covers the street: Sim.setHold alone froze the Snatchers but not the stand, which
+    // made a held menu a free guard. A full pause needs no hold (main.js does not tick the sim). Closing lets the day go on;
+    // onPause() keeps the pause card away while the flag is up.
+    if (open && phase === 'day' && !SS.paused) { hud.menuHeld = true; SS.setPaused(true); }
+    else if (!open && hud.menuHeld) { hud.menuHeld = false; if (phase === 'day') SS.setPaused(false); }
   }
 
   function refreshSound() {
@@ -289,16 +295,21 @@
     hud.fr.hidden = !frShown();
   }
 
+  /** the little tag under the cash: what just came in or went out. tips: the pot being poured in at closing, named and held longer */
+  function deltaChip(d, tips) {
+    if (!d || !hud.stats || R.hud.hidden) return;
+    var old = hud.stats.querySelectorAll('.hud-delta');
+    if (old.length > 1) old[0].remove();
+    var el = h('span', { class: 'hud-delta chip num ' + (d > 0 ? 'chip--good' : 'chip--bad') + (tips ? ' hud-delta--tips' : ''), 'aria-hidden': 'true' },
+      tips ? ico('tipjar') : null, (tips ? 'Tips ' : '') + (d > 0 ? '+' : '') + SS.fmtMoney(d));
+    hud.stats.append(el);
+    setTimeout(function () { el.remove(); }, tips ? 2300 : 1250);
+  }
   function flushDelta() {
     deltaTimer = 0;
     var d = Math.round(pendDelta * 100) / 100;
     pendDelta = 0;
-    if (!d || !hud.stats || R.hud.hidden) return;
-    var old = hud.stats.querySelectorAll('.hud-delta');
-    if (old.length > 1) old[0].remove();
-    var el = h('span', { class: 'hud-delta chip num ' + (d > 0 ? 'chip--good' : 'chip--bad'), 'aria-hidden': 'true' }, (d > 0 ? '+' : '') + SS.fmtMoney(d));
-    hud.stats.append(el);
-    setTimeout(function () { el.remove(); }, 1250);
+    deltaChip(d, false);
   }
   function onCash(p) {
     var s = SS.state;
@@ -306,8 +317,10 @@
     var delta = (p && Number(p.delta)) || 0;
     setCash(p && typeof p.amount === 'number' ? p.amount : s.cash, true);
     if (!delta) return;
-    anim(hud.cashSeg, [{ backgroundColor: delta > 0 ? '#a6efc4' : '#ffbcb6' }, { backgroundColor: 'rgba(255,255,255,0)' }], 600);
+    var A = SS.ART, wash = A && A.tint ? A.tint(delta > 0 ? A.pal.leaf : A.pal.coral, 0.72) : 'transparent';     // the pale tint of base.css (--leaf-pale, --coral-pale)
+    anim(hud.cashSeg, [{ backgroundColor: wash }, { backgroundColor: 'transparent' }], 600);
     if (delta > 0) anim(hud.cash, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: 0.4 }, { transform: 'scale(1)' }], 260);     // (a small one: the coin sits right beside it)
+    if (p.reason === 'tip') { deltaChip(delta, true); return; }      // closing time: the tip pot is poured into the till (sim.js bankTips), once
     pendDelta += delta;
     if (!deltaTimer) deltaTimer = setTimeout(flushDelta, 170);   // a burst of sales shows as one number
   }
@@ -353,16 +366,21 @@
     bar.stock = ITEMS.map(function (it) { var c = stat(D.items[it].icon, D.items[it].name + ' left'); c.el.dataset.stock = it; return c; });   // data-stock: fx.js flies groceries here
     bar.line = stat('people', 'in line');
     bar.sold = stat('drink', 'cups sold today', 'daybar-sold');
-    bar.take = stat('cash', 'taken today', 'daybar-take');
+    bar.take = stat('cash', 'taken today, the tips in the pot included', 'daybar-take');
     bar.take.num.textContent = SS.fmtMoney(0);
     var stats = h('div', { class: 'daybar-stats', role: 'group', 'aria-label': 'Today so far' },
       bar.pit, h('i', { class: 'daybar-sep' }), bar.stock.map(function (c) { return c.el; }),
       h('i', { class: 'daybar-sep' }), bar.line.el, bar.sold.el, bar.take.el);
+    // the tip pot: tips wait here all day (a Snatcher takes from it, never from cash) and are poured into cash at closing.
+    // A kraft tag tacked to the board's top edge, across from the goal: the ledger slip has no room for a ninth cell on a phone.
+    bar.pot = { n: -1, num: h('b', { class: 'num' }, SS.fmtMoney(0)) };
+    bar.pot.el = h('div', { class: 'chip daybar-pot is-empty', title: 'The tip pot. It is poured into your cash at closing.' },
+      ico('tipjar'), h('span', { class: 'daybar-pot-l' }, 'Tips', h('span', { class: 'hud-sr' }, ' in the pot:')), bar.pot.num);
 
     bar.floatIco = h('span', { class: 'hud-ico' });
     bar.floatText = h('span', { class: 'daybar-float-text' });
     bar.floatMeter = h('div', { class: 'meter daybar-float-meter' }, h('i'));
-    bar.closeBtn = btn('btn btn--sm btn--primary', 'Close up early', onCloseEarly);
+    bar.closeBtn = btn('btn btn--sm btn--primary', 'Close Up Early', onCloseEarly);
     bar.hint = h('div', { class: 'daybar-hint', role: 'status', hidden: true }, bar.floatIco, bar.floatMeter, bar.floatText, bar.closeBtn);
     // the Golden Bell Parade: "Ring the golden bell!" and the seconds left while it glows, then a draining bar and the groups
     // served while the band marches (the numbers stay out of the live region)
@@ -380,8 +398,36 @@
     // the shelf over the bar holds one small hint at a time (calm() picks it): the mixing, sold-out or quiet-day pill, the
     // parade pill or a toast. render.js keeps the street clear of it by this class name.
     bar.float = h('div', { class: 'daybar-float' }, bar.hint, bar.par);
-    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.goal, ctl, bar.rings, stats);
+    bar.panel = h('div', { class: 'daybar-panel panel' }, bar.float, bar.goal, bar.pot.el, ctl, bar.rings, stats);
     R.daybar.replaceChildren(bar.panel);
+    woodTex();
+  }
+  /** The board the day bar is cut from: painted once with the street's own brush (SS.Paint, the gallery's plank recipe) and
+   *  handed to css/ui.css as --wood-tex. Upright boards of unlike width, so the tile's seam is a joint and it repeats sideways
+   *  without showing; taller than the tallest bar. Without the kit the bar is flat wood. */
+  function woodTex() {
+    var P = SS.Paint, A = SS.ART;
+    if (!P || !P.begin || !A || !A.tones) return;
+    try {
+      var W = 236, H = 216, dpr = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+      var cv = document.createElement('canvas'), g, WO = A.tones('wood'), bx = [0, 44, 97, 135, 190, 236], tone = [0.1, 0.5, 0, 0.6, 0.25], i, j, x, c;
+      cv.width = W * dpr; cv.height = H * dpr; g = cv.getContext('2d');
+      g.fillStyle = WO[0]; g.fillRect(0, 0, cv.width, cv.height);     // opaque ground first
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      P.begin(g, dpr, 0, dpr);
+      for (i = 0; i < 5; i++) {                                      // each board its own mix of the wood, the brush running down it
+        c = A.mix(WO[0], i % 2 ? A.tint(WO[0], 0.3) : A.shade(WO[0], 0.4), tone[i]);
+        P.paint(g, [bx[i] - 1, -6, bx[i + 1] + 1, -6, bx[i + 1] + 1, H + 6, bx[i] - 1, H + 6], c, { seed: 20 + i, rag: 0, amp: 0, tracks: 0.4, dir: 1.56 });
+        for (j = 0; j < 1 + (i * 7) % 3; j++) {                      // grain: one to three dry strokes a board, skipping
+          x = bx[i] + 7 + (bx[i + 1] - bx[i] - 14) * P.H(i * 9 + j, 31);
+          P.dry(g, [x, 8 + 30 * P.H(j, 32 + i), x + (P.H(j, 33 + i) - 0.5) * 5, H * 0.5, x + (P.H(j, 34 + i) - 0.5) * 4, H - 8 - 30 * P.H(j, 35 + i)], 1.2 + 1.4 * P.H(j, 36 + i), A.shade(c, 0.5), { seed: i * 5 + j, den: 'thin' });
+        }
+      }
+      for (i = 0; i <= 5; i++) P.line(g, [bx[i], -4, bx[i] + (i % 5 ? 0.6 : 0), H * 0.5, bx[i], H + 4], A.pal.pencil, 1.2, 0.7, i % 5 + 40);     // the gaps are pencil joints (the two halves of the seam's joint match)
+      P.tooth(g, 0.5, true);
+      P.end();
+      document.documentElement.style.setProperty('--wood-tex', 'url(' + cv.toDataURL('image/png') + ')');
+    } catch (e) { warn('woodTex', e); }
   }
 
   /** The first goal not reached yet ('Next: Lunch rush 14/25'), hidden once every goal is done. Runs on sales, not per frame.
@@ -469,13 +515,14 @@
     confirmBox({
       title: 'Close up early?', icon: 'clock',
       text: 'You are out of ' + itemName(td.soldOut) + ', so nobody else can buy today. Close the stand now and see how the day went?',
-      yes: 'Close up', no: 'Stay open'
+      yes: 'Close Up', no: 'Stay Open'
     }).then(function (ok) { if (ok) sim('closeEarly'); });
   }
 
   function resetDay() {
     dv = { brewLong: true };
     bar.stock.forEach(function (c) { c.n = -1; c.lvl = -1; });
+    if (bar.pot) bar.pot.n = -1;                             // a new day's empty pot is not a robbery
     if (SS.state && bar.price) bar.price.set(SS.state.price);
     if (hud.track) hud.track.style.setProperty('--t', 0);
     refreshGoal();
@@ -546,8 +593,15 @@
     if (bar.line.n !== n) { bar.line.n = n; bar.line.num.textContent = n; }
     n = td.sold || 0;
     if (bar.sold.n !== n) { if (n > bar.sold.n && bar.sold.n >= 0) anim(bar.sold.num, BUMP, 240); bar.sold.n = n; bar.sold.num.textContent = n; }
-    n = Math.round(((td.revenue || 0) + (td.tipsEarned || 0)) * 100);
+    n = Math.round(((td.revenue || 0) + (td.tipPot || 0)) * 100);    // the pot, not tipsEarned: what a Snatcher got away with was never taken
     if (bar.take.n !== n) { SS.countTo(bar.take.num, n / 100, { ms: n > bar.take.n && bar.take.n >= 0 ? 320 : 0 }); bar.take.n = n; }
+    n = Math.round((td.tipPot || 0) * 100);
+    if (bar.pot.n !== n) {
+      if (bar.pot.n >= 0) anim(n > bar.pot.n ? bar.pot.num : bar.pot.el, n > bar.pot.n ? BUMP : SHAKE, 280);     // a tip drops in; a grab shakes the pot
+      SS.countTo(bar.pot.num, n / 100, { ms: bar.pot.n >= 0 ? 320 : 0 });
+      bar.pot.el.classList.toggle('is-empty', n === 0);
+      bar.pot.n = n;
+    }
 
     n = (s.settings && s.settings.speed) || 1;
     if (dv.sp !== n) {
@@ -616,7 +670,7 @@
       h('p', { class: 'pause-text' }, 'The whole street is holding still. Nothing moves until you are back.'),
       btn('btn btn--go btn--lg btn--block', [ico('play'), 'Resume'], function () { SS.setPaused(false); }),
       btn('btn btn--block', [ico('gear'), 'Settings'], openSettings),
-      btn('btn btn--block', [ico('home'), 'Quit to title'], onQuit),
+      btn('btn btn--block', [ico('home'), 'Quit to Title'], onQuit),
       h('p', { class: 'pause-keys' },
         h('span', null, key('Space'), ' pause'), h('span', null, key('1'), key('2'), key('3'), ' speed'),
         h('span', null, key('B'), ' bell'), h('span', null, key('M'), ' mute')));
@@ -626,7 +680,8 @@
   }
   function onPause(p) {
     if (!pause.el) return;
-    var on = !!(p && p.paused) && phase === 'day' && !layers.length;
+    if (hud.menuHeld && !(p && p.paused)) { hud.menuHeld = false; toggleMenu(false); }     // Space or P let the day go on: the menu goes with it
+    var on = !!(p && p.paused) && phase === 'day' && !layers.length && !hud.menuHeld;      // (the menu's own pause shows no card)
     if (on === pause.on) return;
     pause.on = on;
     show(pause.el, on);
@@ -642,7 +697,7 @@
       title: 'Quit to the title screen?', icon: 'home', danger: inDay,
       text: inDay ? 'Today is not over yet, so everything you sold today will be lost. Next time you start again from this morning.'
         : 'Your game is saved. Pick it up again from the title screen whenever you like.',
-      yes: 'Quit', no: 'Keep playing'
+      yes: 'Quit', no: 'Keep Playing'
     }).then(function (ok) { if (ok) toTitle(false); });
   }
   /** Back to the title screen. The sim has no call for this, so the UI resets it and announces the phase. */
