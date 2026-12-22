@@ -232,14 +232,18 @@
     return k ? ART.mix(col, PT.shaded(col, 1.15), Math.min(1, k)) : col;
   }
   function roofEdge(u) { return -191 + 2.2 * Math.sin(Math.PI * u); }   // the front edge sags between the posts
-  function roofArt(q, cols) {
-    var base = cols[cols.length > 1 ? 1 : 0], i, a, b, col;
-    PT.paint(q, [-87, -223, 0, -224.4, 87, -225, 104, roofEdge(1), 52, roofEdge(0.75), 0, roofEdge(0.5), -52, roofEdge(0.25), -104, roofEdge(0)], base, { seed: 81, rag: 0, amp: 0.5, under: OCHRE, ue: 1.2, tracks: 0.08, dir: 1.5 });
+  var TURN = [50, -228, 112, -228, 112, -184, 66, -184, 58, -206];   // the far end of the cloth, turned from the sun
+  function roofArt(q, cols) {                                // the gallery's "Cloth Awning" recipe: stripes stop short of the ridge and of the front edge, the turned end is one violet shape on the paper and amber on the lemon, and the cloth folds where it sags
+    var base = cols[cols.length > 1 ? 1 : 0], i, a, b, col, w, sh;
+    w = PT.paint(q, [-87, -223, 0, -224.4, 87, -225, 104, roofEdge(1), 52, roofEdge(0.75), 0, roofEdge(0.5), -52, roofEdge(0.25), -104, roofEdge(0)], base, { seed: 81, rag: 0, amp: 0.5, under: OCHRE, ue: 1.2, tracks: 0.08, dir: 1.5 });
+    PT.inside(q, w, function () { PT.cast(q, TURN, base === PAPER ? 0.5 : 0.7, { seed: 82, rag: 3, amp: 2, dir: 1.4, mul: true }); });
     for (i = 0; i < CAN_N; i++) {
-      col = cols[i % cols.length]; if (col === base && i <= CAN_N - 5) continue;
-      a = i / CAN_N; b = (i + 1) / CAN_N;
-      PT.paint(q, [SS.lerp(-87, 87, a) + 0.3, -222 - a * 2 + (i % 3) * 0.5, SS.lerp(-87, 87, b) - 0.3, -222 - b * 2, SS.lerp(-104, 104, b) - 0.5, roofEdge(b) - 1.1 - (i % 2) * 0.6, SS.lerp(-104, 104, a) + 0.5, roofEdge(a) - 1.3],
-        clothCol(col, i, false), { seed: 90 + i, rag: 0, amp: 0.6, tracks: 0, under: col === base ? null : TB.lemonPale, ue: 0.8 });
+      col = cols[i % cols.length]; if (col === base) continue;
+      a = i / CAN_N; b = (i + 1) / CAN_N; sh = col === TB.lemon ? LE[1] : PT.shaded(col, 1.15);
+      w = PT.paint(q, [SS.lerp(-88.6, 88.6, a) + 0.3, -219.6 - a * 2 + (i % 3) * 0.9, SS.lerp(-88.6, 88.6, b) - 0.3, -220.2 - b * 2 + (i % 4) * 0.5, SS.lerp(-103, 103, b) - 0.5, roofEdge(b) - 2.4 - (i % 2) * 0.9, SS.lerp(-103, 103, a) + 0.5, roofEdge(a) - 3 + (i % 3) * 0.5],
+        col, { seed: 90 + i, rag: 0, amp: 0.6, tracks: 0, under: TB.lemonPale, ue: 0.8 });
+      if (i > CAN_N - 6) PT.inside(q, w, function () { PT.paint(q, TURN, sh, { seed: 120 + i, rag: 2, amp: 2, tracks: 0, dir: 1.4 }); });   // amber on the lemon: yellow never goes violet
+      if (i === 2 || i === 6) PT.dry(q, [SS.lerp(-88.6, 88.6, a + 0.046), -216, SS.lerp(-96, 96, a + 0.05), -206, SS.lerp(-103, 103, a + 0.05), roofEdge(a) - 4], 1.5, sh, { seed: 130 + i, den: 'dry', a: 0.75 });   // a fold down the hang
     }
     PT.dry(q, [-84, -221.6, -20, -222.6, 40, -223], 1.1, PT.shaded(base, 0.8), { seed: 97, den: 'thin', a: 0.5 });   // the ridge pole shows through the cloth
   }
@@ -401,11 +405,11 @@
   }
   /* The price tag: a hand-cut coral card pinned to the counter front (one sprite), the price lettered on it in the sign-writer's
      glyphs: always at one of two sizes, so a new price paints at most a few new glyph sprites. It pops when the price changes. */
-  var tag = { v: null, t: 0, s: '' };
+  var tag = { v: null, t: 0, s: '' }, TAG_D = ART.mix(TB.coralDeep, TB.ink, 0.5);   // TAG_D: the block shade behind paper letters on deep coral
   function tagArt(q) {
     PT.cast(q, [-20, -11, 24, -12.6, 25, 15, -19.6, 16.6], 0.34, { seed: 3, rag: 1.4 });
-    PT.paint(q, [-22.5, -12.6, 21.5, -14.6, 23, 12.4, -21.4, 14], TB.coral, { seed: 61, rag: 0, amp: 0.6, under: TB.lemonPale, ue: 1.2, tracks: 0.3, dir: 0.1 });
-    PT.dry(q, [-17, 9.4, -2, 8.8, 17, 8.2], 1.2, TB.coralDeep, { seed: 62, den: 'dry', a: 0.6 });
+    PT.paint(q, [-22.5, -12.6, 21.5, -14.6, 23, 12.4, -21.4, 14], TB.coralDeep, { seed: 61, rag: 0, amp: 0.6, under: TB.coral, ue: 1.5, tracks: 0.3, dir: 0.1 });   // deep coral: paper glyphs hold 5.8:1 on it (3.2:1 on the coral tube, which now only peeks at the cut edge)
+    PT.dry(q, [-17, 9.4, -2, 8.8, 17, 8.2], 1.2, TAG_D, { seed: 62, den: 'dry', a: 0.6 });
     pin(q, 0.4, -10.2);
   }
   function priceTag(ctx, env, st, live) {
@@ -415,7 +419,7 @@
     z = tag.s.length > 5 ? 9.6 : 12.4;
     ctx.save(); ctx.translate(64, -38); ctx.rotate(0.07); if (k) ctx.scale(1 + 0.22 * k, 1 + 0.22 * k);
     kit(ctx, 'ptag', -27, -20, 30, 22, tagArt);
-    PT.glyphs(ctx, tag.s, 0.4, 0.6 + z * 0.5, z, { fill: lit(PAPER), block: lit(TB.coralDeep), align: 'center', z: AK.SZ });
+    PT.glyphs(ctx, tag.s, 0.4, 0.6 + z * 0.5, z, { fill: lit(PAPER), block: lit(TAG_D), align: 'center', z: AK.SZ });
     ctx.restore();
   }
   function openArt(q, on) {
@@ -425,8 +429,8 @@
   }
   function soldArt(q) {                                      // a coral board, lettered by hand
     PT.cast(q, [-59, -13, 64, -15, 65, 19, -58, 21], 0.34, { seed: 21, rag: 1.6 });
-    PT.paint(q, [-62, -16, 61, -18, 62.4, 16, -61, 17.6], TB.coral, { seed: 22, rag: 0, amp: 0.7, under: TB.lemonPale, ue: 1.2, tracks: 0.3, dir: 0.05 });
-    letter(q, 'SOLD OUT', 0, 0, 19, 108, PAPER, TB.coralDeep);
+    PT.paint(q, [-62, -16, 61, -18, 62.4, 16, -61, 17.6], TB.coralDeep, { seed: 22, rag: 0, amp: 0.7, under: TB.coral, ue: 1.5, tracks: 0.3, dir: 0.05 });   // the price tag's own card
+    letter(q, 'SOLD OUT', 0, 0, 19, 108, PAPER, TAG_D);
   }
   function soldOut(ctx) { ctx.save(); ctx.translate(-12, -112); ctx.rotate(-0.06); kit(ctx, 'sold', -66, -22, 70, 26, soldArt); ctx.restore(); }
 
@@ -1092,6 +1096,7 @@
     var hang = shadeOf(ctx, env, up, look, c, wet), strings = has(look, 'bunting') || has(look, 'lights');
     if (strings && hang.poles) { e = kit(null, 'pole' + c.post, -4, -184, 4, -74, poleArt, c.post); wetTwin(ctx, e, wet, -hang.x); wetTwin(ctx, e, wet, hang.x); put(ctx, e, -hang.x); put(ctx, e, hang.x); }
     layout(up, look);
+    if (night > 0.05 && hang.kind) PT.dab(ctx, TB.warmLight, -LAY.f * 14, hang.drip - 30, 250, 60, 0.35 * night);   // the stand's lamp on the underside of its shade and on the cloth above: after dark the awning is the brightest thing on the street
     AK.lamp(ctx, env, night, hang, c.post);
     var R = live ? RIG : IDLE;
     if (!live) { IDLE.vx = LAY.home; IDLE.hx = LAY.hx; }
@@ -1114,7 +1119,7 @@
     if (fr && fr.level >= 1) AK.plaque(ctx, env, (fr.level | 0) + 1, fr.level | 0);
     if (wet > 0.05) drips(ctx, env, wet, hang);
     drawCounterTop(ctx, env, st, up, fl, R, today);
-    if (night > 0.05) PT.dab(ctx, TB.warmLight, -LAY.f * 46, -132, 150, 112, 0.3 * night);   // the lamp's pool on the crew, the counter and the shade: paint, never added light
+    if (night > 0.05) PT.dab(ctx, TB.warmLight, -LAY.f * 40, -140, 160, 120, 0.35 * night);   // the lamp's pool on the crew, the counter and the shade: paint, never added light
     else if (LT.warm > 0.4) PT.dab(ctx, TB.warmLight, -70, -120, 120, 96, 0.14 * (LT.warm - 0.4));   // golden hour catches the sunny side
     if (today && today.soldOut) soldOut(ctx);
   }
