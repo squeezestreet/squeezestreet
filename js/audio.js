@@ -94,83 +94,15 @@
     return (m[kind] = buf);
   }
 
-  /* The room, shared by effects, music and far-off ambience: one reverb, built by room() below as a delay network or, if asked,
-     as a convolver. The convolver's impulse is made at the context's own rate: 12 ms of nothing, seven sparse early taps inside
-     55 ms, then left and right noise (decorrelated) falling 60 dB in 1.5 s while a low-pass closes, so the top dies first as in a
-     small wooden room. Always the same room (its own generator) and the same level on every browser (the convolver's own
-     normalising is off). Either kind: pink noise sent at 1 comes back as loud as it went in, and since the room is dark, bright
-     sounds come back quieter. lite: 0.9 s, mono. */
-  var IR = {};
-  function impulse(sr, lite) {
-    var id = sr + (lite ? 'l' : ''), t60 = lite ? 0.9 : 1.5, n = Math.round(sr * t60 * 1.05), F = Math.round(sr * 0.05), k32 = 32000 / sr, s = 20240607, out = [], ch, b, lp, hp, i, k, t, e;
-    function r() { s = (s * 1664525 + 1013904223) | 0; return (s >>> 0) / 4294967296; }
-    if (IR[id]) return IR[id];
-    for (ch = 0; ch < (lite ? 1 : 2); ch++) {
-      b = new Float32Array(n); lp = hp = e = 0;
-      for (k = 0; k < 7; k++) b[Math.floor(sr * (0.016 + 0.039 * r()))] += (r() < 0.5 ? -1 : 1) * (0.5 - 0.05 * k);
-      for (i = Math.round(sr * 0.032); i < n; i++) {
-        t = i / sr;
-        lp += Math.min(1, (0.5 * Math.exp(-t * 2.2 / t60) + 0.06) * k32) * (r() * 2 - 1 - lp); hp += 0.02 * k32 * (lp - hp);
-        b[i] += (lp - hp) * Math.pow(10, -3 * t / t60) * 0.6 * (i > n - F ? (n - i) / F : 1);
-      }
-      for (i = 0; i < n; i++) e += b[i] * b[i];
-      for (e = 0.58 / Math.sqrt(e), i = 0; i < n; i++) b[i] *= e;
-      out.push(b);
-    }
-    return (IR[id] = out);
-  }
-  function setRoom(m) {                                 // (called again if lite mode switches on)
-    var c = m.ctx, ir = impulse(c.sampleRate, BAKE.lite), buf = c.createBuffer(ir.length, ir[0].length, c.sampleRate), i;
-    for (i = 0; i < ir.length; i++) buf.getChannelData(i).set(ir[i]);
-    if (BAKE.lite) { m.conv.channelCountMode = 'explicit'; m.conv.channelCount = 1; }
-    m.conv.buffer = buf;
-  }
-  /* The same room as a delay network, at a small part of the convolver's cost: delay lines (the shortest 12.5 ms, so nothing sounds
-     for the first 12 ms, then a handful of sparse echoes inside 55 ms) feed each other through a lossless mix. On every pass each
-     line loses a little level and, through a one-pole low-pass, more of its top: the echoes thicken into a tail that falls 60 dB in
-     1.5 s, the top first. The lines sound left and right in turn. The input filter cuts below 250 Hz and sets the level.
-     All lines travel as one many-channel bus, and that bus is the only way round: a browser that works a loop out one block late
-     (Chrome: 128 frames, counted into each line's length below) is then late at the same place every time. Wired line to line,
-     the lateness fell on different paths from one context to the next and no two renders of the room measured alike. */
-  var NET = { lv: 0.53, T: [0.0125, 0.0163, 0.0217, 0.0289, 0.0383] };
-  function network(m) {
-    var c = m.ctx, T = NET.T, N = T.length, q = 128 / c.sampleRate, a = Math.exp(-6.2832 * 5000 / c.sampleRate), w = 6.2832 * 250 / c.sampleRate, cs = Math.cos(w), a0 = 1 + Math.sin(w) / 1.4142, k = NET.lv * (1 + cs) / 2 / a0,
-      inp = c.createIIRFilter([k, -2 * k, k], [1, -2 * cs / a0, (2 - a0) / a0]), bus = c.createChannelMerger(N), split = c.createChannelSplitter(N), all = gn(c, -2 / N), out = c.createChannelMerger(2), i, d, lp;
-    inp.channelCount = 1; inp.channelCountMode = 'explicit';
-    bus.connect(split);
-    for (i = 0; i < N; i++) {
-      d = c.createDelay(0.1); d.delayTime.value = T[i];
-      lp = c.createIIRFilter([Math.pow(10, -3 * (T[i] + q) / 1.6) * (1 - a)], [1, -a]);   // 1.6 s before the low-pass: 1.5 s at 500 Hz
-      inp.connect(d); split.connect(d, i); split.connect(all, i); all.connect(d);   // each line hears the input, itself, and minus 2/N of them all: energy moves between the lines, none is added
-      d.connect(lp); lp.connect(bus, 0, i);
-      if (2 * i + 1 !== N) split.connect(out, i, (i > N / 2 ? i + 1 : i) & 1);   // left, right, (the middle line of an odd count only feeds the others,) left, right
-    }
-    out.connect(m.master);
-    return inp;
-  }
-  /* ROOM.ir = true builds the convolver the audio plan drew instead. Measured on the 60 s busy day it makes the whole engine cost
-     2.5 times today's (1.6 times with the lite impulse; the limit is 1.3), where the network stays inside. The network is also what
-     a browser without a working ConvolverNode gets. */
-  var ROOM = { ir: false };
-  function room(m) {
-    var c = m.ctx, inp;
-    m.conv = null;
-    if (ROOM.ir) {
-      try {
-        inp = gn(c, 1); m.conv = c.createConvolver(); m.conv.normalize = false; setRoom(m);
-        chain(inp, m.conv, bq(c, 'highpass', 250, 0.7), bq(c, 'lowpass', 7000, 0.7), m.master);
-        return inp;
-      } catch (e) { m.conv = null; }
-    }
-    try { return network(m); } catch (e2) { inp = gn(c, 1); inp.connect(echo(c, 0.23, 0.3, 0.5, m.master)); return inp; }   // neither kind of room on this browser: the old slap echo stands in
-  }
-  /* The band's own room (music only): the near walls of a small wooden room and nothing after them. A convolver with 2048 samples
+  /* The room, for the band, the effects and the far-off ambience alike: the near walls of a small wooden room and nothing after them. A convolver with 2048 samples
      (43 ms) of generated impulse: the first sound back after 3 ms, as dense as noise from the start (so nothing flutters or
      rings), gone within a tenth of a second, the top going first, nothing below 250 Hz, one channel. Pink noise sent at 1 comes
      back as loud as it did from the shared room, so a send here means what it meant there. 2048 and no more: one sample over
-     costs the convolver another, larger transform. It costs nothing while the music is silent. BAND.lv is the one knob: how loud
-     the walls are. (The seed is the flattest of 3000 tried: no sixth-octave band stands more than 1.8 dB above its neighbours.) */
-  var BAND = { lv: 0.8, t60: 0.12, n: 2048 };
+     costs the convolver another, larger transform. BAND.lv is the one knob: how loud the walls are for the band; BAND.fx is how
+     much of an effect's or the ambience's send reaches them (the SEND tables were written for a hall: at 0.16 the loudest
+     room, the shop bell's, sits 20 dB under its dry sound). There was a 1.3 s delay-network hall here for effects and
+     ambience; the owner heard it as over-reverb and its ring measured 35 dB over the median, so it went. (The seed is the flattest of 3000 tried: no sixth-octave band stands more than 1.8 dB above its neighbours.) */
+  var BAND = { lv: 0.8, fx: 0.16, t60: 0.12, n: 2048 };
   function bandRoom(m) {
     var c = m.ctx, sr = c.sampleRate, n = BAND.n, F = Math.round(sr * 0.01), k32 = 32000 / sr, buf = c.createBuffer(1, n, sr), d = buf.getChannelData(0), cv = c.createConvolver(), s = 2510, lp = 0, hp = 0, e = 0, i, t;
     function r() { s = (s * 1664525 + 1013904223) | 0; return (s >>> 0) / 4294967296; }
@@ -206,8 +138,8 @@
    *    music parts -> m.music (fader) -> m.tone (closes at night) -> m.duck -----------+
    *    effect -> its own gain (-> pan) -> m.sfx (fader) -----------------------------+-> m.master -> high-pass 45 Hz -> compressor -> soft clip -> out
    *    ambience -> m.amb (fader) -----------------------------------------------------+
-   *    sends -> m.sfxSend | m.ambSend (each follows its fader) -> m.rev -> the room (above) ------------------+
-   *    sends -> m.musSend (follows the music fader) -> m.band -> the band's own small room -------------------+ */
+   *    sends -> m.sfxSend | m.ambSend (each follows its fader) -> m.rev (BAND.fx) --+-> m.band -> the small room -+
+   *    sends -> m.musSend (follows the music fader) ---------------------------------+ */
   function makeMix(c) {
     var m = { ctx: c, live: 0, fx: 0, hard: HARD, grp: null, lastAt: {}, crowdT: -9, crowdN: 0, key: KEY, chord: TRIAD, minor: false, keyEnd: 0, bufs: {} }, len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0), i, x;
     for (i = 0; i < len; i++) d[i] = rnd() * 2 - 1;
@@ -223,12 +155,11 @@
     chain(m.master, bq(c, 'highpass', 45, 0.7), comp, clip, c.destination);
     m.sfx = gn(c, 1); m.music = gn(c, LV.music); m.tone = bq(c, 'lowpass', 16000, 0.4); m.duck = gn(c, 1); m.amb = gn(c, LV.amb);
     m.sfx.connect(m.master); tape(m); chain(m.tone, m.duck, m.master); m.amb.connect(m.master);
-    m.rev = room(m);
+    m.rev = gn(c, BAND.fx);
     m.sfxSend = twin(c, m.sfx); m.musSend = twin(c, m.music); m.ambSend = twin(c, m.amb);
     m.sfxSend.connect(m.rev); m.ambSend.connect(m.rev);
-    try { m.musSend.connect(m.band = bandRoom(m)); } catch (e) { /* no convolver on this browser: the band plays dry */ }
+    try { m.musSend.connect(m.band = bandRoom(m)); m.rev.connect(m.band); } catch (e) { /* no convolver on this browser: everything plays dry */ }
     m.sfxEcho = echo(c, 0.23, 0.3, 0.22, m.sfx);        // the audible repeat, for the few cues in REPEAT
-    m.musEcho = echo(c, 0.31, 0.32, 0.3, m.music);
     BAKE.on = true; pump();                             // a mixer exists, so there has been a gesture: baking may start
     return m;
   }
@@ -329,8 +260,7 @@
        need(name)         queue a set (again is free); true once it is baked.
        bakeAll()          bake every set now, in one go (offline renders and tests); returns the milliseconds it took.
      Slices are at most 6 ms unless one job alone is longer, 18 ms apart, and wait while a screen change is animating. If the first
-     set costs over 400 ms the device is slow: BAKE.lite goes true (later sets get make(true)) and a convolver room becomes short and
-     mono (the delay network is cheap enough to stay as it is). */
+     set costs over 400 ms the device is slow: BAKE.lite goes true (later sets get make(true)). */
   var BANK = {}, BAKE = { sets: {}, q: [], on: false, timer: 0, hold: 0, lite: false, first: -1, worst: 0, slices: 0 };
   function bake(name, make) { if (!BAKE.sets[name]) BAKE.sets[name] = { make: make, st: 0, ms: 0, inst: {} }; }
   function need(name) {
@@ -351,7 +281,7 @@
       if (!s.jobs.length) {
         s.st = 2; BAKE.q.shift();
         for (k in s.inst) BANK[k].ok = true;
-        if (BAKE.first < 0) { BAKE.first = s.ms; if (s.ms > 400) { BAKE.lite = true; if (mix && mix.conv) setRoom(mix); } }
+        if (BAKE.first < 0) { BAKE.first = s.ms; if (s.ms > 400) BAKE.lite = true; }
         continue;
       }
       t1 = ms();
@@ -425,13 +355,15 @@
   /* How much of each effect goes to the room (0..0.35), by name; fire() reads it (the effects fill it in below; a name not there
      gets 0.06). REPEAT: the only cues that still get the audible slap echo. */
   var SEND = {}, REPEAT = { megaphone: 1, whistle: 1 };
-  LV.fx = 0.77;   // every effect's level: the one number that moves all 86 against the music (a busy day at -18 LUFS)
+  LV.fx = 1.1;   // every effect's level: the one number that moves all 86 against the music (a busy day at -18 LUFS)
   /* What the music file and the tests build on (SS.Audio._.kit). */
-  var KIT = { LV: LV, BANK: BANK, BAKE: BAKE, SEND: SEND, REPEAT: REPEAT, gn: gn, bq: bq, os: os, nz: nz, pan: pan, chain: chain, echo: echo, mtof: mtof, ftom: ftom, noiseBuf: noiseBuf, impulse: impulse,
-    ROOM: ROOM, NET: NET, BAND: BAND, wet: wet, setKey: setKey, chordNote: chordNote, shape: shape, track: track, tone: tone, hiss: hiss, grain: grain, smp: smp, bell: bell, pluck: pluck, bake: bake, need: need, bank: bank, bakeAll: bakeAll };
+  var KIT = { LV: LV, BANK: BANK, BAKE: BAKE, SEND: SEND, REPEAT: REPEAT, gn: gn, bq: bq, os: os, nz: nz, pan: pan, chain: chain, echo: echo, mtof: mtof, ftom: ftom, noiseBuf: noiseBuf,
+    BAND: BAND, wet: wet, setKey: setKey, chordNote: chordNote, shape: shape, track: track, tone: tone, hiss: hiss, grain: grain, smp: smp, bell: bell, pluck: pluck, bake: bake, need: need, bank: bank, bakeAll: bakeAll };
   /* ------------------------------------------------------------------ *
    * The effects' own voices
    * ------------------------------------------------------------------ */
+  /** The wave of anything blown (a whistle, lips, a pea whistle): the band's wooden flute, a fundamental with five falling partials. Never a bare sine. */
+  function blown(m) { return m.blownW || (m.blownW = m.ctx.createPeriodicWave(new Float32Array(7), new Float32Array([0, 1, 0.36, 0.22, 0.07, 0.05, 0.02]))); }
   /** One oscillator playing short notes one after another (it never overlaps itself): glugs, twinkles, drips, a whistled tune, a brass line.
    *  notes: [[seconds after t, hz, length, level, glide to hz]...] in time order.
    *  o: { a: attack s, hold: part of each note held before it fades, flt: [type, f, q], vib: [hz, depth in hz] } */
@@ -439,7 +371,7 @@
     if (m.live > m.hard || !(g > 0) || !notes.length) return;
     o = o || NONE;
     var c = m.ctx, osc = c.createOscillator(), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, e = t, node = osc, i, n, s, a, lv, lfo;
-    osc.type = type;
+    if (type === 'blown') osc.setPeriodicWave(blown(m)); else osc.type = type;
     for (i = 0; i < notes.length; i++) {
       n = notes[i]; s = Math.max(t + n[0], e); e = s + n[2]; a = Math.min(o.a || 0.004, n[2] * 0.3); lv = g * (n[3] == null ? 1 : n[3]);
       fr.setValueAtTime(n[1], s);   // steps while the gain is shut
@@ -875,9 +807,8 @@
   /* The Golden Bell Parade */
   SFX.whistle = function (m, d, t) {   // a referee's pea whistle on the band's chord: a short blast, then a long one
     var f = cn(m, 41), L = [[0, f, 0.16], [0.24, f, 0.5]];
-    run(m, d, 'sine', t, L, 0.13, { a: 0.012, hold: 0.7, vib: [31, f * 0.055] });
-    run(m, d, 'sine', t, [[0, f * 2, 0.16], [0.24, f * 2, 0.5]], 0.015, { a: 0.012, hold: 0.7, vib: [31, f * 0.11] });
-    L.forEach(function (b) { hiss(m, d, 'bandpass', f, t + b[0], b[2], 0.1, { q: 4, a: 0.01, hold: b[2] * 0.6 }); });
+    run(m, d, 'blown', t, L, 0.13, { a: 0.012, hold: 0.7, vib: [27 + 8 * rnd(), f * 0.055] });
+    L.forEach(function (b) { hiss(m, d, 'bandpass', f * 1.6, t + b[0], b[2], 0.14, { q: 1.2, a: 0.01, hold: b[2] * 0.6 }); });   // the air round the pea, wide
   };
   SFX.goldbell = function (m, d, t) {   // the bell turns gold: a shimmering run up the chord to a bright double strike, an octave on top
     [0, 4, 7, 12, 16].forEach(function (k, i) { bell(m, d, t + i * 0.07, kn(m, 24 + k), 0.6, 0.09, TING); });
@@ -926,9 +857,10 @@
   SFX.ringend = function (m, d, t) { bell(m, d, t, kn(m, 31), 0.5, 0.1, TING); bell(m, d, t + 0.13, kn(m, 28), 0.7, 0.1, TING); };   // a special ring wears off: two tings stepping down
   SFX.itemget = function (m, d, t, v, o) {   // a limited item: a little reveal up the chord, longer and higher for the rarer ones
     var k = clamp(o.tier | 0, 0, 3), A = [0, 4, 7, 12, 16, 19, 24], n = 3 + Math.min(2, k), i;
-    for (i = 0; i < n; i++) pluck(m, d, kn(m, 24 + A[i + Math.min(k, 2)]), t + i * 0.07, 0.4, 0.16);
-    bell(m, d, t + 0.36, kn(m, 36 + A[Math.min(k, 2)]), 1, 0.12);
-    sparkle(m, d, t + 0.4, 4 + k * 3, 0.6);
+    var q = 1 - 0.07 * k;   // more notes, each a little softer: the rarest stays inside its tier
+    for (i = 0; i < n; i++) pluck(m, d, kn(m, 24 + A[i + Math.min(k, 2)]), t + i * 0.07, 0.4, 0.16 * q);
+    bell(m, d, t + 0.36, kn(m, 36 + A[Math.min(k, 2)]), 1, 0.12 * q);
+    sparkle(m, d, t + 0.4, 4 + k * 3, 0.6, 0.05 * q);
   };
   SFX.swap = function (m, d, t, v) { hiss(m, d, 'bandpass', 600 * v, t, 0.26, 0.4, { to: 2600 * v, q: 0.9, a: 0.1, noise: 'pink' }); SFX.pop(m, d, t + 0.24); };
   SFX.exchange = function (m, d, t, v) {   // the item flies into the bell, and it rings
@@ -955,6 +887,7 @@
   SFX.serve = function (m, d, t, v) {   // the cup set down on the counter
     tone(m, d, 'sine', 210 * v, t, 0.07, 0.3, { to: 140 * v, a: 0.003 });
     tone(m, d, 'triangle', (600 + 90 * rnd()) * v, t, 0.03, 0.08, { a: 0.002 });
+    tone(m, d, 'sine', 420 * v, t, 0.05, 0.14, { to: 300 * v, a: 0.003 });   // its octave: what a phone plays of the knock
   };
   SFX.yum = function (m, d, t, v, o) {   // delighted: "mm-mm!", two hummed notes going up, and a glint on the bar's chord
     var f = vox(o, v);
@@ -1008,11 +941,12 @@
      VAR: random spread of the cue's pitch v (default 0.05); it moves the unpitched layers and the voices, never a note (those snap to the key).
      GAP: least seconds between repeats (default 0.04). DUCK: seconds the music steps back; these are also the big cues the crowd rule lets through.
      SEND: how much goes to the room. */
-  var LEVEL = { latch: 0.433, tada: 0.886, neon: 0.536, welcome: 0.395, farewell: 0.587, pour: 0.503, error: 0.119, bell: 0.364, ding: 0.564, trombone: 0.538, fanfare: 0.521, win: 0.454, chaching: 0.728, chime: 0.661, thunder: 0.458, grumble: 0.107, low: 0.084, groceries: 0.854, truckbuy: 0.521, travel: 0.295, paint: 0.199, horn: 0.595, rent: 1.02, perfect: 0.397, nice: 0.401, franchise: 0.474, perk: 0.682, legend: 0.471, chapter: 0.385, parade: 0.607, goldbell: 0.393, cheer: 0.16, megaphone: 0.13, golden: 0.439, rainbow: 0.698, exchange: 0.319, click: 0.263, tab: 0.557, tick: 0.39, tally: 0.287, ice: 0.977, yum: 0.0777, pricey: 0.0687, sigh: 0.34, aww: 0.0739, meter: 0.596, open: 0.245, close: 0.283, whoosh: 0.442, coin: 0.397, tip: 0.666, ting: 0.683, squeeze: 0.455, squish: 0.6, pop: 0.409, hm: 0.106, chirp: 0.117, jingle: 1.23, spend: 0.528, blip: 0.332, streak: 0.607, crack: 0.78, shield: 0.78, loyal: 0.57, powerup: 0.933, dexroll: 0.23, brake: 0.284, plink: 0.551, rolloff: 0.314, mom: 0.886, equip: 0.409, nope: 0.548, whistle: 0.834, windchime: 1.09, friendly: 0.686, ringend: 1.26, itemget: 0.875, swap: 0.294, clink: 0.391, serve: 0.386, sour: 0.11, hi: 0.0935, news: 1.02, ready: 0.811, gust: 0.888, door: 0.251 };
+  var LEVEL = { latch: 0.433, tada: 0.886, neon: 0.536, welcome: 0.395, farewell: 0.587, pour: 0.464, error: 0.119, bell: 0.324, ding: 0.564, trombone: 0.538, fanfare: 0.521, win: 0.454, chaching: 0.728, chime: 0.661, thunder: 0.458, grumble: 0.107, low: 0.084, groceries: 0.854, truckbuy: 0.521, travel: 0.295, paint: 0.199, horn: 0.595, rent: 1.02, perfect: 0.397, nice: 0.401, franchise: 0.474, perk: 0.682, legend: 0.471, chapter: 0.385, parade: 0.607, goldbell: 0.393, cheer: 0.16, megaphone: 0.13, golden: 0.439, rainbow: 0.698, exchange: 0.319, click: 0.263, tab: 0.557, tick: 0.39, tally: 0.287, ice: 0.861, yum: 0.0777, pricey: 0.0687, sigh: 0.34, aww: 0.0739, meter: 0.596, open: 0.245, close: 0.283, whoosh: 0.442, coin: 0.397, tip: 0.614, ting: 0.683, squeeze: 0.455, squish: 0.6, pop: 0.409, hm: 0.106, chirp: 0.117, jingle: 1.23, spend: 0.528, blip: 0.332, streak: 0.573, crack: 0.78, shield: 0.78, loyal: 0.57, powerup: 0.933, dexroll: 0.21, brake: 0.284, plink: 0.551, rolloff: 0.314, mom: 0.886, equip: 0.409, nope: 0.548, whistle: 0.743, windchime: 1.09, friendly: 0.686, ringend: 1.26, itemget: 0.817, swap: 0.294, clink: 0.391, serve: 0.321, sour: 0.11, hi: 0.0935, news: 1.02, ready: 0.811, gust: 0.888, door: 0.251 };
   var VAR = { coin: 0.02, perk: 0.02, hm: 0.16, grumble: 0.14, chirp: 0.1, low: 0.1, yum: 0.1, sour: 0.1, pricey: 0.12, sigh: 0.1, aww: 0.12, hi: 0.08, cheer: 0.08 };
   var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25,
     paint: 0.25, equip: 0.08, rent: 0.2, mom: 1, horn: 0.6, travel: 1, perfect: 0.1, nice: 0.1, nope: 0.1, perk: 0.12, franchise: 1, legend: 2, chapter: 1, cheer: 0.3, ringend: 0.3, itemget: 0.2, swap: 0.2, goldbell: 1, parade: 2,
     tab: 0.05, clink: 0.12, ice: 0.12, serve: 0.06, yum: 0.5, sour: 0.5, pricey: 0.7, sigh: 0.9, aww: 0.7, hi: 1.2, news: 1, ready: 1, meter: 0.3, gust: 3, door: 0.2, brake: 0.2 };
+  var PRIO = {};   // a threat's tells (a Snatcher's warning, sneak, wind-up, grab, the dog's growl and bark): never refused by the cap or the crowd rule, and they do not duck the band
   var DUCK = { whistle: 0.6, tada: 0.6, fanfare: 1.6, win: 3.4, jingle: 0.9, chime: 1.1, trombone: 1.5, chaching: 0.5, groceries: 1.4, truckbuy: 2.8, franchise: 1.6, legend: 3.6, chapter: 2, perk: 0.4, parade: 2.4, goldbell: 0.8, golden: 0.8, rainbow: 0.8, ready: 0.6 };
   (function (S) { for (var a in S) S[a].split(' ').forEach(function (k) { SEND[k] = +a; }); })({
     0: 'click tab tick', 0.03: 'error serve nope brake', 0.05: 'open close tally blip whoosh pour ice squeeze squish meter spend paint swap', 0.08: 'pop equip latch door nice',
@@ -1043,9 +977,9 @@
 
   /** The guards every live effect passes (the offline tests use them too): a minimum gap per name, the voice cap, and the
    *  crowd rule: from the third effect landing inside the same 70 ms each one is quieter, and past the seventh they are
-   *  dropped. The big, rare cues (the ones that duck the music) always get through at full level. Returns true if it played. */
+   *  dropped. The big, rare cues (the ones that duck the music) and a threat's tells (PRIO) always get through at full level. Returns true if it played. */
   function cue(m, name, now, o) {
-    var big = DUCK[name], k = 1;
+    var big = DUCK[name] || PRIO[name], k = 1;
     if (!Object.prototype.hasOwnProperty.call(SFX, name) || now - (m.lastAt[name] || -9) < (GAP[name] || 0.04) || (m.fx > CAP && !big)) return false;
     if (now - m.crowdT > 0.07) { m.crowdT = now; m.crowdN = 0; }
     if (!big) { if (++m.crowdN > 7) return false; if (m.crowdN > 2) k = Math.sqrt(2 / m.crowdN); }
@@ -1055,151 +989,9 @@
     return true;
   }
 
-  /* ------------------------------------------------------------------ *
-   * Music: one sequencer in F major. Moods share the harmony and cross-fade
-   * by part (pad, chords, bass, lead, drums); the tempo glides between them.
-   * ------------------------------------------------------------------ */
-  var MOODS = {
-    title:   { bpm: 86,  swing: 0.16, dens: 0.42, busy: 0, strum: 0, pad: 1,   stab: 0,   bass: 0.7, lead: 0.75, drum: 0.4 },
-    prep:    { bpm: 96,  swing: 0.14, dens: 0.5,  busy: 0, strum: 2, pad: 0.6, stab: 0.7, bass: 0.8, lead: 0.7,  drum: 0.55 },
-    day:     { bpm: 112, swing: 0.1,  dens: 0.72, busy: 1, strum: 1, pad: 0.3, stab: 1,   bass: 1,   lead: 1,    drum: 1 },
-    results: { bpm: 74,  swing: 0.18, dens: 0.34, busy: 0, strum: 2, pad: 1,   stab: 0.5, bass: 0.6, lead: 0.6,  drum: 0.2 }
-  };
-  var PARTS = ['pad', 'stab', 'bass', 'lead', 'drum'];
-  var CH = { I: [0, 0], ii: [2, 1], iii: [4, 1], IV: [5, 0], V: [7, 0], vi: [9, 1] };   // [semitones above the tonic, minor]
-  var PROGS = [['I', 'vi', 'IV', 'V'], ['I', 'iii', 'IV', 'V'], ['vi', 'IV', 'I', 'V'], ['ii', 'V', 'I', 'vi'], ['IV', 'V', 'iii', 'vi'], ['I', 'IV', 'ii', 'V']];
-  var BASS_DAY = [1, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3, 0], BASS_EASY = [1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
-  var ARP = [0, 1, 2, 3, 2, 1, 2, 1];
-
-  function musicCreate(m, mood, seed) {
-    var c = m.ctx, mu = { m: m, mood: mood, bpm: 0, next: 0, step: 0, bar: 0, idx: 4, part: {}, lead: [], leadD: [], night: 0, fair: false, voice: 0, air: false,
-      rnd: SS.mulberry32 ? SS.mulberry32(seed || 20240607) : rnd };
-    PARTS.forEach(function (k) { mu.part[k] = gn(c, MOODS[mood][k]); });
-    chain(mu.part.pad, bq(c, 'lowpass', 1500, 0.5), m.music);
-    chain(mu.part.stab, pan(c, -0.3), m.music);
-    chain(mu.part.lead, pan(c, 0.25), m.music);
-    mu.part.lead.connect(m.musEcho);
-    mu.part.bass.connect(m.music); mu.part.drum.connect(m.music);
-    return mu;
-  }
-  /* How the hour and the place colour the day's tune: after dark the drums and strums step back, the pad comes up, the
-     tempo eases and the whole band sounds softer (the mixer's tone filter closes); at the carnival an organ doubles the lead. */
-  var HOUR = { pad: 0.55, stab: -0.4, bass: -0.1, lead: -0.2, drum: -0.55 };
-  function musicMood(mu, mood, t) {
-    mu.mood = mood;
-    musicTint(mu, mu.night, mu.fair, t);
-  }
-  function musicTint(mu, night, fair, t) {
-    var n = mu.mood === 'day' ? clamp(night || 0, 0, 1) : 0, M = MOODS[mu.mood];
-    mu.night = night || 0; mu.fair = !!fair;
-    PARTS.forEach(function (k) { mu.part[k].gain.setTargetAtTime(Math.max(0, M[k] + HOUR[k] * n), t, 0.5); });
-    mu.m.tone.frequency.setTargetAtTime(16000 - 12800 * n, t, 0.8);
-  }
-  /** A one-bar idea: w = how eagerly each 16th wants a note (lower plays first), d = melodic step taken there. */
-  function motif(r) {
-    var w = [], d = [], s;
-    for (s = 0; s < 16; s++) {
-      w[s] = r() / (s % 4 === 0 ? 1 : s % 2 === 0 ? 0.7 : 0.2);
-      d[s] = Math.round((r() + r() - 1) * 3);
-    }
-    return { w: w, d: d };
-  }
-  function snap(idx, rootPc, third) {                 // nearest pentatonic note that belongs to the chord
-    for (var k = 0, j, rel; k < 5; k++) {
-      j = idx + (k & 1 ? (k + 1) >> 1 : -(k >> 1));
-      if (j < 0 || j > 9) continue;
-      rel = (PENTA[j % 5] - rootPc + 12) % 12;
-      if (rel === 0 || rel === third || rel === 7) return j;
-    }
-    return idx;
-  }
-  function planBar(mu, M) {
-    var r = mu.rnd, b = mu.bar & 3, sec = mu.bar >> 2, c, rootN, third, i, s, idx, mot, last = -1, hit;
-    if (b === 0) {                                    // new four-bar phrase: home progression, then a detour, and so on
-      mu.prog = PROGS[sec & 1 ? 1 + Math.floor(r() * (PROGS.length - 1)) : 0];
-      if (!mu.motA || r() < 0.6) mu.motA = motif(r);
-      mu.motB = motif(r);
-      mu.rest = sec > 1 && !mu.rest && r() < 0.2;                 // now and then the lead sits a phrase out,
-      mu.thin = sec > 2 && r() < 0.15;                //   the drums drop back,
-      mu.voice = r() < 0.3 + 0.35 * (mu.night || 0) ? 1 : r() < 0.25 ? 2 : 0;   //   the lead is whistled (more so at night) or played on soft mallets instead of plucked,
-      mu.air = sec > 3 && !mu.air && sec - (mu.aired || 0) > 5 && r() < 0.4;     //   and every few minutes the band takes a breather: pad and bass alone
-      if (mu.air) { mu.aired = sec; mu.rest = mu.thin = true; }
-    }
-    c = CH[mu.prog[b]]; rootN = KEY + c[0]; third = c[1] ? 3 : 4;
-    mu.bassN = 41 + (rootN - 41) % 12;
-    i = 48 + (rootN - 48) % 12;
-    mu.padN = [i, i + 7, i + 12 + third, i + (c[1] ? 19 : 14)];
-    mu.stabN = [0, third, 7].map(function (x) { return 60 + (rootN + x) % 12; }).sort(function (p, q) { return p - q; });
-    mu.stabN.push(mu.stabN[0] + 12);
-    mu.pickup = r() < 0.35; mu.kx = r() < 0.3; mu.fill = b === 3 && r() < 0.6;
-    mot = b === 2 ? mu.motB : mu.motA; idx = mu.idx;
-    for (s = 0; s < 16; s++) {
-      mu.lead[s] = 0;
-      hit = b === 3 && s >= 8 ? s === 8 : mot.w[s] < M.dens;      // the phrase ends on a held note, then breathes
-      if (mu.rest || !hit) continue;
-      i = mot.d[s];
-      idx = clamp(idx + ((idx > 6 && i > 0) || (idx < 3 && i < 0) ? -i : i), 0, 9);      // turns back toward the middle of its range
-      if (s % 8 === 0) idx = snap(idx, c[0], third);
-      mu.lead[s] = KEY + 12 + 12 * Math.floor(idx / 5) + PENTA[idx % 5];
-      if (last >= 0) mu.leadD[last] = Math.min(6, s - last);
-      last = s;
-    }
-    if (last >= 0) mu.leadD[last] = b === 3 ? 8 : Math.min(6, 16 - last);
-    mu.idx = idx;
-  }
-  function strum(mu, t, up, g) {
-    for (var i = 0, n = up ? 3 : 4; i < n; i++) tone(mu.m, mu.part.stab, 'triangle', mtof(mu.stabN[up ? 3 - i : i]), t + i * 0.013, 0.24, g);
-  }
-  function kick(m, d, t, g) { tone(m, d, 'sine', 150, t, 0.2, g, { to: 52, glide: 0.1, a: 0.004 }); }
-  function shaker(m, d, t, g) { hiss(m, d, 'highpass', 6000, t, 0.05, g); }
-  function musicStep(mu, t) {
-    var m = mu.m, M = MOODS[mu.mood], P = mu.part, s = mu.step, r = mu.rnd, i, n;
-    var hot = paradeOn && mu.mood === 'day';                 // the parade: the music marches, with a snare and a looping brass call
-    var want = M.bpm * (mu.mood === 'day' ? (1 + 0.07 * (speed() - 1)) * (1 - 0.1 * (mu.night || 0)) : 1) * (hot ? 1.08 : 1);
-    mu.bpm = mu.bpm ? mu.bpm + (want - mu.bpm) * 0.12 : want;
-    var sd = 15 / mu.bpm, at = t + (s & 1 ? sd * M.swing : 0), bar = sd * 16, vel = 0.85 + 0.3 * r();
-    if (s === 0) {
-      planBar(mu, M);
-      m.musEcho.time.setTargetAtTime(sd * 3, t, 0.2);                                         // echo on the dotted eighth
-      if (M.pad > 0.05) for (i = 0; i < 4; i++) tone(m, P.pad, 'triangle', mtof(mu.padN[i]), t, bar + 0.6, 0.09, { a: bar * 0.3, hold: bar * 0.45 });
-    }
-    n = hot ? (s % 4 ? 0 : s % 8 ? 2 : 1) : (M.busy ? BASS_DAY : BASS_EASY)[s];   // the parade's tuba: root, fifth, root, fifth
-    if (s === 14 && !M.busy && mu.pickup) n = 2;
-    if (n) {
-      i = mtof(mu.bassN + (n === 2 ? 7 : n === 3 ? 12 : 0));
-      tone(m, P.bass, 'triangle', i, at, sd * (M.busy ? 2.6 : 5), 0.26 * vel, { a: 0.012 });
-      tone(m, P.bass, 'sine', i * 2, at, sd * (M.busy ? 2 : 3.5), 0.1 * vel, { a: 0.012 });   // an octave up, so small speakers still hear the bass line
-    }
-    if (M.strum === 1 && !(mu.air && !hot)) {         // sunny off-beat strums (the fair's oom-pah keeps every one)
-      if (s === 4 || s === 12) strum(mu, at, 0, 0.13);
-      else if ((s === 6 || s === 10 || s === 14) && r() < (mu.fair ? 0.9 : 0.55)) strum(mu, at, 1, 0.08);
-    } else if (M.strum === 2 && !(s & 1)) tone(m, P.stab, 'triangle', mtof(mu.stabN[ARP[s >> 1]]), at, sd * 3.5, 0.14 * vel);
-    n = mu.lead[s];
-    if (n) {
-      i = Math.max(0.24, mu.leadD[s] * sd * 1.1);
-      if (mu.voice === 1) tone(m, P.lead, 'sine', mtof(n), at, i, 0.22 * vel, { a: 0.03, hold: i * 0.45, vib: [5.5, mtof(n) * 0.006] });
-      else if (mu.voice === 2) { tone(m, P.lead, 'sine', mtof(n + 12), at, Math.min(i, 0.5), 0.2 * vel, { a: 0.004 }); tone(m, P.lead, 'sine', mtof(n + 24), at, 0.12, 0.05 * vel, { a: 0.004 }); }
-      else pluck(m, P.lead, mtof(n), at, i, 0.27 * vel);
-      if (mu.fair && mu.mood === 'day') tone(m, P.lead, 'square', mtof(n + 12), at, i * 0.8, 0.03 * vel, { a: 0.03, hold: i * 0.4, flt: ['lowpass', 1700, 0.6], vib: [5.5, 4] });
-    }
-    if (hot && s === 0 && !(mu.bar & 3)) hiss(m, P.drum, 'highpass', 5200, at, 0.9, 0.09, { a: 0.004 });   // a cymbal opens each phrase of the march
-    if (hot && MARCH[s]) tone(m, P.lead, 'sawtooth', mtof(mu.stabN[MARCH[s] - 1] + 12), at, sd * (s === 12 ? 3.4 : 1.4), 0.07 * vel, { a: 0.015, hold: sd * 0.6, flt: ['lowpass', 2000, 0.8] });
-    if (M.busy && (!mu.thin || hot)) {
-      if (s === 0 || s === 8 || (s === 10 && mu.kx) || (hot && s % 4 === 0)) kick(m, P.drum, at, 0.3);
-      if (hot && !(s & 1)) snare(m, P.drum, at, s % 4 ? 0.07 : 0.12);
-      if (s === 4 || s === 12) { hiss(m, P.drum, 'bandpass', 1900, at, 0.1, 0.22, { q: 1.2 }); tone(m, P.drum, 'triangle', 330, at, 0.05, 0.1, { to: 200 }); }
-      if (!(s & 1)) shaker(m, P.drum, at, s % 4 === 2 ? 0.1 : 0.055);
-      else if ((mu.fill && s > 11) || r() < 0.2) shaker(m, P.drum, at, 0.035);
-    } else {
-      if (s === 0 || (s === 8 && mu.mood === 'prep')) kick(m, P.drum, at, 0.24);
-      if (s % 4 === 2) shaker(m, P.drum, at, 0.07);
-      if (s === 12 && mu.mood !== 'title') tone(m, P.drum, 'sine', 820, at, 0.06, 0.12);      // wood block
-    }
-    mu.step = (s + 1) & 15;
-    if (!mu.step) mu.bar++;
-    mu.next = t + sd;
-  }
-  function musicRun(mu, until) { while (mu.next < until) musicStep(mu, mu.next); }
+  /* The music is js/music.js: it finds this engine's mixer after the first gesture, runs its own timer and installs its test hooks
+     (musicCreate, musicMood, musicTint, musicRun, musicTheme, parade, themes, band) on SS.Audio._. Without that file there is no music. */
+  var MOODS = { title: 1, prep: 1, day: 1, results: 1 };
 
   /* ------------------------------------------------------------------ *
    * Ambience: five places, the weather and the hour.
@@ -1523,9 +1315,8 @@
   /* ------------------------------------------------------------------ *
    * Live engine
    * ------------------------------------------------------------------ */
-  var ctx = null, mix = null, mus = null, amb = null;
-  var paradeOn = false, rings = {};
-  var MARCH = [1, 0, 0, 1, 2, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0];      // the band's call each bar: chord notes (1 = lowest), dotted like a march
+  var ctx = null, mix = null, amb = null;
+  var rings = {};
   var mood = 'title', tabAt = 0, combo = 0, lastSale = -9, lastDeal = -9, ticks = 0, warned = false;
 
   function levels() {
@@ -1539,15 +1330,7 @@
     if (!mix || ctx.state !== 'running') return;
     try {
       var now = ctx.currentTime, on = setting('sfx');
-      if (setting('music')) {
-        if (mus.next < now) mus.next = now + 0.05;
-        musicRun(mus, now + 0.25);
-      }
-      if (ticks++ % 6 === 0) {
-        var T = ambTargets();
-        ambSet(amb, on ? T : NONE, now);
-        musicTint(mus, T.night, T.place === 'carnival', now);
-      }
+      if (ticks++ % 6 === 0) ambSet(amb, on ? ambTargets() : NONE, now);
       if (on) ambRun(amb, now, now + 0.25);
     } catch (e) {
       if (!warned) { warned = true; if (root.console) console.error('[SS.Audio] scheduler', e); }
@@ -1560,14 +1343,13 @@
       try {
         ctx = new AC(); mix = makeMix(ctx);
         if (SS.state && MOODS[SS.state.phase]) mood = SS.state.phase;
-        mus = musicCreate(mix, mood, Date.now() & 0xffffff);
         amb = ambCreate(mix);
         mix.music.gain.value = setting('music') ? LV.music : 0;
         mix.sfx.gain.value = setting('sfx') ? 1 : 0;
         mix.amb.gain.value = setting('sfx') ? LV.amb : 0;
       } catch (e) {                                     // a broken Web Audio build: stay silent for good
         try { ctx.close(); } catch (e2) { /* never opened */ }
-        ctx = mix = mus = amb = null; AC = null; return;
+        ctx = mix = amb = null; AC = null; return;
       }
       setInterval(tick, 80);
     }
@@ -1699,10 +1481,10 @@
   // the Golden Bell Parade, the special rings and the limited items
   say('parade:ready', 'goldbell');
   on('parade:missed', function () { play('low'); });
-  on('parade:start', function () { paradeOn = true; play('parade'); });
+  say('parade:start', 'parade');
   on('parade:group', function (p) { play('chirp', who(p)); });
   on('parade:serve', function (p) { play('cheer', { x: p && p.c && p.c.x }); });
-  on('parade:end', function () { paradeOn = false; play('fanfare'); });
+  say('parade:end', 'fanfare');
   var RING_SFX = { megaphone: 'megaphone', chime: 'windchime', rainbow: 'rainbow', friend: 'friendly', golden: 'golden' };
   on('ring:special', function (p) { rings[p.id] = true; if (RING_SFX[p.id]) play(RING_SFX[p.id], { delay: 0.35 }); });   // after the bell itself
   on('ring:end', function (p) { rings[p.id] = false; play('ringend'); });
@@ -1720,11 +1502,10 @@
   say('groceries', 'groceries');
   on('toast', function (p) { play('blip', { kind: p.kind }); });
   on('phase', function (p) {
-    if (p.to !== 'day') { paradeOn = false; rings = {}; }
+    if (p.to !== 'day') rings = {};
     if (!MOODS[p.to] || p.to === mood) return;
     mood = p.to;
     play('whoosh');
-    if (mus) musicMood(mus, mood, ctx.currentTime);
   });
   on('settings', levels);
   on('pause', levels);
@@ -1778,22 +1559,26 @@
     osc.start(t); osc.stop(e + 0.02);
     track(m, osc, amp);
   }
-  /** Somebody whistling, not a machine: each note is scooped up into, the pitch wavers unevenly once the note is held (no two
-   *  wavers alike), and the breath is heard in it.   notes: [[seconds after t, hz, length, level]...]   air: how breathy, 0..1 */
+  /** Somebody whistling, not a machine: the band's blown wave (never a bare sine), the breath heard in it and loudest as each
+   *  note speaks, a slide only into a note that follows a silence, each note a few cents off, and a waver that comes late in
+   *  a held note and is never twice the same.   notes: [[seconds after t, hz, length, level]...]   air: how breathy, 0..1 */
   function whis(m, d, t, notes, g, air) {
     if (m.live > m.hard || !(g > 0) || !notes.length) return;
-    var c = m.ctx, osc = os(c, 'sine', 880), src = nz(m), bp = bq(c, 'bandpass', 880, 6), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, e = t, up = 1, i, n, s, f, x, lv;
+    var c = m.ctx, osc = c.createOscillator(), src = nz(m), bp = bq(c, 'bandpass', 3000, 0.6), ng = gn(c, air), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, e = -1, up = 1, i, n, s, f, x, lv;
+    osc.setPeriodicWave(blown(m));
     for (i = 0; i < notes.length; i++) {
-      n = notes[i]; s = Math.max(t + n[0], e); e = s + n[2]; f = n[1]; lv = g * (n[3] == null ? 1 : n[3]) * (0.85 + 0.15 * rnd());
-      fr.setValueAtTime(f * (0.965 + 0.015 * rnd()), s); fr.exponentialRampToValueAtTime(f, s + 0.05);
-      for (x = s + 0.15; x < e - 0.04; x += 0.075 + 0.04 * rnd()) fr.linearRampToValueAtTime(f * (1 + (up = -up) * (0.002 + 0.007 * rnd())), x);
-      bp.frequency.setValueAtTime(f, s);
+      n = notes[i]; s = Math.max(t + n[0], e); f = n[1] * (1 + 0.004 * (rnd() - 0.5)); lv = g * (n[3] == null ? 1 : n[3]) * (0.8 + 0.2 * rnd());
+      fr.setValueAtTime(s - e > 0.03 ? f * (0.975 + 0.015 * rnd()) : f, s); fr.exponentialRampToValueAtTime(f, s + 0.045);
+      e = s + n[2];
+      for (x = s + 0.26 + 0.1 * rnd(); x < e - 0.04; x += 0.07 + 0.06 * rnd()) fr.linearRampToValueAtTime(f * (1 + (up = -up) * (0.002 + 0.006 * rnd())), x);
+      bp.frequency.setValueAtTime(Math.min(6000, f * 2.5), s);
+      ng.gain.setValueAtTime(air * (2 + 2 * rnd()), s); ng.gain.setTargetAtTime(air, s + 0.01, 0.03);
       p.setValueAtTime(0, s);
       p.linearRampToValueAtTime(lv, s + Math.min(0.04, n[2] * 0.3));
-      p.linearRampToValueAtTime(lv * 0.9, s + n[2] * 0.6);
+      p.linearRampToValueAtTime(lv * (0.8 + 0.25 * rnd()), s + n[2] * 0.6);
       p.linearRampToValueAtTime(0, e);
     }
-    chain(osc, amp, d); chain(src, bp, gn(c, 6 * air), amp);
+    chain(osc, amp, d); chain(src, bp, ng, amp);
     osc.start(t); osc.stop(e + 0.02); src.start(t, rnd() * 1.9); src.stop(e + 0.02);
     track(m, osc, amp);
   }
@@ -2051,10 +1836,11 @@
   function kz(m, d, t, fig, u, g) { buzz(m, d, t, fig.map(function (n) { var f = kn(m, n[0]); return [n[1] * u, f * 0.94, n[2] * u * 0.82, 1, f]; }), g, KZ(m), NY); }
   function nyeh(m, d, t, notes, o) { buzz(m, d, t, notes, 0.3, KZ(m), o || NY); }
   function oom(m, d, t, notes) { run(m, d, 'triangle', t, notes, 0.12, { a: 0.012, hold: 0.5, flt: ['lowpass', 900, 0.7] }); }   // his tuba
-  SFX.samarrive = function (m, d, t) {   // Sour Sam sets up across the street: his crate thumps down, the slate clacks against it, and the kazoo says who is here
+  SFX.samarrive = function (m, d, t, v, o) {   // Sour Sam sets up across the street: his crate thumps down, the slate clacks against it, and one squawk of the kazoo says who is here
     tone(m, d, 'triangle', 150, t, 0.12, 0.5, { to: 80, a: 0.004 });
     pats(m, d, t, [[0, 1, 500, 0.06], [0.28, 0.7, 1900, 0.03]], 0.4, { q: 2 });
-    kz(m, d, t + 0.5, SOUR, 0.1, 0.3);
+    if (o && o.tune) kz(m, d, t + 0.5, SOUR, 0.1, 0.3);   // (only when no band is playing: the band takes up his tune itself)
+    else nyeh(m, d, t + 0.5, [[0, kn(m, 12), 0.22, 1, kn(m, 18), kn(m, 12)]]);
   };
   SFX.samsour = function (m, d, t, v) { nyeh(m, d, t, [[0, kn(m, 5) * v, 0.2, 1, kn(m, 4) * v, kn(m, 0) * v]]); };   // his everyday face: a low "hmph"
   SFX.samsmug = function (m, d, t, v, o) {   // "heh-heh" (o.n 1: one "heh", when somebody picks his stand over yours)
@@ -2148,13 +1934,14 @@
   };
 
   /* Their rows in the per-effect tables. NEWLEVEL is set from the offline table like LEVEL (a name already in LEVEL keeps the value there). */
-  var NEWLEVEL = { phoneUp: 0.189, appOpen: 0.3, appBack: 0.3, toss: 0.784, pant: 0.525, whine: 0.21, yip: 0.241, dogsigh: 0.762, dogpet: 0.375, dogtag: 0.54, racsneak: 0.634, gullsneak: 0.367, foxsneak: 0.434, samsour: 0.921, samsmug: 0.594, samsulk: 0.577, samwha: 0.548, samhappy: 0.318, samcoin: 0.411, samchalk: 0.623, samscore: 0.444, squeezer: 0.337, potcoin: 0.52, potpour: 0.767, potback: 0.395, racwarn: 0.476, gullwarn: 0.461, foxwarn: 0.791, racaway: 1.04, gullaway: 0.613, foxaway: 0.832, growl: 0.393, racwind: 1.1, gullwind: 0.546, foxwind: 0.579, racgrab: 1.07, gullgrab: 1.09, foxgrab: 1.06, racshoo: 0.551, gullshoo: 0.501, foxshoo: 0.646, raccaught: 1.01, gullcaught: 0.892, foxcaught: 0.927, bark: 0.686, dogsit: 0.462, dogpaw: 0.655, dogroll: 0.742, dogstay: 0.801, doggrad: 0.429, dogget: 0.609, samarrive: 0.555, sammascot: 1.11, samsale: 1.04, samsign: 0.901, samjingle: 0.681, graduate: 0.548, showdown: 0.575, showwin: 0.447, showlose: 0.94, samjoin: 0.546 };
+  var NEWLEVEL = { phoneUp: 0.189, appOpen: 0.3, appBack: 0.3, toss: 0.732, pant: 0.525, whine: 0.21, yip: 0.241, dogsigh: 0.762, dogpet: 0.375, dogtag: 0.504, racsneak: 0.634, gullsneak: 0.367, foxsneak: 0.434, samsour: 0.921, samsmug: 0.594, samsulk: 0.577, samwha: 0.548, samhappy: 0.318, samcoin: 0.411, samchalk: 0.623, samscore: 0.444, squeezer: 0.337, potcoin: 0.52, potpour: 0.767, potback: 0.395, racwarn: 0.476, gullwarn: 0.461, foxwarn: 0.791, racaway: 0.938, gullaway: 0.613, foxaway: 0.832, growl: 0.393, racwind: 1.1, gullwind: 0.546, foxwind: 0.579, racgrab: 1.07, gullgrab: 1.09, foxgrab: 1.06, racshoo: 0.551, gullshoo: 0.501, foxshoo: 0.646, raccaught: 1.01, gullcaught: 0.892, foxcaught: 0.927, bark: 0.686, dogsit: 0.462, dogpaw: 0.655, dogroll: 0.742, dogstay: 0.801, doggrad: 0.429, dogget: 0.609, samarrive: 0.555, sammascot: 1.11, samsale: 1.04, samsign: 0.901, samjingle: 0.681, graduate: 0.548, showdown: 0.575, showwin: 0.447, showlose: 0.94, samjoin: 0.546 };
   (function (add, k) {
     for (k in NEWLEVEL) if (LEVEL[k] == null) LEVEL[k] = NEWLEVEL[k];
     add(VAR, { pant: 0.1, whine: 0.08, dogsigh: 0.1, samsour: 0.03, samsmug: 0.03, samsulk: 0.03, samwha: 0.03, samcoin: 0.08, toss: 0.1 });
     add(GAP, { toss: 0.1, potcoin: 0.5, potpour: 2, potback: 0.5, bark: 0.2, growl: 2, yip: 0.5, pant: 2, whine: 1.5, dogsigh: 4, dogpet: 1.2, dogtag: 0.5, dogget: 2, graduate: 2, samarrive: 3, samsour: 0.8, samsmug: 0.4, samsulk: 0.8, samwha: 0.8, samhappy: 0.8, samcoin: 0.5, samchalk: 1, samscore: 1, showdown: 5, showwin: 3, showlose: 3, samjoin: 3, phoneUp: 0.2, appOpen: 0.08, appBack: 0.08, squeezer: 0.6 });
-    'rac gull fox'.split(' ').forEach(function (a) { 'warn sneak wind grab away caught shoo'.split(' ').forEach(function (b) { GAP[a + b] = 0.5; VAR[a + b] = 0.09; }); DUCK[a + 'wind'] = 0.5; DUCK[a + 'grab'] = 0.4; });   // the tell and the grab always get through, and the band steps back for them
+    'rac gull fox'.split(' ').forEach(function (a) { 'warn sneak wind grab away caught shoo'.split(' ').forEach(function (b) { GAP[a + b] = 0.5; VAR[a + b] = 0.09; if (b !== 'away') PRIO[a + b] = 1; }); DUCK[a + 'wind'] = 0.5; DUCK[a + 'grab'] = 0.4; });   // the tell and the grab always get through, and the band steps back for them
     'dogsit dogpaw dogroll dogstay doggrad sammascot samsale samsign samjingle'.split(' ').forEach(function (a) { GAP[a] = 1; });
+    PRIO.growl = PRIO.bark = 1;
     add(DUCK, { dogget: 1.6, graduate: 2.5, samarrive: 1.4, showdown: 3.1, showwin: 2.3, showlose: 2.2, samjoin: 2.3 });
     (function (S) { for (var a in S) S[a].split(' ').forEach(function (n) { SEND[n] = +a; }); })({
       0: 'phoneUp appOpen appBack samchalk samscore', 0.03: 'toss pant dogtag samcoin potcoin potpour potback racsneak gullsneak foxsneak',
@@ -2167,7 +1954,7 @@
   var SNK = { raccoon: 'rac', gull: 'gull', fox: 'fox' }, snSide = 0, samAt = -9e9, hehAt = -9e9, endAt = -9e9, idle = 0, whAt = 0, potArt = 0, potFill = 0;
   function still() { return !!(SS.reduced && SS.reduced()); }
   function near(dx) { return SS.W && SS.W.STAND_X != null ? SS.W.STAND_X + dx : null; }   // a spot at the stand (the pot +81, the dog's bed +104), for the pan
-  function hush() { if (mix && mix.held) { mix.held.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mix.held = null; } }
+  function hush() { clearTimeout(windT); if (mix && mix.held) { mix.held.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mix.held = null; } }
   function sn(p, what, o) {                             // a Snatcher's sound, from where it is
     var s = SS.Sim && SS.Sim.snatcherInfo && SS.Sim.snatcherInfo();
     o = o || {};
@@ -2189,9 +1976,20 @@
   });
   on('snatcher:sneak', function (p) {
     var Q = SS.DATA && SS.DATA.snatch, K = Q && Q.kinds && Q.kinds[p.kind];
-    if (!still()) sn(p, 'sneak', { duration: K ? Q.enter / K.speed * 0.86 : 0 });   // the last stretch belongs to the wind-up
+    var len = K ? Q.enter / K.speed : 0, w = WIND[p.kind] || 0.45;
+    if (!still()) sn(p, 'sneak', { duration: len * 0.86 });   // the last stretch belongs to the wind-up
+    clearTimeout(windT);
+    if (!windArt && len > w) windT = setTimeout(function () {
+      var s = SS.Sim && SS.Sim.snatcherInfo && SS.Sim.snatcherInfo();
+      if (s && s.id === p.id && s.phase === 'sneak' && !SS.paused) wind(p, w);
+    }, (len - w) * 1000);
   });
-  on('snatcher:windup', function (p) { hush(); sn(p, 'wind', { duration: p.len }); });
+  /* The wind-up is the art's to call ('snatcher:windup', with its length). Until the art has ever done so, it is timed here from
+     the sneak: the sneak's length is known, and the wind-up is its last 0.65 / 0.35 / 0.45 s by kind (master plan N20).
+     shortcut: a wall-clock timer, so a pause inside the sneak drops the sound; goes when actors-npc.js emits the event. */
+  var WIND = { raccoon: 0.65, gull: 0.35, fox: 0.45 }, windArt = 0, windT = 0;
+  function wind(p, len) { hush(); sn(p, 'wind', { duration: len }); }
+  on('snatcher:windup', function (p) { windArt = 1; clearTimeout(windT); wind(p, p.len); });
   on('snatcher:grab', function (p) { var k = p.loot / (SS.state && SS.state.price || 1); hush(); sn(p, 'grab', { n: k > 3 ? 3 : k > 1 ? 2 : 1 }); });
   on('snatcher:escape', function (p) { sn(p, 'away'); });
   on('snatcher:caught', function (p) { sn(p, 'caught', { gain: p.by === 'close' ? 0.6 : 1 }); });
@@ -2212,7 +2010,7 @@
   on('dog:graduate', function () { play('graduate', { delay: 0.62 }); });   // after the fifth lesson's drum roll
   var SAMMOOD = { sour: 'samsour', smug: 'samsmug', sulking: 'samsulk', shocked: 'samwha', happy: 'samhappy' };
   function sam(name, o) { o = o || {}; o.x = SS.W && SS.W.SAM_X; play(name, o); }   // from his side of the street
-  on('sam:arrive', function () { samAt = ms(); sam('samarrive', { delay: 0.5 }); });
+  on('sam:arrive', function () { samAt = ms(); sam('samarrive', { delay: 0.5, tune: !(SS.Audio._.themes && setting('music')) }); });
   on('sam:mood', function (p) { if (SAMMOOD[p.mood]) sam(SAMMOOD[p.mood]); });
   on('sam:price', function () { sam('samchalk'); });
   on('sam:sale', function () { sam('samcoin'); });
@@ -2240,8 +2038,8 @@
     unlock: unlock,
     play: play,
     /* test hooks: render any of this through an OfflineAudioContext */
-    _: { makeMix: makeMix, fire: fire, cue: cue, names: Object.keys(SFX), moods: Object.keys(MOODS), musicCreate: musicCreate, musicMood: musicMood, musicTint: musicTint, parade: function (on) { paradeOn = !!on; },
-      musicRun: musicRun, ambCreate: ambCreate, ambSet: ambSet, ambRun: ambRun, ambTargets: ambTargets, layers: Object.keys(LAYER), state: function () { return { ctx: ctx, mix: mix, mus: mus, amb: amb }; },
+    _: { makeMix: makeMix, fire: fire, cue: cue, names: Object.keys(SFX), moods: Object.keys(MOODS),
+      ambCreate: ambCreate, ambSet: ambSet, ambRun: ambRun, ambTargets: ambTargets, layers: Object.keys(LAYER), state: function () { return { ctx: ctx, mix: mix, amb: amb }; },
       kit: KIT, bakeAll: bakeAll }
   };
 })();

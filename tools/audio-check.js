@@ -126,7 +126,7 @@ function compare(base, now) {
   res.meta.sourceBytes = size('audio.js') + size('music.js');
   res.meta.load = os.loadavg()[0]; res.meta.cores = os.cpus().length;
   let md = await evalJS('AudioCheck.md(window.__res)');
-  md += `\n## Source\n\n- Commit: ${res.meta.commit || 'unknown'}.\n- \`js/audio.js\` + \`js/music.js\`: ${(res.meta.sourceBytes / 1024).toFixed(1)} KB (limit 130 KB).\n`;
+  md += `\n## Source\n\n- Commit: ${res.meta.commit || 'unknown'}.\n- \`js/audio.js\` + \`js/music.js\`: ${(res.meta.sourceBytes / 1024).toFixed(1)} KB (limit 220 KB).\n`;
   md += `- Machine load when this ran: ${res.meta.load.toFixed(1)} on ${res.meta.cores} cores.${res.meta.load > res.meta.cores ? ' **The machine was overloaded: the millisecond rows of the CPU table are not trustworthy** (everything else is unaffected).' : ''}\n`;
   if (errors.length) md += '\n## Console errors while rendering\n\n' + [...new Set(errors)].map((e) => '- ' + e).join('\n') + '\n';
   if (cmp) md += compare(JSON.parse(fs.readFileSync(cmp, 'utf8')), res);

@@ -5,7 +5,7 @@
  *   Instruments  a few people in a small wooden room. Porch guitar, ukulele, small harp and soft bass (plucked strings), felt
  *                piano, kalimba, music box, glockenspiel and a brush kit are computed once into samples, a few milliseconds at a
  *                time after the first gesture (kit.bake); until one is ready a plain stand-in plays, so there is never a silent
- *                note. The blown ones are played live, one breath a note (blow): wooden flute, melodica, the low flutes that
+ *                note. The blown ones are played live, one breath a note (blow): wooden flute, the low flutes that
  *                hold a chord, and the carnival's accordion and calliope, the tuba and Sour Sam's kazoo.
  *   The score    13 themes written out below (TH), around one tune, the Lemon Theme (CALL / ANS). Notation: 'pitch/length',
  *                length in sixteenths, '-' a rest, '|' a bar line; one chord a bar, two split it in half.
@@ -53,11 +53,11 @@
   };
   var RAINLEAD = { street: 'piano', park: 'kalimba', beach: 'guitar', downtown: 'harp', carnival: 'mbox' };
   var TH = {
-    title: { name: 'Squeeze Street (the Lemon Theme)', key: 'F', bpm: 72, bar: 16, lv: 0.54, dyn: '6666677666666766',
+    title: { name: 'Squeeze Street (the Lemon Theme)', key: 'F', bpm: 72, bar: 16, lv: 0.67, dyn: '6666677666666766',
       ch: 'Fmaj7 | Bbmaj7 | Dm7 Gm7 | C9sus4 F | Bbmaj7 | Am7 Dm7 | Gm7 | C7sus4 C7 | Dm7 | Bbmaj7 | F/A | C/E | Dm7 | Bbmaj7 | Gm7 C7 | Fadd9',
       mel: 'C5/6 A4/2 D5/2 C5/4 F5/2 | D5/6 C5/2 A4/8 | C5/6 A4/2 D5/2 C5/4 G4/2 | A4/6 G4/2 F4/8 | F5/6 D5/2 G5/2 F5/4 Bb5/2 | G5/6 E5/2 D5/8 | Bb4/2 D5/2 F5/4 E5/2 D5/2 C5/4 | G4/6 A4/2 C5/6 -/2 | ' +
         'A4/4 D5/8 C5/4 | A4/4 Bb4/2 A4/2 F4/8 | A4/4 C5/8 A4/4 | G4/12 -/4 | A4/4 D5/8 F5/4 | F5/4 E5/2 D5/2 C5/8 | Bb4/4 D5/4 C5/4 G4/4 | A4/2 G4/2 F4/12',
-      arr: function (b) { return { lead: b < 8 ? 'piano' : 'guitar', comp: 'arp', ci: 'guitar', bass: b >= 2 && 'half', bv: 2.9, perc: b >= 8 && P.title, harp: b >= 8 && ROLL, dbl: b >= 4 && b < 8 && ['mbox', 12, 0.5] }; } },
+      arr: function (b) { return { lead: b < 8 ? 'piano' : 'guitar', comp: 'arp', ci: 'guitar', bass: b >= 2 && 'half', bv: 2.3, perc: b >= 8 && P.title, harp: b >= 8 && ROLL, dbl: b >= 4 && b < 8 && ['mbox', 12, 0.5] }; } },
     prep: { name: 'Kettle On', key: 'C', bpm: 88, bar: 16, lv: 0.84, dyn: '6666667656667876', sw: 0.12,
       ch: 'Cmaj7 | Am7 | Fmaj7 | G7sus4 G7 | Cmaj7 | Am7 | Dm7 G7 | C6 | Fmaj7 | Em7 | Dm7 | G7 | Fmaj7 | Em7 A7 | Dm7 G7sus4 | C',
       mel: '-/4 E5/2 G5/2 E5/4 D5/2 C5/2 | E5/8 -/4 C5/2 D5/2 | -/4 E5/2 F5/2 E5/4 C5/2 A4/2 | D5/8 B4/4 -/4 | -/4 E5/2 G5/2 E5/4 D5/2 E5/2 | G5/6 E5/2 C5/8 | D5/2 E5/2 F5/4 G5/2 F5/2 D5/4 | E5/4 C5/8 -/4 | ' +
@@ -75,44 +75,44 @@
       mel: 'D5/4 B4/2 E5/4 D5/2 | G5/6 E5/4 -/2 | E5/4 D5/2 C5/4 E5/2 | D5/6 A4/4 -/2 | D5/4 B4/2 E5/4 D5/2 | G5/4 A5/2 B5/6 | G5/4 E5/2 F#5/4 D5/2 | G5/8 -/4 | ' +
         'B4/4 E5/2 G5/6 | F#5/4 D5/2 B4/6 | C5/4 E5/2 G5/4 E5/2 | D5/6 B4/6 | C5/4 E5/2 A5/6 | F#5/2 E5/2 D5/2 C5/2 A4/2 C5/2 | B4/4 D5/2 E5/4 G5/2 | G5/2 D5/2 B4/2 G4/4 -/2',
       arr: function (b) { return { lead: b < 8 ? 'kalimba' : 'flute', dbl: b % 8 === 7 ? ['glk', 12, 0.5] : b >= 8 && ['kalimba', 12, 0.45], comp: 'broken', ci: 'uke', bass: 'dot', bv: 1.3, perc: P.park }; } },
-    beach: { name: 'Salt and Sugar', key: 'D', bpm: 92, bar: 16, lv: 1.21, dyn: '6767677766677876',
+    beach: { name: 'Salt and Sugar', key: 'D', bpm: 92, bar: 16, lv: 1.15, dyn: '6767677766677876',
       ch: 'D | Gmaj7 | D | A7 | D | G | Em7 A7 | D | C | G | D | D | C | G | Em7 | A7sus4 A7',
       mel: 'A4/3 D5/3 F#5/2 E5/3 D5/3 A4/2 | B4/8 -/4 A4/2 B4/2 | A4/3 D5/3 F#5/2 G5/3 F#5/3 E5/2 | E5/6 D5/2 C#5/4 -/4 | A4/3 D5/3 F#5/2 E5/3 D5/3 F#5/2 | G5/6 E5/2 D5/4 B4/4 | B4/2 D5/2 E5/4 C#5/2 B4/2 A4/4 | D5/6 E5/2 D5/4 -/4 | ' +
         'E5/4 G5/4 E5/2 C5/2 E5/4 | D5/4 G5/4 D5/2 B4/2 D5/4 | F#5/6 E5/2 D5/4 A4/4 | D5/8 -/8 | E5/3 G5/3 E5/2 C5/4 G5/4 | A5/3 G5/3 D5/2 B4/4 D5/4 | E5/4 F#5/4 G5/4 E5/4 | D5/8 C#5/4 -/4',
       arr: function () { return { lead: 'guitar', harm: 5, comp: 'strum', ci: 'uke', bass: 'tumbao', perc: P.beach, mar: 1 }; } },
-    downtown: { name: 'Lunch Rush Shuffle', key: 'Bb', bpm: 108, bar: 16, lv: 0.68, dyn: '6767877667677776', sw: 0.2,
+    downtown: { name: 'Lunch Rush Shuffle', key: 'Bb', bpm: 108, bar: 16, lv: 0.66, dyn: '6767877667677776', sw: 0.2,
       ch: 'Bbmaj7 | G7 | Cm7 | F7 | Dm7 | G7 | Cm7 F7 | Bb6 | Ebmaj7 | Edim7 | Bb/F | G7 | Cm7 | F7 | Dm7 G7 | Cm7 F7',
       mel: '-/2 D5/2 F5/2 A5/4 G5/2 F5/4 | D5/2 F5/4 D5/2 B4/4 -/4 | -/2 Eb5/2 G5/2 Bb5/4 G5/2 Eb5/4 | C5/2 Eb5/4 C5/2 A4/4 -/4 | -/2 D5/2 F5/2 A5/4 C6/2 A5/4 | Ab5/2 G5/2 F5/2 D5/2 B4/4 D5/4 | Eb5/4 G5/4 F5/2 Eb5/2 C5/2 A4/2 | Bb4/8 -/8 | ' +
         'G5/4 Bb5/4 G5/2 Eb5/2 G5/4 | G5/4 Bb5/4 G5/2 E5/2 G5/4 | F5/6 D5/2 Bb4/8 | B4/2 D5/2 G5/4 F5/4 -/4 | Eb5/6 D5/2 C5/4 G4/4 | A4/2 C5/2 Eb5/4 D5/2 C5/2 Eb5/4 | F5/4 A5/4 G5/4 F5/4 | Eb5/4 G5/4 F5/4 -/4',
       ctr: '-/16 | -/12 D5/2 G5/2 | -/16 | -/12 C5/2 F5/2 | -/16 | -/16 | -/16 | -/8 F5/2 G5/2 Bb5/4 | -/16 | -/16 | -/16 | -/16 | -/16 | -/16 | -/16 | -/16',
-      arr: function (b) { return { lead: b < 8 ? 'melodica' : 'piano', lg: b < 8 ? 1 : 1.25, ans: 'guitar', comp: 'shellsw', ci: 'piano', bass: b < 8 ? 'two' : 'walk', bv: 1.4, perc: P.downtown }; } },
+      arr: function (b) { return { lead: b < 8 ? 'guitar' : 'piano', lg: b < 8 ? 1 : 1.25, comp: 'shellsw', ci: 'piano', bass: b < 8 ? 'two' : 'walk', bv: 1.4, perc: P.downtown }; } },
     carnival: { name: 'Starlight Waltz', key: 'C', bpm: 138, bar: 12, lv: 1.42, dyn: '67676776676877766767787667787776', ph: 8, gold: 'mbox',            // 3/4
       ch: 'C | C | G7 | G7 | G7 | G7 | C | C | C | C7 | F | F | C/G | G7 | C | C | F | F | Bb | F | C7 | C7 | F | F | Dm | Dm | Gm | Gm | C7 | C7 | F | G7',
       mel: 'G5/8 E5/4 | A5/6 G5/2 E5/4 | F5/8 D5/4 | G5/6 F5/2 D5/4 | B4/4 D5/4 F5/4 | A5/8 G5/4 | E5/6 F5/2 G5/4 | E5/8 -/4 | E5/8 G5/4 | Bb5/6 A5/2 G5/4 | A5/8 F5/4 | C6/6 Bb5/2 A5/4 | G5/4 E5/4 C5/4 | F5/4 E5/4 D5/4 | C5/12 | -/8 G5/4 | ' +
         'A5/4 C6/8 | A5/6 G5/2 F5/4 | Bb5/8 C6/4 | C6/12 | Bb5/6 A5/2 G5/4 | E5/8 G5/4 | F5/4 A5/4 C6/4 | A5/8 -/4 | D5/4 F5/4 A5/4 | A5/6 G5/2 F5/4 | G5/4 Bb5/4 D6/4 | D6/6 C6/2 Bb5/4 | G5/4 Bb5/4 G5/4 | A5/4 G5/4 E5/4 | F5/12 | G5/4 F5/4 D5/4',
       arr: function (b) { return { lead: b < 16 ? 'calliope' : 'accordion', dbl: b >= 16 && ['glk', 12, 0.45], comp: 'pah', ci: 'accordion', bass: 'oom', bi: 'tuba', bv: 0.8, perc: b % 8 ? P.carnival : { kick: P.carnival.kick, tamb: P.carnival.tamb, cym: '5...........' } }; } },
-    rain: { name: 'Rain on the Awning', key: 'Dm', bpm: 66, bar: 16, lv: 0.7, dyn: '5565676556766655', tp: 1,
+    rain: { name: 'Rain on the Awning', key: 'Dm', bpm: 66, bar: 16, lv: 0.78, dyn: '5565676556766655', tp: 1,
       ch: 'Dm9 | Bbmaj7 | F/A | C6 | Dm9 | Bbmaj7 | Gm7 | A7sus4 | Fmaj7 | C/E | Dm7 | Bbmaj7 | Fmaj7 | C/E | Bb | C7sus4',
       mel: 'A4/6 F4/2 Bb4/2 A4/4 D5/2 | Bb4/6 A4/2 F4/8 | A4/6 F4/2 Bb4/2 A4/4 C5/2 | G4/8 E4/4 -/4 | D5/6 A4/2 E5/2 D5/4 F5/2 | D5/6 C5/2 A4/8 | Bb4/4 D5/4 C5/4 Bb4/4 | A4/12 -/4 | ' +
         'C5/8 A4/4 D5/4 | C5/4 E5/4 G5/8 | D5/4 F5/4 A5/4 F5/4 | D5/8 Bb4/4 -/4 | C5/8 A4/4 D5/4 | C5/8 G4/8 | D5/4 C5/4 Bb4/4 G4/4 | F4/8 G4/4 -/4',
-      arr: function (b, v, mu) { return { lead: RAINLEAD[place(mu)], comp: 'half', ci: 'piano', bass: 'half', bv: 2.3, pad: 1, drip: 1 }; } },
-    night: { name: 'Porch Light', key: 'F', bpm: 60, bar: 12, lv: 0.74, dyn: '5566676555665554', tp: 1,               // 3/4 lullaby: the Lemon Theme slowed into a waltz
+      arr: function (b, v, mu) { return { lead: RAINLEAD[place(mu)], comp: 'half', ci: 'piano', bass: 'half', bv: 1.8, pad: 1, drip: 1 }; } },
+    night: { name: 'Porch Light', key: 'F', bpm: 60, bar: 12, lv: 0.89, dyn: '5566676555665554', tp: 1,               // 3/4 lullaby: the Lemon Theme slowed into a waltz
       ch: 'F | F | Bb | F/A | Gm7 | C7 | F | F | Dm | Dm/C | Bb | F/A | Gm7 | C7sus4 | F | F',
       mel: 'C5/8 A4/4 | D5/4 C5/8 | F5/8 D5/4 | C5/12 | Bb4/4 D5/4 G5/4 | E5/8 C5/4 | A4/4 C5/4 F5/4 | C5/8 -/4 | A4/4 D5/8 | F5/6 E5/2 D5/4 | D5/8 Bb4/4 | C5/12 | Bb4/4 A4/4 G4/4 | F4/4 G4/4 C5/4 | A4/8 G4/4 | F4/12',
-      arr: function () { return { lead: 'mbox', oct: 12, lg: 1.4, comp: 'bar', ci: 'piano', bass: 'half', bv: 1.9, harp: [4, 8] }; } },
-    parade: { name: 'Golden Bell March', key: 'F', bpm: 120, bar: 16, lv: 1.19, dyn: '7777777866777788', tp: 1,
+      arr: function () { return { lead: 'mbox', oct: 12, lg: 1.4, comp: 'bar', ci: 'piano', bass: 'half', bv: 1.45, harp: [4, 8] }; } },
+    parade: { name: 'Golden Bell March', key: 'F', bpm: 120, bar: 16, lv: 1.1, dyn: '7777777866777788', tp: 1,
       ch: 'F | F | C7 | C7 | C7 | C7 | F | F C7 | Bb | Bb | F | F | G7 | C7 | F Bb | F C7',
       mel: 'C5/3 C5/1 F5/4 A5/4 F5/4 | A5/3 A5/1 A5/4 F5/8 | G5/3 G5/1 G5/4 Bb5/4 G5/4 | E5/8 C5/4 -/4 | C5/3 D5/1 E5/4 G5/4 Bb5/4 | A5/4 G5/4 E5/4 C5/4 | F5/3 F5/1 A5/4 C6/8 | A5/4 F5/4 G5/4 C5/4 | ' +
         'D5/8 F5/4 Bb5/4 | A5/4 G5/4 F5/8 | C5/8 F5/4 A5/4 | G5/4 F5/4 C5/8 | B4/4 D5/4 G5/4 F5/4 | E5/4 G5/4 Bb5/4 G5/4 | A5/4 F5/4 Bb5/4 G5/4 | F5/8 -/4 C5/3 C5/1',
-      arr: function (b) { return { lead: 'flute', lg: 0.7, harm: 2, dbl: ['glk', 12, 0.4], comp: 'off', ci: 'accordion', bass: 'r5', bi: 'tuba', perc: b % 4 ? P.parade : { snare: P.parade.snare, kick: P.parade.kick, cym: '5...............' } }; } },
+      arr: function (b) { return { lead: 'flute', lg: 0.7, harm: 2, dbl: ['glk', 12, 0.4], comp: 'off', ci: 'guitar', bass: 'r5', bi: 'tuba', perc: b % 4 ? P.parade : { snare: P.parade.snare, kick: P.parade.kick, cym: '5...............' } }; } },
     good: { name: 'Coins in the Jar', key: 'F', bpm: 80, bar: 16, lv: 0.58, dyn: '66677787', sw: 0.1, once: 1,
       ch: 'F | Am7 | Bb | C7sus4 | Dm7 | Bb | Gm7 C7 | F',
       mel: 'C5/6 A4/2 D5/2 C5/4 F5/2 | E5/6 C5/2 A4/8 | D5/6 Bb4/2 F5/2 D5/4 G5/2 | F5/6 D5/2 C5/8 | A4/4 D5/4 F5/4 A5/4 | G5/6 F5/2 D5/8 | Bb4/4 D5/4 E5/4 G5/4 | F5/12 -/4',
       arr: function (b, v, mu) { var best = mu.ctl.best; return { lead: 'guitar', lg: 1.7, dbl: best && b >= 4 ? ['flute', 12, 0.5] : ['kalimba', 12, 0.5], comp: 'shell', ci: 'piano', bass: 'two', bv: 1.5, perc: P.good, run: (b === 6 || (best && b === 2)) && 89, bell: b === 7 && 89 }; } },
-    bad: { name: "Tomorrow's Lemons", key: 'Dm', bpm: 63, bar: 16, lv: 0.59, dyn: '66667766', once: 1,
+    bad: { name: "Tomorrow's Lemons", key: 'Dm', bpm: 63, bar: 16, lv: 0.71, dyn: '66667766', once: 1,
       ch: 'Dm | Bb | Gm7 | A7 | Dm | Bb | C7sus4 | F',
       mel: 'A4/6 F4/2 Bb4/2 A4/4 F4/2 | G4/6 F4/2 D4/4 -/4 | G4/4 Bb4/4 D5/4 C5/4 | A4/4 C#5/4 E5/8 | D5/6 A4/2 F5/2 E5/4 D5/2 | D5/6 C5/2 Bb4/4 -/4 | Bb4/4 G4/4 C5/8 | A4/6 G4/2 F4/8',
-      arr: function (b) { return { lead: 'piano', comp: 'lh', ci: 'piano', bass: b >= 2 && 'half', bv: 3.2, pad: b >= 4 && 0.8 }; } },
+      arr: function (b) { return { lead: 'piano', comp: 'lh', ci: 'piano', bass: b >= 2 && 'half', bv: 2.3, pad: b >= 4 && 0.8 }; } },
     sam: { name: 'Sour Note (Sour Sam)', key: 'Fm', bpm: 96, bar: 16, lv: 1.7, sw: 0.22, tp: 1,
       ch: 'Fm | C7 | Fm | C7 F',
       mel: 'F4/3 -/1 Ab4/2 -/2 E4/2 F4/2 -/2 B4/2 | C5/6 Bb4/2 G4/2 E4/2 C4/4 | F4/3 -/1 Ab4/2 -/2 E4/2 F4/2 -/2 Db5/2 | C5/4 E4/4 F4/4 A4/4',
@@ -124,7 +124,7 @@
   };
   var LOCS = ['street', 'park', 'beach', 'downtown', 'carnival'], ROLL = [0, 0, 0, 0];
   /* What each lead can play, at the pitch it sounds. A tune is taken up or down whole octaves to sit inside it, as a player would. */
-  var RANGE = { piano: [48, 88], guitar: [45, 81], harp: [48, 84], kalimba: [60, 91], mbox: [67, 96], flute: [65, 91], melodica: [55, 89], accordion: [55, 89], calliope: [60, 96], kazoo: [48, 79] };
+  var RANGE = { piano: [48, 88], guitar: [45, 81], harp: [48, 84], kalimba: [60, 91], mbox: [67, 96], flute: [65, 91], accordion: [55, 89], calliope: [60, 96], kazoo: [48, 79] };
   function fit(th, inst, o, tr) { var R = RANGE[inst]; if (R) { while (th.lo + o + tr < R[0]) o += 12; while (th.hi + o + tr > R[1]) o -= 12; } return o; }
 
   function pc(s) { return (PC[s.charAt(0)] + (s.charAt(1) === '#' ? 1 : s.charAt(1) === 'b' ? -1 : 0) + 12) % 12; }
@@ -186,7 +186,7 @@
     guitar: { br: 0.55, pick: 0.18, t60: 3.2, nail: 0.25, dur: 2.6, lo: 40, hi: 79, body: [[105, 0.9, 12], [205, 0.7, 14], [410, 0.35, 10]] },
     uke: { br: 0.7, pick: 0.25, t60: 1.3, nail: 0.4, dur: 1.3, lo: 60, hi: 81, body: [[290, 0.8, 9], [560, 0.5, 10], [980, 0.25, 8]] },
     harp: { br: 0.5, pick: 0.42, t60: 2.6, nail: 0.08, dur: 2.2, lo: 48, hi: 84, body: [[190, 0.6, 8], [350, 0.5, 9], [720, 0.25, 8]] },      // a small lap harp: gut strings plucked near the middle with the finger's pad
-    bass: { br: 0.75, pick: 0.2, t60: 2.2, nail: 0.05, dur: 2.2, lo: 34, hi: 52, tri: 1, oct: 1.6, dull: 0.45, body: [[110, 0.5, 6], [220, 1.1, 5], [390, 0.9, 4]] }   // a body that sings at 220 and 390 Hz keeps it alive on a phone
+    bass: { br: 0.75, pick: 0.2, t60: 2.2, nail: 0.05, dur: 2.2, lo: 34, hi: 52, tri: 1, oct: 2.6, dull: 0.45, body: [[110, 0.5, 6], [220, 1.1, 5], [390, 0.9, 4]] }   // a body that sings at 220 and 390 Hz keeps it alive on a phone
   };
   function string(inst, n0, seed, lite) {
     var o = STR[inst];
@@ -198,6 +198,7 @@
         var f = f0 * mul * Math.pow(2, (pol & 1 ? 0.9 : -0.9) * (pol > 1 ? -1 : 1) / 1200), s = 0.5 - 0.42 * o.br, w = 2 * Math.PI * f / SR, pd = Math.atan2(s * Math.sin(w), 1 - s + s * Math.cos(w)) / w, tot = SR / f - pd, N = Math.floor(tot - 0.1), fr = tot - N,
           ln = new Float32Array(N), e = 0, cut = 0.25 + 0.7 * o.br, p2 = Math.max(1, Math.round(N * o.pick)), j;
         for (j = 0; j < N; j++) { e += cut * (raw[j] - e); ln[j] = e; }
+        if (!o.tri) for (j = N - 1; j > 0; j--) ln[j] = 0.5 * (ln[j] + ln[j - 1]);   // nothing at the very top of the band: one sample that leaps there goes round the string for a dozen periods, and each pass is a tick
         if (!o.tri) for (j = N - 1; j >= p2; j--) ln[j] -= ln[j - p2];
         Q.push({ ln: ln, N: N, s: s, eta: Math.sin((1 - fr) * w / 2) / Math.sin((1 + fr) * w / 2), g: Math.pow(0.001, 1 / (o.t60 * (pol & 1 ? 0.86 : 1) * f)), k: 0, x1: 0, ap: 0, amp: mul > 1 ? o.oct * 0.5 : 0.5 });
       });
@@ -345,7 +346,6 @@
      scoop: cents it starts off by, tune: cents a player may be out, bp: the kazoo's two formants, off: cents each calliope pipe is out */
   var LIVE = {
     flute: { w: 'flute', a: 0.045, rel: 0.08, len: 0.9, air: 0.15, chiff: 2.5, vib: [7, 0.32, 0.1], lp: [1.5, 3.5], bend: 10, scoop: 8, tune: 4 },
-    melodica: { w: 'reed', a: 0.035, rel: 0.07, len: 0.9, air: 0.05, chiff: 1, vib: [4, 0.35, 0.12], lp: [2.5, 5], bend: -6, tune: 2 },
     accordion: { w: 'reed', det: 9, a: 0.04, rel: 0.08, len: 0.85, air: 0.03, lp: [3, 6], bend: -4 },
     calliope: { w: 'pipe', a: 0.02, rel: 0.07, len: 0.88, air: 0.12, chiff: 4, off: 6 },
     tuba: { w: 'brass', a: 0.03, rel: 0.08, len: 0.8, air: 0.05, chiff: 1, lp: [2, 5], bend: 8, tune: 3 },
@@ -353,15 +353,15 @@
     pad: { w: 'flute', a: 0.3, rel: 0.5, len: 1, air: 0.22, vib: [3, 0.8, 0.1], lp: [1.5, 2.5], bend: 6, tune: 5 }     // low flutes holding the chord
   };
   var STILL = [0, 9, 0];
-  function blow(m, d, f, t, dur, g, o, r) {
+  function blow(m, d, f, t, dur, g, o, r, sl) {
     if (m.live > m.hard || !(g > 0)) return;
-    var c = m.ctx, a = o.a * (0.75 + 0.5 * r()), on = Math.max(a, dur * (0.94 + 0.1 * r())), tot = on + o.rel, n = Math.ceil(tot * 100) + 2, dx = tot / (n - 1), P = new Float32Array(n), D = new Float32Array(n), F = o.lp && new Float32Array(n),
-      vib = o.vib || STILL, vd = vib[0] * (0.6 + 0.8 * r()), vr = 4.7 + r(), v0 = vib[1] * (0.8 + 0.5 * r()), sw = 0.03 + 0.05 * r(), sf = 0.5 + r(), ph = 6.28 * r(), tune = (o.tune || 0) * (2 * r() - 1), sc = (o.scoop || 0) * (0.2 + r()), tilt = 0.25 * (r() - 0.45),
-      amp = K.gn(c, 0), head = amp, end = t + tot + 0.02, vp = 0, i, x, p, v, osc, src, ng;
+    var c = m.ctx, a = o.a * (0.75 + 0.5 * r()), on = Math.max(a, dur * (sl & 2 ? 1 : 0.94 + 0.1 * r())), tot = on + o.rel, n = Math.ceil(tot * 60) + 2, dx = tot / (n - 1), P = new Float32Array(n), D = new Float32Array(n), F = o.lp && new Float32Array(n),
+      vib = o.vib || STILL, vd = vib[0] * (0.6 + 0.8 * r()), vr = 4.7 + r(), v0 = vib[1] * (0.8 + 0.5 * r()), sw = 0.03 + 0.05 * r(), sf = 0.5 + r(), ph = 6.28 * r(), tune = (o.tune || 0) * (2 * r() - 1), sc = sl & 1 ? 0 : (o.scoop || 0) * (0.2 + r()), tilt = 0.25 * (r() - 0.45),
+      amp = K.gn(c, 0), head = amp, end = t + tot + 0.02, vp = 0, lo = sl & 1 ? 0.55 : 0, i, x, p, v, osc, ng, band;
     if (o.det) g *= 0.65;
     for (i = 0; i < n; i++) {
       x = i * dx;
-      p = (x < a ? Math.pow(Math.sin(1.5708 * x / a), 2) : 1) * (1 + sw * Math.sin(6.28 * sf * x + ph) + tilt * x / on);   // the breath arrives, and is never quite steady
+      p = (x < a ? lo + (1 - lo) * Math.pow(Math.sin(1.5708 * x / a), 2) : 1) * (1 + sw * Math.sin(6.28 * sf * x + ph) + tilt * x / on);   // the breath arrives, and is never quite steady
       if (x > on) p *= Math.pow(Math.cos(1.5708 * Math.min(1, (x - on) / o.rel)), 2);
       vp += 6.28 * vr * dx * (1 + 0.12 * Math.sin(2.9 * x + ph));                                                          // vibrato comes late, and never twice the same
       v = Math.min(1, Math.max(0, (x - v0) / 0.35)) * Math.sin(vp) * (1 + 0.3 * Math.sin(1.7 * x + 2 * ph));
@@ -381,10 +381,12 @@
       osc.start(t); osc.stop(end);
     }
     if (o.air) {                                        // the breath itself, loudest as the note speaks
-      src = K.nz(m); ng = K.gn(c, o.air);
-      if (o.chiff) { ng.gain.setValueAtTime(o.air * (1 + o.chiff * (0.5 + r())), t); ng.gain.setTargetAtTime(o.air, t + 0.01, 0.025); }
-      K.chain(src, K.bq(c, 'bandpass', Math.min(6000, Math.max(1400, f * 2.5)), 0.6), ng, amp);
-      src.start(t, r() * 1.9); src.stop(end);
+      band = f < 800 ? 0 : f < 1500 ? 1 : 2; ng = K.gn(c, 0);
+      if (!m.air) { m.air = K.nz(m); m.air.start(); m.airF = [1800, 2900, 4600].map(function (hz) { var b = K.bq(c, 'bandpass', hz, 0.6); m.air.connect(b); return b; }); }   // one breath for the whole band, in three bands: a note only opens a gain on it
+      ng.gain.setValueAtTime(o.chiff && !(sl & 1) ? o.air * (1 + o.chiff * (0.5 + r())) : o.air, t); ng.gain.setTargetAtTime(o.air, t + 0.01, 0.025);
+      ng.gain.setValueAtTime(0, end);
+      K.chain(m.airF[band], ng, amp);
+      osc.addEventListener('ended', function () { ng.disconnect(); });   // (track() unhooks the amp; this takes the gain off the shared breath)
     }
     amp.gain.setValueCurveAtTime(P, t, tot);
     amp.connect(d);
@@ -400,9 +402,9 @@
      (The shared room's sends were lead 0.2, col 0.26, comp 0.14, perc 0.07, pad 0.25: each is now a quarter of that or less.) */
   var WET = { lead: 0.004, perc: 0.009, comp: 0.03, col: 0.05, pad: 0.05 };
   /* Level of each instrument at full velocity, and how long a struck or plucked note may ring before it is damped (s). */
-  var LEV = { piano: 0.5, guitar: 0.42, uke: 0.3, harp: 0.36, bass: 0.56, kalimba: 0.32, mbox: 0.22, glk: 0.1, flute: 0.14, melodica: 0.1, accordion: 0.1, calliope: 0.12, tuba: 0.3,
+  var LEV = { piano: 0.5, guitar: 0.42, uke: 0.3, harp: 0.36, bass: 0.56, kalimba: 0.32, mbox: 0.22, glk: 0.1, flute: 0.14, accordion: 0.1, calliope: 0.12, tuba: 0.3,
     kazoo: 0.3, pad: 0.06, k_kick: 0.5, k_tap: 0.22, k_swirl: 0.14, k_shaker: 0.1, k_rim: 0.2, k_tamb: 0.14, k_snare: 0.22, k_cym: 0.12 };
-  var LEADG = { guitar: 1.5, kalimba: 1.2, mbox: 1.5 };            // a tune must sit over a comp played on the same instrument
+  var LEADG = { guitar: 1.5, kalimba: 1.2, mbox: 1.5, harp: 3.4 };            // a tune must sit over a comp played on the same instrument
   var RING = { guitar: 1.6, uke: 0.9, harp: 2, piano: 2.2, kalimba: 1.5, mbox: 2.2, glk: 1.3, bass: 1.6 };
   var CTR = { guitar: 57, uke: 67, piano: 58, accordion: 62 };      // where each comping instrument sits
   var SHAPE = { arp: [[0, 2, 1, 2, 3, 2, 1, 2], [0, 1, 2, 3, 2, 1, 2, 1]], broken: [[0, 1, 2, 3, 2, 1]] };
@@ -536,7 +538,8 @@
     var th = mu.S, b = mu.bar, tr = mu.tr, H = th.H[b], M = th.M[b], C = th.C[b], a = mu.arr = arrange(mu, th, b, t), ev = mu.ev = [], r = mu.rnd, bar = th.bar, hb = bar / H.length,
       sw = th.sw + (mu.ctl.heat > 0.5 && th.sw ? 0.03 : 0), dyn = (a.lv || 1) * (th.dyn ? (+th.dyn.charAt(b) || 6) / 7 : 1), nx = th.H[(b + 1) % th.n][0], i, j, k, e, c, v, n, s, u, x, last;
     function jit(x) { return (r() * 2 - 1) * x; }
-    function E(u, part, inst, n, len, vel, dt) { ev.push([swing(sw, u), part, inst, inst.charAt(1) === '_' ? n : n + tr, len, vel * (0.92 + 0.16 * r()), dt || 0]); }
+    function E(u, part, inst, n, len, vel, dt, sl) { ev.push([swing(sw, u), part, inst, inst.charAt(1) === '_' ? n : n + tr, len, vel * (0.92 + 0.16 * r()), dt || 0, sl || 0]); }
+    function tied(p, q) { return p && q && p[0] + p[2] === q[0] && p[1] !== q[1] && Math.abs(p[1] - q[1]) < 3; }   // a step apart with no rest between: a player takes the pair in one breath
     function low(c, iv, ctr) { return near(iv < 0 ? c.bass : c.root + iv, ctr); }
     function bt() { return 0.004 + jit(0.004); }
     mu.ei = 0; mu.lay = 0.7 * (mu.lay || 0) + jit(0.007);   // the tune leans a little behind or ahead of the band, and drifts
@@ -546,8 +549,9 @@
     if (a.lead) for (i = 0; i < M.length; i++) {
       e = M[i]; c = chordAt(H, e[0]); n = e[1] + fit(th, a.lead, a.oct || 0, tr); v = dyn * accent(th, e[0]) * (1 + 0.012 * (e[1] - 72));
       v *= (LEADG[a.lead] || 1) * (a.lg || 1);
-      E(e[0], 'lead', a.lead, n, e[2], v, mu.lay + jit(0.006));
-      if (a.harm) E(e[0], 'lead', a.lead, stepIn(c.S, n, -1, a.harm), e[2], v * 0.6, mu.lay + jit(0.009));
+      x = LIVE[a.lead] ? (tied(M[i - 1], e) && !tied(M[i - 2], M[i - 1]) ? 1 : 0) + (tied(e, M[i + 1]) && !tied(M[i - 1], e) ? 2 : 0) : 0;
+      E(e[0], 'lead', a.lead, n, e[2], v, mu.lay + jit(0.006), x);
+      if (a.harm) E(e[0], 'lead', a.lead, stepIn(c.S, n, -1, a.harm), e[2], v * 0.6, mu.lay + jit(0.009), x);
       if (a.dbl) E(e[0], 'col', a.dbl[0], e[1] + a.dbl[1], e[2], v * a.dbl[2], 0.008 + jit(0.005));
       if (RING[a.lead] && e[2] >= 6 && r() < 0.2) E(e[0], 'lead', a.lead, stepIn(c.S, n, -1, 1), 0.5, v * 0.5, -0.07);   // a grace note from the step below
     }
@@ -604,7 +608,7 @@
   function play(mu, e, at) {
     var m = mu.m, d = mu.gen[e[1]], inst = e[2], n = e[3], dur = e[4] * mu.sd, g = e[5] * (LEV[inst] || 0.2), L = LIVE[inst], f, ring;
     if (at < m.ctx.currentTime) at = m.ctx.currentTime;
-    if (L) blow(m, d, mtof(n), at, Math.max(0.06, dur * L.len), g, L, mu.rnd);
+    if (L) blow(m, d, mtof(n), at, Math.max(0.06, dur * (e[7] & 2 ? 1 : L.len)), g, L, mu.rnd, e[7]);
     else if (inst.charAt(1) === '_') {
       if (K.smp(m, d, inst, 60 + n, at, 0, g, { rate: 1 + 0.03 * (mu.rnd() - 0.5) })) return;   // no hand hits a drum twice in the same spot
       K.need('kit');
@@ -680,7 +684,7 @@
   on('day:end', function (p) { var r = p.result || NONE; profit = +r.profit || 0; best = !!r.bestDay; });
   on('parade:start', function () {                      // audio.js plays the whistle, the roll and the pickup; the march lands on its chord
     if (!live || live.mood !== 'day') return;
-    live.ctl.parade = true; cut(live, now(), 1.872);
+    live.ctl.parade = true; cut(live, now(), setting('sfx') ? 1.872 : 0);   // with effects off there is no pickup to wait for
   });
   on('parade:end', function () { if (live) live.ctl.parade = false; });
   on('sam:arrive', function () { if (live) live.pend = 'sam'; });
