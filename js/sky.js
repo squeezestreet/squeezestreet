@@ -35,7 +35,7 @@
    * HOURS places them round the 0..1.6 day cycle; overcast / rain, storm and heat are laid over the hour by weather.
    * ------------------------------------------------------------------ */
   var PAPERN = parseInt(PAL.paper.slice(1), 16);
-  var K_DAWN = [0xb9c4e8, 0xe8cfe0, 0xfbdcd2, PAPERN, 0xd8c3dc], K_DAY = [0xa8c4ea, 0xcfe0f0, 0xe6f0ee, PAPERN, 0xd9d3ea];
+  var K_DAWN = [0xb9c4e8, 0xe8cfe0, 0xfbdcd2, PAPERN, 0xd8c3dc], K_DAY = [0xadc6e6, 0xdbe4e6, 0xf7eeda, PAPERN, 0xd9d3ea];   // day: the bible's key warmed as its rule 2.4.7 says (the lower third toward cream, the zenith one step): half a phone screen is this colour
   var K_HEAT = [0xb9d4ea, 0xe6ecdc, 0xfbeccb, PAPERN, 0xe6dcd6], K_GOLDEN = [0x9fb0dc, 0xf4c9a8, 0xfbe3b0, 0xfde9c8, 0xc9a7c4];
   var K_DUSK = [0x5b5798, 0xa98bb8, 0xf0b99a, 0xe6b9b0, 0x7d6aa0], K_NIGHT = [0x2e2a5e, 0x3f3a74, 0x4f4a86, 0x6a6498, 0x3f3a74];
   var K_RAIN = [0xb9b6d0, 0xcac7da, 0xdcd9e4, 0xdcd9e4, 0x9a96b8], K_STORM = [0x6e6a94, 0x8a86ac, 0xa7a3c0, 0xa7a3c0, 0x55517c];
@@ -102,8 +102,10 @@
     // sun: one continuous loop, above the horizon for dayT 0..1 and under it for the night
     var ang = d <= 1 ? PI * d : PI * (1 + (d - 1) / 0.6), alt = Math.sin(ang), up = clamp(alt, 0, 1);
     L.sunAlt = alt;
-    L.sunX = lerp(0.1, 0.9, 0.5 - 0.5 * Math.cos(ang)) * w;
-    L.sunY = hy - alt * (hy - Math.min(hy * 0.5, Math.max(hy * 0.2, 84)));
+    // THE SUN KEEPS TO THE LEFT 40% OF THE FRAME ALL DAY: the light of every painted thing comes from the upper left and
+    // every shadow falls to the right (art bible 5; backdrops.js setLight agrees), so the disc may never be seen on the right
+    L.sunX = lerp(0.08, 0.42, 0.5 - 0.5 * Math.cos(ang)) * w;
+    L.sunY = hy - alt * (hy - Math.min(hy * 0.5, Math.max(hy * 0.24, 84)));   // its noon is above the lanes the clouds drift in (CLOUDS) and, on a tall phone sky, clear of the HUD: a paper disc half behind a paper cloud reads as a lump on the cloud
     L.sunR = 25 * s * (1 + 0.6 * Math.pow(1 - up, 3)) * (1 + 0.12 * heat);
     L.sunVis = smooth((alt + 0.12) / 0.17) * (1 - L.veil * 0.9) * (1 - storm);
     var k1 = clamp(up / 0.28, 0, 1), k2 = clamp((up - 0.28) / 0.4, 0, 1);
@@ -145,37 +147,42 @@
   }
 
   /* Granulation: where a wash dries the pigment settles in the paper's hollows and the bumps stay bare. This tile is the
-   * bare bumps, as paper flecks (the hollows are the kit's tooth): tileable value noise in four sizes, made once for
-   * each pixel density so the flecks keep their size on a 2x phone. */
+   * bare bumps, as paper flecks: each one a touch at its own place (no lattice, so no cell grid can show), in two sizes,
+   * half a CSS pixel and one, never larger. Made once for each pixel density so a fleck keeps its size on a 2x phone. */
   function buildGrain(ts) {
-    var S = 256, c = mk(S, S), x = c.getContext('2d'), im = x.createImageData(S, S), d = im.data, f = new Float32Array(S * S), i;
-    [[2, 0.4, 21], [4, 0.3, 22], [8, 0.15, 23], [32, 0.15, 24]].forEach(function (oc) {
-      var k = oc[0] * ts, n = S / k, px, py, gx, gy, fx, fy, a, b, o = 0;
-      function h(u, v) { return hash((u % n) + (v % n) * 977 + oc[2] * 7919); }
-      for (py = 0; py < S; py++) {
-        gy = Math.floor(py / k); fy = smooth(py / k - gy);
-        for (px = 0; px < S; px++, o++) {
-          gx = Math.floor(px / k); fx = smooth(px / k - gx);
-          a = lerp(h(gx, gy), h(gx + 1, gy), fx); b = lerp(h(gx, gy + 1), h(gx + 1, gy + 1), fx);
-          f[o] += lerp(a, b, fy) * oc[1];
-        }
-      }
-    });
-    for (i = 0; i < S * S; i++) { d[i * 4] = PAPER[0]; d[i * 4 + 1] = PAPER[1]; d[i * 4 + 2] = PAPER[2]; d[i * 4 + 3] = clamp((f[i] - 0.47) * 1.5, 0, 1) * 255; }
-    x.putImageData(im, 0, 0);
+    var S = 256, c = mk(S, S), x = c.getContext('2d'), n = Math.round(S * S / (ts * ts) * 0.5), i, sz, big;
+    x.fillStyle = PAL.paper;
+    for (i = 0; i < n; i++) {
+      big = hash(i * 7 + 4) < 0.3; sz = (big ? 1 : 0.5) * ts * (0.7 + 0.6 * hash(i * 7 + 3));
+      x.globalAlpha = (big ? 0.5 : 0.8) * (0.4 + 0.6 * hash(i * 7 + 2));
+      x.fillRect(hash(i * 7) * S - sz / 2, hash(i * 7 + 1) * S - sz / 2, sz, sz * (0.7 + 0.6 * hash(i * 7 + 5)));
+    }
     return c;
   }
-  /** the granulation of the upper sky at device size: the flecks, thinning out toward the horizon with no edge. Kept per size */
+  /** the granulation of the upper sky at device size. The pigment POOLED: the flecks lie in three or four patches high in
+   *  the sky, each with a lost edge, and the rest of the wash is left quiet; there are none toward the horizon. Kept per size */
   var grainT = {}, grainC = null, grainKey = '';
   function grainLayer(W, H, dpr) {
-    var ts = dpr >= 1.5 ? 2 : 1, key = W + 'x' + H + 'x' + ts, x, t, i, j, n;
+    var ts = dpr >= 1.5 ? 2 : 1, key = W + 'x' + H + 'x' + ts, x, t, i, j, n, m, mx, q = 8;
     if (key === grainKey) return grainC;
     if (!grainC) grainC = mk(W, H); else { grainC.width = W; grainC.height = H; }
     x = grainC.getContext('2d'); t = grainT[ts] || (grainT[ts] = buildGrain(ts));
     for (j = 0; j < H; j += 256) for (i = 0; i < W; i += 256) x.drawImage(t, i, j);
-    x.globalCompositeOperation = 'destination-out'; n = Math.ceil(W / (H * 0.5)) + 1;
-    for (i = -1; i <= n; i++) x.drawImage(spr.soft, (i - 0.6 + 0.3 * hash(i + 990)) * H * 0.5, H * (0.38 + 0.2 * hash(i + 991)), H * 1.1, H * 1.3);
-    grainKey = key;
+    m = mk(Math.ceil(W / q), Math.ceil(H / q)); mx = m.getContext('2d'); n = W > H * 2.4 ? 4 : 3;   // the pools, drawn small: soft is all they are
+    for (i = 0; i < n; i++) {
+      mx.globalAlpha = 0.5 + 0.5 * hash(i * 3 + 992);
+      mx.drawImage(spr.soft, ((i + 0.5 + (hash(i * 3 + 990) - 0.5) * 0.7) / n * W - W * 0.62 / n) / q, (H * (0.05 + 0.42 * hash(i * 3 + 991)) - H * 0.4) / q, W * 1.24 / n / q, H * 0.8 / q);
+    }
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(m, 0, 0, m.width * q, m.height * q); x.globalCompositeOperation = 'source-over';
+    m.width = 0; grainKey = key;
+    // ... and THE BRUSH: where the loaded brush was dragged level across the tooth it skipped, and the paper shows in long
+    // streaks, none straight, no two the same length or weight. This, with the pools, is what makes the wash a hand's
+    P.begin(x, 1, 0, dpr);
+    for (i = 0, n = W > H * 2.4 ? 9 : 7; i < n; i++) {
+      var u = hash(i * 5 + 970), v = H * (0.06 + 0.8 * hash(i * 5 + 971) * hash(i * 5 + 975)), len = W * (0.22 + 0.4 * hash(i * 5 + 972)), x0 = u * (W + len * 0.6) - len * 0.8, sag = (hash(i * 5 + 973) - 0.5) * 14 * dpr;
+      P.dry(x, [x0, v, x0 + len * 0.45, v + sag, x0 + len, v + sag * 0.3 + (hash(i * 5 + 976) - 0.5) * 8 * dpr], (5 + 11 * hash(i * 5 + 974)) * dpr, PAL.paper, { seed: 900 + i, den: i % 3 ? 'thin' : 'dry', dir: 0.01, amp: 2.5, a: 0.8 });   // thin: a broad drag reads as a pale bar with a round end
+    }
+    P.end();
     return grainC;
   }
 
@@ -224,44 +231,66 @@
     });
   }
 
-  /* A cloud is paper the wash never reached: a lumpy top that is found (a cut edge), a belly that is lost (it melts
-   * into the sky below it), and one violet passage low inside it. Never stacked circles.
-   * lit   = the paper shape
-   * shade = where the violet lies
-   * Tinting the two separately lets the same cloud be noon paper, golden-hour cream or night violet. */
-  function buildCloud(seed, soft, wet) {       // wet: every edge lost (the overcast deck is wet into wet, never a row of cut shapes)
-    var rnd = SS.mulberry32(seed), lit = mk(CW, CH), shade = mk(CW, CH);
-    var lc = lit.getContext('2d'), sc = shade.getContext('2d'), i, j, t, r;
-    var base = CH * 0.76, x0 = CW * (0.06 + 0.05 * rnd()), cw = CW - x0 * 2, top = CH * (0.5 + 0.16 * rnd());
-    var lumps = 2.1 + 2.4 * rnd(), ph = rnd() * 3, skew = 0.72 + 0.56 * rnd(), n = 17, p = [];
-    for (j = 0; j <= n; j++) {                  // the top: one drawn line of uneven lumps, taller off-centre
-      t = j / n;
-      p.push(x0 + cw * t, base - top * Math.pow(Math.sin(PI * Math.pow(t, skew)), 0.6) * (0.5 + 0.5 * Math.abs(Math.sin(t * PI * lumps + ph))) * (0.86 + 0.14 * rnd()));
+  /* A CLOUD IS PAPER THE WASH NEVER REACHED. Its top is FOUND: one edge, cut by hand. Its bottom is LOST: the brush ran
+   * dry along it, so it is torn into the sky in level streaks (never a soft fade, never a gradient belly). Low inside it
+   * lies ONE flat violet shape, thicker on the side away from the sun, its own upper edge dragged. Nothing glows round it.
+   * Each silhouette is drawn by hand and no two are alike (a stamp at several sizes is the old game):
+   *   0 a heap leaning right, the large group's lead   1 a long low bank with one rise on the left
+   *   2 a small puff, two unequal lumps                3 a shelf that climbs to a tower on the right
+   *   4 a torn wisp in two pieces
+   * A shape is a list of parts; a part is its top edge as x, height pairs in a box 1 wide and 1 high.
+   *   lit   = the paper shape          shade = where the violet lies
+   * Tinting the two separately lets the same cloud be noon paper, golden-hour cream or night violet.
+   * wet: a mass of the overcast deck. Its top is torn too (wet into wet has no cut edge) and the violet is a deep belly band. */
+  var SHAPES = [
+    { belly: 0.4, parts: [[0.05, 0, 0.11, 0.17, 0.2, 0.2, 0.26, 0.43, 0.35, 0.5, 0.42, 0.83, 0.53, 1, 0.64, 0.94, 0.7, 0.66, 0.79, 0.6, 0.85, 0.33, 0.92, 0.2, 0.96, 0]] },
+    { belly: 0.3, parts: [[0.02, 0, 0.09, 0.24, 0.18, 0.52, 0.29, 0.56, 0.37, 0.3, 0.5, 0.27, 0.64, 0.19, 0.79, 0.23, 0.9, 0.11, 0.98, 0]] },
+    { belly: 0.34, parts: [[0.24, 0, 0.3, 0.31, 0.39, 0.64, 0.49, 0.53, 0.55, 0.36, 0.64, 0.43, 0.71, 0.2, 0.77, 0]] },
+    { belly: 0.36, parts: [[0.04, 0, 0.11, 0.2, 0.25, 0.31, 0.39, 0.26, 0.49, 0.41, 0.57, 0.75, 0.67, 0.91, 0.77, 0.86, 0.83, 0.55, 0.91, 0.29, 0.97, 0]] },
+    { belly: 0.5, parts: [[0.06, 0, 0.14, 0.2, 0.27, 0.33, 0.38, 0.22, 0.47, 0], [0.55, 0, 0.62, 0.13, 0.74, 0.21, 0.86, 0.12, 0.94, 0]] }
+  ];
+  function buildCloud(vi, wet) {
+    var lit = mk(CW, CH), shade = mk(CW, CH), lc = lit.getContext('2d'), sc = shade.getContext('2d');
+    var S = SHAPES[vi % NV], base = CH * 0.78, top = CH * 0.72, sd = 1301 + vi * 97, i, j, k, a, p, x0, x1, hi, y, bh, e;
+    function h(n) { return hash(sd + n * 13); }
+    function tear(g, xa, xb, yb, rise, n, s0) {                               // the dry brush dragged level along an edge: what it touches is taken away
+      g.globalCompositeOperation = 'destination-out';
+      for (var q = 0, yy, u, v; q < n; q++) {
+        yy = yb - rise * q / n; u = xa + (xb - xa) * 0.5 * h(s0 + q * 3) * (q / n); v = xb - (xb - xa) * 0.5 * h(s0 + q * 3 + 1) * (q / n);
+        P.dry(g, [u, yy + (h(s0 + q) - 0.5) * 5, (u + v) / 2, yy + (h(s0 + q + 40) - 0.5) * 7, v, yy + (h(s0 + q + 80) - 0.5) * 5], rise / n * (1.5 + 0.9 * h(s0 + q + 7)), PAL.ink,
+          { seed: sd + s0 + q, den: q < n * 0.34 ? 'full' : q < n * 0.67 ? 'dry' : 'thin', dir: 0.02, amp: 2 });
+      }
+      g.globalCompositeOperation = 'source-over';
     }
-    p.push(x0 + cw * 0.9, base + CH * 0.07, x0 + cw * 0.5, base + CH * 0.1, x0 + cw * 0.1, base + CH * 0.06);
-    for (j = 0; j <= n; j++) {                  // the wash stopped a little short of the cloud ... (and a wet cloud is only this)
-      r = base - p[j * 2 + 1];
-      lc.globalAlpha = wet ? 0.6 : 0.26; lc.drawImage(soft, p[j * 2] - CW * (wet ? 0.13 : 0.07), p[j * 2 + 1] - (wet ? r * 0.25 + CH * 0.08 : CH * 0.1), CW * (wet ? 0.26 : 0.14), wet ? r * 1.2 + CH * 0.2 : CH * 0.2);
+    P.begin(lc, 1, 0, 1);
+    for (k = 0; k < S.parts.length; k++) {
+      a = S.parts[k]; p = []; hi = 0; x0 = a[0] * CW; x1 = a[a.length - 2] * CW;
+      for (j = 0; j < a.length; j += 2) { p.push(a[j] * CW, base - a[j + 1] * top); hi = Math.max(hi, a[j + 1] * top); }
+      p.push(x1 - (x1 - x0) * 0.12, base + 9, (x0 + x1) / 2, base + 12, x0 + (x1 - x0) * 0.1, base + 8);
+      lc.fillStyle = PAL.paper; P.trace(lc, P.wob(p, 2.4, sd + k * 5, 2), true); lc.fill();                      // the found top: one cut edge
+      tear(lc, x0 - 10, x1 + 10, base + 13, hi * (wet ? 0.5 : 0.36) + 14, 9, k * 100);                             // the lost bottom
+      if (wet) {                                                              // a deck's mass: its top is broken as well
+        lc.globalCompositeOperation = 'destination-out';
+        for (j = 2; j < a.length - 2; j += 2) P.dry(lc, [a[j - 2] * CW, base - a[j - 1] * top - 3, a[j] * CW, base - a[j + 1] * top - 4, a[j + 2] * CW, base - a[j + 3] * top - 3], 12, PAL.ink, { seed: sd + j + k * 50, den: 'thin', amp: 3 });
+        lc.globalCompositeOperation = 'source-over';
+      }
+      // the violet: one flat shape low in the cloud, deeper on the side away from the sun, its upper edge dragged
+      bh = hi * (wet ? 0.62 : S.belly); e = [];
+      for (i = 0; i <= 6; i++) { y = base - bh * (0.5 + 0.5 * i / 6) * (0.8 + 0.4 * h(k * 20 + i + 200)); e.push(x0 + (x1 - x0) * (0.1 + 0.84 * i / 6), i === 0 ? base : y); }
+      e.push(x1 + 6, base + 16, x0, base + 16);
+      sc.fillStyle = PAL.paper; P.trace(sc, P.wob(e, 2, sd + k * 5 + 3, 2), true); sc.fill();
+      sc.globalCompositeOperation = 'destination-out';
+      for (i = 0; i < 4; i++) { y = base - bh * (0.6 + 0.12 * i); P.dry(sc, [x0 + (x1 - x0) * (0.15 + 0.2 * h(k * 20 + i + 300)), y, (x0 + x1) / 2, y - bh * 0.2, x1 - (x1 - x0) * 0.2 * h(k * 20 + i + 310), y - bh * 0.34], bh * 0.2, PAL.ink, { seed: sd + i + k * 9 + 60, den: i < 2 ? 'dry' : 'thin', amp: 2 }); }
+      sc.globalCompositeOperation = 'source-over';
     }
-    lc.globalAlpha = 1;
-    if (!wet) { lc.fillStyle = PAL.paper; P.trace(lc, p, true); lc.fill(); }   // ... and its top is found: one cut edge
-    lc.globalCompositeOperation = 'destination-out';                        // the belly is lost into the wash
-    for (i = 0; i < 9; i++) {
-      r = CH * (0.25 + 0.12 * rnd());
-      lc.globalAlpha = 0.92; lc.drawImage(soft, CW * i / 8 - CW * 0.17, base + CH * 0.1 - r, CW * 0.34, r * 2);
-    }
-    sc.globalAlpha = 0.8; r = x0 + cw * (0.4 + 0.2 * rnd());                // the violet: one passage low in the middle, a touch under each shoulder
-    sc.drawImage(soft, r - cw * 0.36, base - top * 0.46, cw * 0.72, top * 0.64);
-    sc.globalAlpha = 0.5;
-    sc.drawImage(soft, x0 + cw * (0.1 + 0.1 * rnd()), base - top * 0.5, cw * 0.3, top * 0.4);
-    sc.drawImage(soft, x0 + cw * (0.6 + 0.1 * rnd()), base - top * 0.44, cw * 0.32, top * 0.42);
-    sc.globalAlpha = 1; sc.globalCompositeOperation = 'destination-in'; sc.drawImage(lit, 0, 0);
+    P.end();
+    sc.globalCompositeOperation = 'destination-in'; sc.drawImage(lit, 0, 0);
     return { lit: lit, shade: shade };
   }
 
   function build() {
     var i, clouds = [], soft = buildSoft();
-    for (i = 0; i < NV; i++) clouds.push(buildCloud(1301 + i * 97, soft));
+    for (i = 0; i < NV; i++) clouds.push(buildCloud(i, false));
     spr = {
       soft: soft, disc: buildDisc(), moon: buildMoon(), rainbow: buildRainbow(soft), corner: buildCorner(),
       leaves: buildLeaves(), clouds: clouds, scratch: mk(CW, CH)
@@ -310,7 +339,7 @@
   /** one cloud variant in a layer's colours, on a shared scratch (good until the next call) */
   function tintCloud(vi, tr, tg, tb, ur, ug, ub) {
     if (!cloudTint) cloudTint = mk(CW, CH);
-    var base = spr.clouds[vi] || (spr.clouds[vi] = buildCloud(1301 + (vi - NV) * 97, spr.soft, true));   // NV and up are the deck's wet clouds, made when grey weather first comes
+    var base = spr.clouds[vi] || (spr.clouds[vi] = buildCloud(vi, true));   // NV and up are the deck's wet clouds, made when grey weather first comes
     var x = cloudTint.getContext('2d'), sx = spr.scratch.getContext('2d');
     sx.globalCompositeOperation = 'copy'; sx.drawImage(base.shade, 0, 0);
     sx.globalCompositeOperation = 'source-in'; sx.fillStyle = css(ur, ug, ub); sx.fillRect(0, 0, CW, CH);
@@ -330,7 +359,7 @@
    * ------------------------------------------------------------------ */
   var plate = { lo: null, hi: null, key: 0, at: -1e9, stage: 0, hc: 0, lastD: null, lastHy: 0, dpr: 1 };
   var PLATE_PX = 230000;
-  var WASH = [[9, 0.72, 0.2, 0.65, 'w0'], [6, 0.5, 0.22, 0.8, 'w1'], [3, 0.27, 0.24, 0.9, 'w2'], [0, 0.02, 0.3, 1, 'w3']];   // [stop, height 0 top .. 1 horizon, reach, strength, slot]
+  var WASH = [[9, 0.78, 0.2, 0.65, 'w0'], [6, 0.58, 0.22, 0.8, 'w1'], [3, 0.36, 0.24, 0.9, 'w2'], [0, 0.1, 0.32, 1, 'w3']];   // [stop, height 0 top .. 1 horizon, reach, strength, slot]
 
   function rainbowA() {
     if (rainbowT <= 0) return 0;
@@ -368,7 +397,7 @@
       P.lift(x, L.moonX, L.moonY, L.moonR * 5.5, L.moonR * 5.5, 0.13 * L.moonA);
       P.lift(x, L.moonX, L.moonY, L.moonR * 2.3, L.moonR * 2.3, 0.2 * L.moonA);
     }
-    if (L.sunVis > 0.004) P.lift(x, L.sunX, L.sunY, L.sunR * 6, L.sunR * 6, 0.5 * L.sunVis);   // the sun sits in a lifted patch ...
+    if (L.sunVis > 0.004) P.lift(x, L.sunX - L.sunR * 0.8, L.sunY - L.sunR * 0.4, L.sunR * 7.5, L.sunR * 5.6, 0.46 * L.sunVis);   // the sun sits in a lifted patch, wider than it is tall and not centred on it ...
     P.end();
 
     // the horizon sinks into the air (by day the light's own colour)
@@ -378,10 +407,7 @@
     var v = L.sunVis, sx = L.sunX, sy = L.sunY, R0 = L.sunR;
     var hg = L.warm * (1 - L.veil) * (1 - L.storm);
     if (hg > 0.01) blob(x, 'sunAir', L.gr, L.gg, L.gb, sx, hy, w * 0.55 + hy * 0.4, hy * 0.4, hg * 0.42);   // dawn and dusk: the low sky takes the sun's gold
-    if (v > 0.004) {                                                        // ... that is lemon-pale close in. No rays, no ring
-      blob(x, 'sunAir', L.gr, L.gg, L.gb, sx, sy, R0 * 3.2, R0 * 3.2, v * 0.5);
-      blob(x, 'sunAir', L.gr, L.gg, L.gb, sx, sy, R0 * 1.9, R0 * 1.9, v * 0.6);
-    }
+    if (v > 0.004) blob(x, 'sunAir', L.gr, L.gg, L.gb, sx + R0 * 0.9, sy + R0 * 0.5, R0 * 5.4, R0 * 4, v * 0.34);   // ... that is lemon-pale: one broad touch, off-centre. Nothing is laid close round the disc: no rays, no ring
     var ra = rainbowA();
     if (ra > 0.01) {                                                        // opposite the sun, as it should be
       var RR = Math.min(hy * 0.78, w * 0.62), cx = sx < w / 2 ? w * 0.66 : w * 0.34;
@@ -429,9 +455,11 @@
     plate.stage = 0;
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     x.drawImage(plate.lo, 0, 0, plate.lo.width, plate.lo.height, 0, 0, W, Hh);
-    P.begin(x, dpr, 0, dpr); P.tooth(x, 0.3, true); P.end();               // the paper's tooth, at full size: it never enlarges and never moves
-    x.globalAlpha = 0.1 + 0.62 * plate.day;                                 // granulation, heaviest at the zenith; after dark the flecks are only the paper's tooth
-    x.drawImage(grainLayer(W, Math.ceil(hy * 0.86 / 64) * 64, dpr), 0, 0);       // in steps of 64 px: an easing camera does not remake it every time
+    // the paper's tooth, at full size (it never enlarges and never moves) and light: the sky is the quiet passage of a phone
+    // frame. What the pigment did at the top of the wash is the grain layer's (the pools, the flecks, the dragged brush)
+    P.begin(x, dpr, 0, dpr); P.tooth(x, 0.18, true); P.end();
+    x.globalAlpha = 0.05 + 0.31 * plate.day;                                // granulation: pooled high up (grainLayer), half as strong as a fleck of bare paper; after dark only the tooth
+    x.drawImage(grainLayer(W, Math.ceil(hy * 0.62 / 64) * 64, dpr), 0, 0);       // in steps of 64 px: an easing camera does not remake it every time
     x.globalAlpha = 1;
   }
 
@@ -488,10 +516,14 @@
    * wider than the screen, at device size, with the paper's tooth over it, and the band slides: a frame is one straight
    * copy per layer. A band is repainted when it has slid a margin's worth, when its colours move a visible step or when
    * the cover changes. */
+  /* FAIR-WEATHER CLOUDS COME IN GROUPS. A layer's cells are taken `per` at a time: the first holds the group's lead, the
+   * second its companion (smaller, pulled in against the lead and a little lower), and the rest stay open sky until the
+   * cover rises. So a frame has one large group, one small one and far streaks, unevenly spaced, and a third of the sky
+   * or more is empty. `kinds` = which silhouettes (SHAPES) the lead and the companion may be. */
   var CLOUDS = [
-    { y0: 0.76, y1: 0.93, size: 0.4, speed: 0.3, haze: 0.38, seed: 11 },       // y0..y1: where the flat bases sit, 0 top .. 1 horizon
-    { y0: 0.5, y1: 0.7, size: 0.68, speed: 0.55, haze: 0.12, seed: 23 },
-    { y0: 0.26, y1: 0.46, size: 1.0, speed: 1.0, haze: 0, seed: 37 },
+    { y0: 0.84, y1: 0.92, size: 0.36, speed: 0.3, haze: 0.38, seed: 11, per: 5, kinds: [[1, 4], [4, 2]] },  // y0..y1: where the flat bases sit, 0 top .. 1 horizon
+    { y0: 0.67, y1: 0.75, size: 0.62, speed: 0.55, haze: 0.12, seed: 23, per: 5, kinds: [[3, 2], [4, 1]] }, // the small group
+    { y0: 0.5, y1: 0.56, size: 1.0, speed: 1.0, haze: 0, seed: 37, per: 4, kinds: [[0, 3], [2, 1]] },       // the large group: its tops stay under the noon sun (look(): sunY)
     { y0: 0.36, y1: 0.46, size: 1.25, speed: 0.8, haze: 0.12, seed: 53, deck: 1 },
     { y0: 0.16, y1: 0.24, size: 1.6, speed: 1.15, haze: 0, seed: 71, deck: 1 },
     { y0: 0.6, y1: 0.7, size: 1.1, speed: 0.95, haze: 0.06, seed: 89, deck: 2 }
@@ -510,24 +542,29 @@
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, Wc, Hc);
     x.setTransform(dpr, 0, 0, dpr, BM * dpr, -yTop * dpr);
     var first = Math.floor((-BM - dwMax / 2) / Q.cell - Q.drift), last = Math.ceil((w + BM + dwMax / 2) / Q.cell - Q.drift);
+    var per = ly.per || 1, N = 60;                                          // 60 cells round: whole groups of 4 and of 5
     for (vi = 0; vi < NV; vi++) {                                           // by variant, so each tinted sprite is made once
       var sprite = null;
       for (i = first; i <= last; i++) {
-        var id = ((i % 64) + 64) % 64, hs = ly.seed * 1000 + id * 3, a = 1;
-        if (id % NV !== vi) continue;
-        if (!ly.deck) {                                                     // more cells fill in as cloud cover rises
-          a = clamp((Q.fill - (id * 0.618034 + ly.seed * 0.37) % 1) / 0.12, 0, 1);
+        var id = ((i % N) + N) % N, hs = ly.seed * 1000 + id * 3, a = 1, gk = id % per, gh = ly.seed * 1000 + (id - gk) * 3, lead = 1, pull = 0, drop = 0;
+        if (ly.deck) { if (id % NV !== vi) continue; }
+        else {
+          if (ly.kinds[gk ? 1 : 0][hash(gh + 5 + gk) < 0.5 ? 0 : 1] !== vi) continue;
+          // the lead is always there, its companion nearly always; the open cells fill in as cloud cover rises
+          a = clamp((Q.fill - (gk === 0 ? 0 : gk === 1 ? 0.16 + 0.3 * hash(gh + 7) : 0.5 + 0.4 * hash(hs + 7))) / 0.12, 0, 1);
           if (a <= 0.01) continue;
+          if (gk === 1) { lead = 0.56 + 0.2 * hash(hs + 8); pull = -(0.2 + 0.25 * hash(hs + 9)); drop = 0.05 + 0.04 * hash(hs + 10); }
+          else if (gk > 1) lead = 0.5 + 0.3 * hash(hs + 8);
         }
-        var sz = (0.72 + 0.56 * hash(hs + 1)) * (0.55 + 0.45 * a), dw = Q.cw * sz * Q.wide, dh = Q.cw * sz * Q.tall;   // new clouds grow in
-        var cx = (i + 0.5 + 0.6 * (hash(hs) - 0.5) + Q.drift) * Q.cell, cy = lerp(ly.y0, ly.y1, hash(hs + 2)) * hy;
+        var sz = (ly.deck ? 0.72 + 0.56 * hash(hs + 1) : (0.92 + 0.3 * hash(hs + 1)) * lead) * (0.55 + 0.45 * a), dw = Q.cw * sz * Q.wide, dh = Q.cw * sz * Q.tall;   // new clouds grow in
+        var cx = (i + 0.5 + (ly.deck ? 0.6 : 0.36) * (hash(hs) - 0.5) + pull + Q.drift) * Q.cell, cy = (lerp(ly.y0, ly.y1, hash(ly.deck ? hs + 2 : gh + 2)) + drop) * hy;
         if (!sprite) sprite = tintCloud(ly.deck || Q.cq > 0.6 ? vi + NV : vi, Q.tr, Q.tg, Q.tb, Q.ur, Q.ug, Q.ub);
         x.globalAlpha = Math.min(1, a * 3) * (1 - ly.haze * 0.25);
         x.drawImage(sprite, cx - dw / 2, cy - dh * 0.8, dw, dh);
       }
     }
     x.globalAlpha = 1;
-    P.begin(x, dpr, 0, dpr); P.tooth(x, 0.4); P.end();                      // the cloud is the same sheet of paper as the sky round it
+    P.begin(x, dpr, 0, dpr); P.tooth(x, 0.3); P.end();                      // the cloud is the same sheet of paper as the sky round it
     b.d0 = Q.drift; b.cell = Q.cell; b.unit = L.unit; b.hy = hy; b.yTop = yTop; b.w = w; b.dpr = dpr;
     b.k1 = Q.k1; b.k2 = Q.k2; b.cq = Q.cq; b.fill = Q.fill;
   }
@@ -562,7 +599,7 @@
       paintBand(b, li, view, Q); b.at = tNow; off = 0; sx = 1;
     }
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = ly.deck ? Math.min(1, amount * 3) : 1;
+    ctx.globalAlpha = ly.deck ? Math.min(1, amount * 3) : li === 0 ? 1 - 0.9 * L.ov : 1;   // under a grey deck the far streaks go: the horizon is left as a pale gap
     if (Math.abs(sx - 1) < 1e-4 && Math.abs(hy - b.hy) < 0.02) put1(ctx, b.c, off - BM, b.yTop, dpr);
     else {                                                                  // the camera is easing: stretch the old band until its turn to be repainted
       var fm = (ly.y0 + ly.y1) / 2;

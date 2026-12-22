@@ -25,7 +25,8 @@
   var ridgeTop = K.ridgeTop, LEAF = K.LEAF, hazePal = K.hazePal, treeSprite = K.treeSprite, bush = K.bush, tuft = K.tuft,
     flowers = K.flowers, hedge = K.hedge, pickets = K.pickets, win = K.win, BIKE_K = K.BIKE_K, carSprite = K.carSprite,
     putCar = K.putCar, carLights = K.carLights, flock = K.flock, butterflies = K.butterflies, smoke = K.smoke,
-    calmAt = K.calmAt, paintLamp = K.paintLamp, lampRow = K.lampRow;
+    calmAt = K.calmAt, paintLamp = K.paintLamp, lampRow = K.lampRow, wallOf = K.wallOf, roofOf = K.roofOf, boardsOf = K.boardsOf,
+    tilesOf = K.tilesOf, chimneyOf = K.chimneyOf, doorOf = K.doorOf;
 
   /* ================================================================== MAPLE STREET */
   // the place's pigments, each as [lit, shade, dark] (art bible 2.2, 2.5): cream, sap and one rose; sienna roofs, the
@@ -34,7 +35,10 @@
     ST = ART.tones('stone'), WO = ART.tones('wood'), RO = ART.tones('rose'), OC = ART.tones('ochre'), SH = ART.tones('shade'), CO = ART.tones('cobalt');
   var AIR = '#cfd3ee';                                    // Maple Street's far plane
   var HEDGE = K.FOL.hedge, FAR = K.FOL.far;             // foliage sets of art bible 8, the World Kit's
-  var ROAD = PAL.asphalt, ROAD_DK = mix(PAL.asphalt, PAL.indigo, 0.3), TYRE = SH[2];
+  // the road is a warm stone-violet (red minus blue about -5: a navy or lilac road chills half a phone screen); violet is
+  // kept for what is shadow on it: the pooled edge under the kerb, the deep band toward the day bar, the cast shadows
+  var ROAD = mix(PAL.asphalt, WO[0], 0.14), ROAD_DK = mix(ROAD, PAL.indigo, 0.24), TYRE = mix(PAL.umber, PAL.indigo, 0.5);
+  var DARK = ART.shade(HEDGE.under, 0.92);                // the nest's core: the hedge's own green taken down to the dark tone (never navy)
   var BOARD = mix(WO[0], CR[0], 0.5), YARD_HEDGE = hazePal(LEAF.hedge, AIR, 0.28);   // what stands behind heads is kept pale and quiet
   var LAWN = -40, PITCH = 516, NEST0 = 388, NEST1 = 626;
 
@@ -72,66 +76,41 @@
 
   /* A house is painted in six layers, back to front, and a strip step paints ONE layer of every house: the colours of a
    * layer are few, so their brush tiles are made once a step. k = 0 roofs behind · 1 walls in shade · 2 lit walls ·
-   * 3 roofs in front · 4 doors, windows, posts (crisp) · 5 planting · 9 its cast shadows (into the lot's shadow sprite).
+   * 3 roofs in front · 4 doors, windows, posts (crisp) · 5 planting · 9 its cast shadows (into the lot's shadow sprite) ·
+   * 8 no paint: its sunlit walls are added to g's path (they take less of the paper's tooth: a quiet passage).
+   * The wall, roof, board, tile, chimney and door recipes are the kit's (backdrops-kit.js), given this street's pigments.
    * Measures are in house units: u to the right from the wall's left foot, v up from the lawn. */
   function house(g, S, L, k) {
     var kx = L.kx, ky = L.ky, sd = L.sd, WL = L.wall, D = L.dc, i, w, c, u, v, hero = L.i === 0 || L.i === 1;
     function X(u, v) { return L.x + u * kx + L.lean * v / 100; }
     function Y(v) { return LAWN - v * ky; }
     function M(a) { for (var r = [], j = 0; j < a.length; j += 2) r.push(X(a[j], a[j + 1]), Y(a[j + 1])); return r; }
-    function wall(pts, tone, dir) { return P.paint(g, M(pts), WL[tone], { seed: sd + pts[0], rag: 1, amp: 1.3, under: tone ? null : SI[0], tracks: tone ? 0.65 : 0.4, dir: dir || 0.03 }); }
-    function roof(pts, tone, dir, s) { return P.paint(g, M(pts), SI[tone], { seed: sd + s, rag: 1, amp: 2, under: tone ? null : OC[0], tracks: tone ? 0.65 : 0.5, dir: dir }); }
-    /** clapboards: one dry line a board, never ruled, some stop short; then a charge of another colour dragged in */
-    function boards(wp, u0, u1, v0, v1, charge) {
-      P.inside(g, wp, function () {
-        var j = 0, vv = v0 + 9, col = ART.shade(WL[0], 0.5);
-        for (; vv < v1; j++, vv += 10 + 5 * H(sd + j, 61)) P.dry(g, M([u0 + H(sd + j, 62) * 30, vv, (u0 + u1) / 2 + (H(sd + j, 63) - 0.5) * 40, vv + (H(sd + j, 64) - 0.5) * 2.2, u1 - H(sd + j, 65) * 44, vv + (H(sd + j, 66) - 0.5) * 2.2]), 1.1, col, { seed: sd + j, den: 'dry', a: 0.75 });
-        if (charge) P.scum(g, M([u0, v0, u0 + (u1 - u0) * 0.5, v0 + (v1 - v0) * 0.42, u0 + (u1 - u0) * 0.3, v0 + (v1 - v0) * 0.7, u0, v0 + (v1 - v0) * 0.6]), charge, { seed: sd + 14, den: 'thin', dir: 0.3, a: 0.5 });
-      });
-    }
-    /** roof courses as a few sagging dry strokes, the sunny end scumbled lighter, one patch of newer tiles */
-    function tiles(wp, u0, u1, v0, v1) {
-      P.inside(g, wp, function () {
-        for (var j = 1; j < 4; j++) { var vv = lerp(v0, v1, j / 4 + (H(sd + j, 71) - 0.5) * 0.08); P.dry(g, M([u0 - 6, vv - 2, (u0 + u1) / 2, vv - 4 - H(sd + j, 72) * 3, u1 + 6, vv + 1]), 1.5, ART.shade(SI[0], 0.5), { seed: sd + j + 30, den: 'dry', a: 0.8 }); }
-        P.scum(g, M([u0 - 8, v0, u0 + (u1 - u0) * 0.55, v0 + 4, u0 + (u1 - u0) * 0.4, v1 - 8, u0, v1]), tint(SI[0], 0.3), { seed: sd + 17, den: 'dry', dir: 0.05, a: 0.75 });
-        P.scum(g, M([u1 - 60, v0 + 14, u1 - 30, v0 + 16, u1 - 34, v0 + 34, u1 - 58, v0 + 30]), SI[1], { seed: sd + 18, den: 'dry', dir: 1.3, a: 0.6 });
-      });
-    }
-    function chimney(u, v0, v1) {
-      plain(g, M([u + 11, v0, u + 11, v1 + 1, u + 17, v1 - 1, u + 17, v0]), ST[1], sd + 3);
-      P.paint(g, M([u, v0, u, v1, u + 11, v1 + 1, u + 11, v0]), ST[0], { seed: sd + 2, rag: 1, amp: 1, tracks: 0.3, dir: 1.5 });
-      plain(g, M([u - 3, v1 - 1, u - 3, v1 + 4, u + 20, v1 + 4, u + 20, v1 - 2]), SI[1], sd + 4);
-      S.smokes.push({ x: X(u + 8, v1), y: Y(v1 + 8), on: H(sd, 6) < 0.6 });
-    }
-    function door(u, v0, wd, ht, shady) {                 // frame, leaf, a planned dark in its glass, knob, lantern, two steps
-      plain(g, M([u - 3, v0, u - 3, v0 + ht + 3, u + wd + 3, v0 + ht + 3, u + wd + 3, v0]), shady ? ST[1] : PAL.paper, sd + 50, 0.6);
-      P.paint(g, M([u, v0, u, v0 + ht, u + wd, v0 + ht, u + wd, v0]), D[shady ? 1 : 0], { seed: sd + 51, rag: 1, amp: 0.6, tracks: 0.5, dir: 1.55 });
-      plain(g, M([u + 3.5, v0 + ht * 0.62, u + 3.5, v0 + ht - 4, u + wd - 3.5, v0 + ht - 4, u + wd - 3.5, v0 + ht * 0.62]), WO[2], sd + 52);
-      plain(g, M([u + 3.5, v0 + 6, u + 3.5, v0 + ht * 0.52, u + wd - 3.5, v0 + ht * 0.52, u + wd - 3.5, v0 + 6]), D[shady ? 2 : 1], sd + 53);
-      P.mark(g, X(u + wd - 4.6, v0 + ht * 0.5), Y(v0 + ht * 0.5), 3, 1.6, 0.4, PAL.gold);
-      plain(g, M([u - 9, v0 + ht * 0.6, u - 9, v0 + ht * 0.6 + 9, u - 5, v0 + ht * 0.6 + 9, u - 5, v0 + ht * 0.6]), SH[2], sd + 54);
-      S.light(X(u - 8.6, v0 + ht * 0.6 + 8), Y(v0 + ht * 0.6 + 8), 3.2 * kx, 6 * ky, { thr: 0.3, c: PAL.warmLight, g: 30, gc: PAL.warmLight });
-      S.light(X(u + 3.5, v0 + ht - 4), Y(v0 + ht - 4), (wd - 7) * kx, (ht * 0.38 - 4) * ky, { thr: 0.32 + H(sd, 21) * 0.2, c: PAL.warmLight, k: 0.8 });
-      plain(g, M([u - 9, v0 - 8, u - 9, v0 - 3, u + wd + 9, v0 - 3, u + wd + 9, v0 - 8]), tint(ST[0], 0.4), sd + 55, 0.6);
-      plain(g, M([u - 13, v0 - 13, u - 13, v0 - 8, u + wd + 13, v0 - 8, u + wd + 13, v0 - 13]), ST[0], sd + 56, 0.6);
-    }
+    function wall(pts, tone, dir) { return wallOf(g, M, pts, WL, tone, sd, { under: SI[0], dir: dir }); }
+    function roof(pts, tone, dir, s) { return roofOf(g, M, pts, SI, tone, sd + s, { under: OC[0], dir: dir }); }
+    function boards(wp, u0, u1, v0, v1, charge, shady) { boardsOf(g, M, wp, u0, u1, v0, v1, WL, sd, { charge: charge, shade: shady }); }
+    function tiles(wp, u0, u1, v0, v1) { tilesOf(g, M, wp, u0, u1, v0, v1, SI, sd); }
+    function chimney(u, v0, v1) { var m = M(chimneyOf(g, M, u, v0, v1, ST, SI, sd)); S.smokes.push({ x: m[0], y: m[1], on: H(sd, 6) < 0.6 }); }
+    function door(u, v0, wd, ht, shady) { doorOf(g, S, M, u, v0, wd, ht, sd, { pig: D, shady: shady, frame: PAL.paper, step: ST, kx: kx, ky: ky }); }
+    function add(pts) { var m = M(pts), j; g.moveTo(m[0], m[1]); for (j = 2; j < m.length; j += 2) g.lineTo(m[j], m[j + 1]); g.closePath(); }
     function pane(u, vTop, wd, ht, o) { win(g, S, X(u, vTop), Y(vTop), wd * kx, ht * ky, o); }
     function shadow(pts, s, o) { P.cast(g, M(pts), 1, o || { seed: sd + s, rag: 2.4, amp: 1.2 }); }
 
     if (L.A) {                                            /* ---- a wing with its roof to the street, a gabled bay, a long porch or a stoop ---- */
       var pv = L.porch ? 97 : 0;
-      if (k === 0) {
+      if (k === 8) { add([8, L.porch ? 104 : 0, 8, 128, 168, 128, 168, L.porch ? 104 : 0]); add([164, pv, 164, 158, 211, 238, 268, 158, 268, pv]); }
+      else if (k === 0) {
         chimney(44, 196, 236);
         w = roof([-8, 124, 6, 206, 86, 201, 170, 207, 174, 128, 86, 123], 0, 1.35, 13);
         tiles(w, -8, 172, 126, 204);
         roof([211, 238, 227, 242, 293, 158, 277, 154], 1, 0.9, 15);
       } else if (k === 1) {
-        wall([268, 0, 284, 3, 284, 158, 268, 160], 1, 0.35);
+        wall([268, 0, 284, 3, 284, 158, 268, 160], 1, 0.1);
         if (L.porch) {                                    // the whole ground floor stands in the porch's shade: the hush band
           w = wall([8, 0, 8, 100, 268, 100, 268, 0], 1);
-          P.inside(g, w, function () {
-            P.hatch(g, M([8, 0, 8, 100, 268, 100, 268, 0]), { seed: sd + 13, dir: -1.0, gap: 7, a: 0.26, shade: true });
-            P.scum(g, M([8, 78, 8, 100, 268, 100, 268, 80, 140, 74]), WL[2], { seed: sd + 19, den: 'thin', dir: 0.02, a: 0.55 });   // darkest right under the porch roof
+          boards(w, 8, 268, 0, 100, null, true);          // a shade shape: its boards and the pencil run level, along them
+          P.inside(g, w, function () {                    // darkest right under the porch roof: a planned dark, uneven below, lost into the shade
+            P.scum(g, M([8, 74, 8, 100, 268, 100, 268, 78, 140, 70]), WL[2], { seed: sd + 19, den: 'thin', dir: 0.02, a: 0.6 });
+            P.paint(g, M([8, 73, 8, 86, 268, 86, 268, 72, 214, 68, 150, 73, 84, 67, 40, 72]), mix(WO[2], PAL.indigo, 0.3), { seed: sd + 20, rag: 1, amp: 1.4, tracks: 0.4, dir: 0.02, soft: true });   // (the beam hides its top)
           });
         }
       } else if (k === 2) {
@@ -173,12 +152,13 @@
         shadow([268, 0, 284, 3, 340, -22, 300, -30], 6, { seed: sd + 6, rag: 4, amp: 2, soft: true });          // the house, across its lawn
       }
     } else {                                              /* ---- two storeys under a hipped roof, a hood over the door ---- */
-      if (k === 0) {
+      if (k === 8) add([0, 0, 0, 163, 236, 163, 236, 0]);
+      else if (k === 0) {
         chimney(142, 206, 252);
         roof([168, 222, 250, 160, 264, 166], 1, 0.9, 15);
         w = roof([-10, 161, 50, 222, 110, 218.5, 168, 223, 250, 160, 120, 158], 0, 1.35, 13);
         tiles(w, -8, 240, 162, 220);
-      } else if (k === 1) wall([236, 0, 252, 3, 252, 160, 236, 163], 1, 0.35);
+      } else if (k === 1) wall([236, 0, 252, 3, 252, 160, 236, 163], 1, 0.1);
       else if (k === 2) {
         w = wall([0, 0, 0, 163, 236, 163, 236, 0], 0);
         boards(w, 0, 236, 0, 160, WL === CR ? RO[0] : CR[0]);
@@ -198,9 +178,9 @@
         shadow([134, 80, 180, 81, 190, 62, 144, 62], 2);                                                        // the door's hood
         shadow([236, 0, 252, 3, 308, -22, 268, -30], 6, { seed: sd + 6, rag: 4, amp: 2, soft: true });
         if (L.i === 1) P.inside(g, w, function () {         // the maple's shade on the wall, dappled: one shape with leaf-shaped sun holes, never a panel
-          P.cast(g, P.blobPts(X(92, 70), Y(72), 88, 62, 5, 17, 0.34), 1, { seed: 41, rag: 5, soft: true });
+          P.cast(g, P.blobPts(X(112, 70), Y(74), 92, 62, 5, 17, 0.34), 1, { seed: 41, rag: 5, soft: true });
           g.globalCompositeOperation = 'destination-out';
-          for (i = 0; i < 46; i++) P.mark(g, X(6 + H(i, 61) * 180, 60), Y(6 + H(i, 62) * 132), 10 + H(i, 63) * 17, 3.4 + H(i, 64) * 5, -0.6 + H(i, 65) * 0.7, PAL.ink);
+          for (i = 0; i < 46; i++) P.mark(g, X(22 + H(i, 61) * 186, 60), Y(8 + H(i, 62) * 132), 10 + H(i, 63) * 17, 3.4 + H(i, 64) * 5, -0.6 + H(i, 65) * 0.7, PAL.ink);
           g.globalCompositeOperation = 'source-over';
         });
       }
@@ -261,19 +241,33 @@
     });
   }
 
-  /** THE NEST: the tall hedge right behind the stand. One calm mass with one light; its core, behind the Squeezers and
-   *  down to the pavement, is the picture's planned dark, so the paper-and-lemon awning is the strongest contrast on screen */
+  /** THE NEST: the tall hedge right behind the stand. One calm mass with one light. Its core is the picture's planned dark
+   *  (art bible 6.2.3): it runs the whole width under the awning, from post to post and down behind the counter, so the
+   *  paper-and-lemon awning, the lemon caps and the lemons are the strongest contrast on screen. The core has no outline
+   *  of its own: its edge wanders, leaves of the hedge lie across it and dark leaves reach out of it (a found shape there
+   *  reads as a thing parked behind the stand) */
   function nest(g) {
-    var i, r;
+    var i, j, r, n, x, y, a, dx, dy, d, u;
+    var core = [412, 4, 408, -44, 418, -92, 410, -124, 430, -147, 468, -141, 508, -156, 548, -146, 578, -153, 594, -118, 586, -78, 596, -36, 590, 4];
     P.foliage(g, [[436, -110, 60, 56], [516, -144, 78, 58], [588, -106, 50, 62], [406, -50, 32, 50], [612, -42, 30, 44], [506, -30, 124, 36]], HEDGE, 31, { gl: [508, -96, 140, 104], rd: 150, d: 44 });
-    P.paint(g, [420, 4, 414, -62, 446, -112, 504, -132, 566, -118, 592, -70, 598, 4], HEDGE.under, { seed: 2, rag: 2, amp: 3, tracks: 0.6, dir: 0.05, soft: true });
-    P.paint(g, [432, 4, 430, -44, 462, -78, 512, -88, 562, -76, 584, -40, 586, 4], VI[2], { seed: 3, rag: 2, amp: 3, tracks: 0.5, dir: 0.05, soft: true });
-    for (i = 0; i < 30; i++) {                             // leaves across both edges: lost, not cut
-      r = i / 30 * PI; P.mark(g, 506 - cos(r) * (92 + H(i, 3) * 10), -6 - sin(r) * (112 + H(i, 4) * 26), 9 + H(i, 5) * 5, 4.4, r + PI / 2 + (H(i, 6) - 0.5), H(i, 7) < 0.5 ? HEDGE.mid2 : HEDGE.mid);
-      if (i % 2) P.mark(g, 508 - cos(r) * (76 + H(i, 13) * 8), -4 - sin(r) * (76 + H(i, 14) * 14), 8 + H(i, 15) * 4, 3.6, r + PI / 2 + (H(i, 16) - 0.5), HEDGE.under);
+    for (r = [], i = 0; i < core.length; i += 2) r.push(core[i] + (core[i] < 506 ? -9 : 9), core[i + 1] < -100 ? core[i + 1] - 7 : core[i + 1]);
+    P.paint(g, r, HEDGE.under, { seed: 2, rag: 2, amp: 3, tracks: 0.6, dir: 0.05, soft: true });           // the turn into the dark
+    P.paint(g, core, DARK, { seed: 3, rag: 2, amp: 2.4, tracks: 0.25, dir: 0.9, soft: true });
+    P.paint(g, [416, -150, 470, -144, 510, -158, 550, -148, 588, -154, 590, -127, 546, -119, 500, -124, 452, -117, 414, -125], ART.shade(HEDGE.under, 1), { seed: 4, rag: 2, amp: 2, tracks: 0.3, dir: 0.03, soft: true });   // right under the awning: one step deeper
+    for (i = 2; i < core.length - 4; i += 2) {             // along its two sides and its top, never along the foot
+      dx = core[i + 2] - core[i]; dy = core[i + 3] - core[i + 1]; d = Math.sqrt(dx * dx + dy * dy); n = Math.round(d / 8); a = Math.atan2(dy, dx);
+      for (j = 0; j < n; j++) {
+        u = (j + H(i * 9 + j, 3)) / n; x = core[i] + dx * u; y = core[i + 1] + dy * u; r = H(i * 9 + j, 4);
+        d = (i + j) % 3 ? 2 - r * 8 : 1 + r * 4;           // how far outside the edge the touch lies: the hedge's leaves lie in over it, the dark's reach out
+        P.mark(g, x + sin(a) * d, y - cos(a) * d, 8 + H(i * 9 + j, 5) * 6, 3.7, a + 1.1 + (H(i * 9 + j, 6) - 0.5) * 1.4, (i + j) % 3 ? (H(i * 9 + j, 7) < 0.4 ? HEDGE.mid2 : HEDGE.under) : DARK);
+      }
+    }
+    for (i = 0; i < 40; i++) {                             // leaves seen in the dark, in the hedge's own hand: toward its two sides; the middle, behind the Squeezers, stays one quiet dark
+      u = H(i, 21); u = i % 2 ? u * u * 0.42 : 1 - u * u * 0.42; x = 416 + u * 172; y = -14 - H(i, 22) * 112;
+      P.mark(g, x, y, 8 + H(i, 23) * 6, 3.6, -0.7 + H(i, 24) * 1.2, i % 5 ? mix(DARK, HEDGE.under, 0.34) : HEDGE.under);
     }
     for (i = 0; i < 17; i++) {                             // the one rose in bloom on its flanks, in odd clusters
-      r = i < 10 ? [398 + H(i, 8) * 16, -84 + H(i, 9) * 52] : [606 + H(i, 8) * 20, -70 + H(i, 9) * 40];
+      r = i < 10 ? [392 + H(i, 8) * 16, -84 + H(i, 9) * 52] : [606 + H(i, 8) * 20, -70 + H(i, 9) * 40];
       P.mark(g, r[0], r[1], 4 + H(i, 10) * 3, 2.6, H(i, 11) * PI, i % 4 ? RO[0] : tint(RO[0], 0.5));
     }
   }
@@ -321,7 +315,7 @@
         P.scum(g, band(a, b, WALK + 9, WALK + 23, 23, 3).concat(), ROAD_DK, { seed: 22, den: 'dry', dir: 0.01, a: 0.75 });
         for (i = floor(a / 330) - 1; i * 330 < b + 330; i++) {
           x = i * 330 + H(i, 25) * 160;
-          P.scum(g, [x, 126 + H(i, 26) * 30, x + 190, 118 + H(i, 27) * 30, x + 230, 150 + H(i, 28) * 40, x + 40, 162 + H(i, 29) * 30], OC[0], { seed: i + 24, den: 'thin', dir: 0.01, a: 0.3 });   // ochre dust
+          P.scum(g, [x, 126 + H(i, 26) * 30, x + 190, 118 + H(i, 27) * 30, x + 230, 150 + H(i, 28) * 40, x + 40, 162 + H(i, 29) * 30], OC[0], { seed: i + 24, den: 'thin', dir: 0.01, a: 0.4 });   // ochre dust
           P.dry(g, [x + 120, 172 + H(i, 30) * 50, x + 260, 168 + H(i, 31) * 50, x + 420, 174 + H(i, 32) * 50], 7, SH[0], { seed: i + 26, den: 'thin', a: 0.5 });
         }
         P.scum(g, band(a, b, 236, 306, 27, 8), ROAD_DK, { seed: 28, den: 'dry', dir: 0.01, a: 0.6 });               // deeper toward the day bar: a frame under the paper
@@ -361,7 +355,9 @@
         tuft(g, x - 6, 0, 5, SAP[1]); tuft(g, x + 7, 0, 4, HEDGE.mid);
       });
       for (var k = 0; k < 9; k++) tuft(g, (k < 5 ? NEST0 + 2 : NEST1 - 40) + k * 4 + H(k, 3) * 8, 1, 3.4 + H(k, 4) * 2, k % 2 ? HEDGE.mid : HEDGE.mid2);   // grass at the nest's two feet
-      P.tooth(g, 0.42);
+      // the paper's tooth by material: light on the sunlit stage and the fence (the frame's quiet passage), full on the road
+      P.tooth(g, 0.2);
+      g.save(); g.beginPath(); g.rect(a - 400, WALK + 5, b - a + 800, 400); g.clip(); P.tooth(g, 0.28); g.restore();
     })];
   }
   /** chalk on the pavement, laid flat: eight squares, a home arc, numbers in a child's brush hand */
@@ -383,8 +379,9 @@
     S.frontCol = ROAD_DK; S.wetCol = PAL.indigo; S.puddles = [[16, 80, 170], [122, 190, 230]]; S.gutter = WALK + 14;
     S.smokes = [];
     var v = S.v, va0 = v.camX - v.cx / S.scale - S.margin - 60, vb0 = v.camX + (v.w - v.cx) / S.scale + S.margin + 60;
-    var trees = [treeSprite(S, 11, 318, LEAF.fresh, true), treeSprite(S, 23, 300, LEAF.deep, true), treeSprite(S, 37, 270, LEAF.lime, false)];
-    var backTrees = [treeSprite(S, 51, 330, hazePal(LEAF.deep, AIR, 0.3), true, { res: 0.7 }), treeSprite(S, 67, 300, hazePal(LEAF.fresh, AIR, 0.34), false, { res: 0.7 })];
+    var MAPLE_X = 700, MAPLE_OFF = 44;                  // the maple: its foot by the blue house's corner, its crown out over that house, so SKY stands above the stand
+    var trees = [treeSprite(S, 11, 318, LEAF.fresh, true, { off: MAPLE_OFF, core: 1.5 }), treeSprite(S, 23, 300, LEAF.deep, true), treeSprite(S, 37, 270, LEAF.lime, false)];
+    var backTrees = [treeSprite(S, 51, 330, hazePal(LEAF.deep, AIR, 0.3), true, { res: 0.7, core: 1.1 }), treeSprite(S, 67, 300, hazePal(LEAF.fresh, AIR, 0.34), false, { res: 0.7, core: 0.6 })];
     var lamp = S.sprite(40, 162, 8, 160, bake(S, function (g) { paintLamp(g, 'street'); }));
     var cars = [carSprite(S, PAL.coral, 'car'), carSprite(S, PAL.sky, 'car'), carSprite(S, PAL.paper2, 'van')];
     var bike = K.bikeSprite(S);
@@ -453,12 +450,15 @@
       P.tooth(g, 0.42);
     })] });
 
+    /* THREE BIG SHAPES (art bible 6.2.4): the cream house and the two crowns behind it are ONE mass, stepping down to the
+     * right; then the gap, where only the nest, the stand and the sky are; then the maple, the blue house and what is behind
+     * them. So the two trees behind the cream house are placed by hand, their crowns run into each other and into its roof. */
     S.fn(0.92, function (ctx, va, vb, env) {              // big trees behind the houses; none over the stand: the gap stays sky and distance
-      for (var i = floor(va / 190) - 2, x; i * 190 < vb + 380; i++) {
-        if (H(i, 33) < 0.34) continue;
-        x = i * 190 + 75 + (H(i, 31) - 0.5) * 60;
-        if (x > 330 && x < 640) continue;
-        putLean(ctx, backTrees[((i % 2) + 2) % 2], x, LAWN - 8, 0.9 + H(i, 32) * 0.22, swayAt(x, env) * 6);
+      for (var i = floor(va / 190) - 2, x, k; i * 190 < vb + 380; i++) {
+        x = i * 190 + 75 + (H(i, 31) - 0.5) * 60; k = 0.9 + H(i, 32) * 0.22;
+        if (i === 0) { x = 84; k = 1.1; } else if (i === 1) { x = 250; k = 1.04; }
+        else if (H(i, 33) < 0.34 || (x > 330 && x < 640)) continue;
+        putLean(ctx, backTrees[((i % 2) + 2) % 2], x, LAWN - 8, k, swayAt(x, env) * 6);
       }
     });
 
@@ -468,7 +468,12 @@
     S.strip({ name: 'houses', p: 1, top: 304, bot: 6, glint: true, paint: [function () { S.smokes.length = 0; }, yards(0), yards(1), bake(S, function (g, a, b) { lawn(g, a, b); }), layer(0), layer(1), layer(2), layer(3), layer(4), bake(S, function (g, a, b, S) {
       eachLot(a, b, function (L) { house(g, S, L, 5); });
       for (var x = floor(a / 320) * 320 - 320; x < b + 320; x += 320) P.dab(g, PAL.lemonPale, x + H(x / 320, 29) * 160, LAWN - 2, 150, 13, 0.3);   // light lying low where the walls meet the grass
-    }), bake(S, function (g) { nest(g); P.tooth(g, 0.42); })] });
+    }), bake(S, function (g, a, b, S) {
+      nest(g);
+      // the paper's tooth by material: light on the sunlit walls (a quiet passage), full on roofs, shade, lawn and leaves
+      P.tooth(g, 0.2);
+      g.save(); g.beginPath(); g.rect(a - 400, -400, b - a + 800, 500); eachLot(a, b, function (L) { house(g, S, L, 8); }); g.clip('evenodd'); P.tooth(g, 0.28); g.restore();
+    })] });
 
     S.fn(1, function (ctx, va, vb, env) {                 // cast shadows, chimney smoke, a sprinkler, trees in the front gardens
       var i, x, s, sm, k, u, ang, on, t = env.reduced ? 1 : env.t, a = sunA(env), L;
@@ -483,9 +488,10 @@
           if (on > 0.01) for (k = 1; k <= 14; k++) { u = k / 14; ctx.globalAlpha = 0.8 * (1 - u * 0.6) * on; ctx.fillRect(s + sin(ang) * u * 40 + sin(k * 9 + t * 7) * 0.8, -22 - cos(ang) * u * 36 + u * u * 34, 1.5, 1.5); }
           ctx.globalAlpha = 1;
         }
-        x = i === 1 ? 672 : L.x - 42 + H(i, 51) * 26;     // the maple stands before the blue house; the others before their own
+        x = i === 1 ? MAPLE_X : L.x - 42 + H(i, 51) * 26;     // the maple stands before the blue house; the others before their own
         if (i === 0 || (calmAt(x) && i !== 1)) continue;         // none before the cream house: its gable is the picture's left half
-        shade(ctx, x + 14, -9, 70, 7, 250, 'rgba(77,71,144,.2)'); caster(S, x, -11, 205, 96);
+        u = i === 1 ? MAPLE_OFF : 0;
+        shade(ctx, x + 14 + u * 0.5, -9, 70, 7, 250, 'rgba(77,71,144,.2)'); caster(S, x + u, -11, 205, 96);
         putLean(ctx, trees[i === 1 ? 0 : ((i % 2) + 2) % 2 + 1], x, -11, i === 1 ? 1 : 0.9 + H(i, 52) * 0.15, swayAt(x, env) * 7);
       }
       butterflies(ctx, va, vb, env, 5, -34, 40, 931);
