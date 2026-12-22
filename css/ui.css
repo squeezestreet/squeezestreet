@@ -3,8 +3,10 @@
  * banners, coach tips, settings and the win screen. Built by js/ui.js on top of base.css.
  * Class prefixes: boot- hud- daybar- title- lg- (the title logo SVG) modal- toast- banner- coach- pause- set- win-
  *
- * One look (the contract in js/core.js): sticker cards (paper, 3px ink line, hard ink drop), one soft sheen per form
- * (--sheen), sizes on a 4px grid, text never under 12px. One motion: things arrive easing out over --t-base, leave
+ * One look (art bible v2, the tokens in base.css): the stand's own stationery lying on the painted street. Whatever floats
+ * on the street (HUD, day bar, hints) is opaque, wears the 2 px ring (--line-float, --ring: ink at 55%) and the hard plum
+ * block (--drop); the day bar is a painted board (--wood-tex, baked by ui.js woodTex()) with paper slips on it. No glass,
+ * no gloss, no blur, no ink line round a child of a card. Sizes on a 4px grid, text never under 12px. One motion: things arrive easing out over --t-base, leave
  * easing in over --t-ui (ui.js adds .is-leaving, then hides them), and answer a press at once.
  * One voice: a single banner in the sky and a single hint on the day bar's shelf (ui.js calm()).
  */
@@ -26,10 +28,11 @@
 #boot { position: fixed; inset: 0; z-index: 99; display: grid; place-content: center; justify-items: center; gap: var(--s5); background: var(--sky); transition: opacity var(--t-base) var(--ease-in); }
 #boot.is-leaving { opacity: 0; pointer-events: none; }
 .boot-mark { width: min(40vw, 30vh, 180px); height: auto; animation: boot-bob 1.6s ease-in-out infinite; }
-.boot-bar { position: relative; width: min(52vw, 220px); height: 16px; overflow: hidden; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop-sm); }
-.boot-bar > i { position: absolute; inset: 0; background: var(--sheen), var(--lemon); border-radius: 999px; transform-origin: 0 50%; animation: boot-fill 1.4s var(--ease-out) infinite; }
-.boot-note { margin: 0; font-weight: 800; color: var(--ink); }
-@keyframes boot-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-8px) rotate(3deg); } }
+/* a paper slip being painted lemon from the left: opaque, the ring, the hard block (it sits on bare sky) */
+.boot-bar { position: relative; width: min(52vw, 220px); height: 16px; overflow: hidden; background: var(--paper); border: var(--line-float) solid var(--ring); border-radius: 6px 8px 7px 9px / 8px 6px 9px 7px; box-shadow: var(--drop-sm); }
+.boot-bar > i { position: absolute; inset: 0; background: var(--lemon); transform-origin: 0 50%; animation: boot-fill 1.4s var(--ease-out) infinite; }
+.boot-note { margin: 0; font-weight: 700; color: var(--ink); }
+@keyframes boot-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
 @keyframes boot-fill { 0% { transform: scaleX(.04); } 80%, 100% { transform: scaleX(1); } }
 /* the title's entrance holds its breath until the splash lets go, so none of it plays unseen */
 #boot:not(.is-leaving) ~ #game #title, #boot:not(.is-leaving) ~ #game #title * { animation-play-state: paused !important; }
@@ -37,24 +40,28 @@
 /* ====================================================================== *
  * HUD
  * ====================================================================== */
+/* Every piece is a scrap of the stand's stationery on the painted street: opaque paper, the 2 px ring, the hard plum block.
+   --u2-tag / --u2-slip are the hand-cut corners of a low tag and of a small slip (base.css has --r-card for big panels only). */
+#hud, #daybar { --u2-tag: 11px 14px 12px 15px / 14px 11px 15px 12px; --u2-slip: 7px 9px 8px 10px / 9px 7px 10px 8px; }
 #hud { display: flex; align-items: flex-start; gap: var(--s2); pointer-events: none; animation: ss-drop var(--t-slow) var(--ease-out) backwards; }
 #hud > * { pointer-events: auto; }
-#hud.is-menu-open { z-index: 7; }
+#hud.is-menu-open { z-index: 24; }   /* over the coach bubble (22) and the banners (23), which covered the menu's first rows on a phone; still under a toast */
 
-.hud-bar { display: flex; align-items: stretch; flex: 0 0 auto; height: 44px; min-width: 0; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 14px; box-shadow: var(--drop); }
-.hud-seg { display: flex; align-items: center; gap: var(--s2); min-width: 0; margin: 0; padding: 0 var(--s3); font-weight: 800; font-size: var(--fs-md); line-height: 1; white-space: nowrap; color: var(--ink); background: none; border: 0; }
-.hud-seg + .hud-seg { border-left: 2px solid var(--ink-faint); }
-.hud-seg:first-child { border-radius: 11px 0 0 11px; }
-.hud-seg:last-child { border-radius: 0 11px 11px 0; }
+.hud-bar { display: flex; align-items: stretch; flex: 0 0 auto; height: 44px; min-width: 0; background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border: var(--line-float) solid var(--ring); border-radius: var(--u2-tag); box-shadow: var(--drop); }
+.hud-seg { display: flex; align-items: center; gap: var(--s2); min-width: 0; margin: 0; padding: 0 var(--s3); font-weight: 700; font-size: var(--fs-md); line-height: 1; white-space: nowrap; color: var(--ink); background: none; border: 0; }
+.hud-seg + .hud-seg { border-left: var(--line) solid var(--edge); }   /* a pencil rule between two entries on one slip */
+.hud-seg:first-child { border-radius: 9px 0 0 10px; }
+.hud-seg:last-child { border-radius: 0 12px 13px 0; }
 .hud-seg .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
 
+/* the day: the one lemon card up here, painted flat, its paper edge showing top and left */
 .hud-day { position: relative; align-items: center; gap: 6px; padding: 0 var(--s3); background: var(--sheen), var(--lemon); }
 .hud-day .label { color: var(--ink); }
 .hud-day-num { font-size: 1.5rem; padding-top: 2px; }
 
 .hud-sub { display: contents; }
 .hud-ctx { flex: 0 1 auto; }
-.hud-loc { position: relative; flex: 0 1 auto; cursor: pointer; transition: background-color .15s; }
+.hud-loc { position: relative; flex: 0 1 auto; cursor: pointer; transition: background-color var(--t-ui); }
 .hud-loc::after { content: ''; position: absolute; inset: -3px 0; }
 .hud-loc:active { background: var(--lemon-pale); }
 .hud-loc.is-fixed { cursor: default; }
@@ -66,13 +73,13 @@
 .hud-wx-tag { font-size: var(--fs-xs); }
 @media (hover: hover) { .hud-loc:not(.is-fixed):hover { background: var(--paper-2); } }
 
-/* the clock: the track warms from lemon to sunset as the day runs out, and the sun rides the fill */
+/* the clock: a ruled track painted in three flat bands (noon lemon, afternoon amber, sunset coral) as the day runs out, and a
+   flat lemon sun riding the fill. No ink ring, no rays, nothing that turns. */
 .hud-clock { flex: 1 1 150px; max-width: 290px; align-items: center; gap: var(--s3); padding: 0 18px 0 var(--s3); animation: ss-pop-in var(--t-base) var(--ease-out) backwards; }
-.hud-clock-text { flex: 0 0 auto; min-width: 4.7em; font-weight: 800; line-height: 1; white-space: nowrap; }
-.hud-clock-track { position: relative; flex: 1 1 56px; min-width: 44px; height: 10px; background: var(--paper-2); border: 2px solid var(--ink); border-radius: 999px; }
-.hud-clock-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--t, 0) * 100%); background: linear-gradient(90deg, var(--lemon) 0 55%, var(--lemon-deep) 80%, var(--coral)) 0 0 / calc(100% / max(var(--t, 0), .02)) 100% no-repeat; border-radius: 999px; }
-.hud-clock-sun { position: absolute; top: 50%; left: calc(var(--t, 0) * 100%); width: 18px; height: 18px; margin: -9px 0 0 -9px; background: var(--lemon); border: 2px solid var(--ink); border-radius: 50%; }
-.hud-clock-sun::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; background: repeating-conic-gradient(var(--lemon-deep) 0 14deg, transparent 14deg 45deg); -webkit-mask: radial-gradient(circle, transparent 0 60%, #000 62%); mask: radial-gradient(circle, transparent 0 60%, #000 62%); animation: ss-spin 14s linear infinite; }
+.hud-clock-text { flex: 0 0 auto; min-width: 4.7em; font-weight: 700; line-height: 1; white-space: nowrap; }
+.hud-clock-track { position: relative; flex: 1 1 56px; min-width: 44px; height: 10px; background: var(--paper-2); border-radius: 999px; box-shadow: inset 0 1.5px 0 var(--shade); }
+.hud-clock-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--t, 0) * 100%); background: linear-gradient(90deg, var(--lemon) 0 56%, var(--lemon-deep) 56% 83%, var(--coral) 83%) 0 0 / calc(100% / max(var(--t, 0), .02)) 100% no-repeat; border-radius: 999px; }
+.hud-clock-sun { position: absolute; top: 50%; left: calc(var(--t, 0) * 100%); width: 18px; height: 18px; margin: -9px 0 0 -9px; background: var(--lemon); border-radius: 50%; box-shadow: 0 0 0 2px var(--lemon-deep); }
 
 .hud-stats { position: relative; margin-left: auto; }
 .hud-rep { gap: 7px; }
@@ -81,45 +88,52 @@
 .hud-cash { gap: 7px; }
 .hud-cash-num { font-size: 1.375rem; padding-top: 2px; }
 .hud-cash.is-long .hud-cash-num { font-size: 1.125rem; }
-.hud-delta { position: absolute; right: 2px; top: calc(100% + 9px); min-height: 26px; pointer-events: none; box-shadow: var(--drop-sm); animation: hud-delta 1.2s var(--ease-out) both; }
+/* what just came in or went out: a tag laid under the cash. The tip pot poured in at closing is named and stays longer */
+.hud-delta { position: absolute; right: 2px; top: calc(100% + 9px); min-height: 26px; pointer-events: none; border-color: var(--ring); box-shadow: var(--drop-sm); animation: hud-delta 1.2s var(--ease-out) both; }
+.hud-delta ~ .hud-delta { margin-top: 32px; }
+.hud-delta--tips { animation-duration: 2.2s; }
+.hud-delta .ico { width: 1.3em; height: 1.3em; vertical-align: 0; }
 @keyframes hud-delta {
-  0% { opacity: 0; transform: translateY(-10px) scale(.7); }
-  16% { opacity: 1; transform: translateY(0) scale(1.08); }
-  26% { transform: translateY(0) scale(1); }
-  72% { opacity: 1; transform: translateY(4px); }
-  100% { opacity: 0; transform: translateY(14px); }
+  0% { opacity: 0; transform: translateY(-8px) rotate(-1deg); }
+  14% { opacity: 1; transform: translateY(0) rotate(0); }
+  72% { opacity: 1; transform: translateY(3px); }
+  100% { opacity: 0; transform: translateY(12px); }
 }
 
-/* Dex's deals during the day: his face plus a stack of today's boosts */
-.hud-deals { position: relative; flex: 0 0 auto; align-items: center; gap: 5px; padding: 0 var(--s2) 0 var(--s1); color: var(--ink); background: var(--sheen), var(--grape-pale); cursor: pointer; transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); animation: ss-pop-in var(--t-slow) var(--ease-out) backwards; }
+/* Dex's deals during the day: his face plus a stack of today's boosts. A button, so it has a lip (grape) and goes down by it */
+.hud-deals { --lip-h: 2px; --blk: var(--drop); position: relative; flex: 0 0 auto; align-items: center; gap: 5px; padding: 0 var(--s2) 0 var(--s1); color: var(--ink); background: var(--sheen), var(--grape-pale); box-shadow: 0 var(--lip-h) 0 var(--grape), var(--blk); cursor: pointer; transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); animation: ss-pop-in var(--t-slow) var(--ease-out) backwards; }
 .hud-deals:not(.has-boosts) { padding: 0 var(--s1); }
 .hud-deals::after { content: ''; position: absolute; inset: -7px -3px; }
-@media (hover: hover) { .hud-deals:hover { transform: translateY(-2px); box-shadow: 0 6px 0 var(--ink); } }
-.hud-deals:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+@media (hover: hover) { .hud-deals:hover { --lip-h: 3px; transform: translateY(-1px); } }
+.hud-deals:active { --lip-h: 0px; --blk: 1px 1px 0 var(--shade); transform: translateY(2px); }
 .hud-deals-face { display: inline-flex; }
 .hud-deals-face .ico { width: 34px; height: 34px; vertical-align: 0; }
 .hud-deals.has-limited .hud-deals-face .ico { animation: ss-wiggle .6s ease-in-out 3; }
 .hud-deals-stack { display: inline-flex; align-items: center; }
 .hud-deals-stack:empty { display: none; }
-.hud-deals-boost { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -8px; background: var(--bc, var(--lemon)); border: 2px solid var(--ink); border-radius: 50%; box-shadow: 0 0 0 2px var(--grape-pale); }
+.hud-deals-boost { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -8px; background: var(--bc, var(--lemon)); border-radius: 50%; box-shadow: 0 0 0 2px var(--grape-pale); }   /* a dab of paint: it parts from its neighbour by the card's own colour, not by a line */
 .hud-deals-boost:first-child { margin-left: 0; }
 .hud-deals-boost .ico { width: 18px; height: 18px; vertical-align: 0; }
 .hud-deals-boost.is-new { animation: ss-pop-in var(--t-slow) var(--ease-out) both; }
-.hud-deals-more { margin-left: 3px; font-size: var(--fs-xs); font-weight: 900; }
+.hud-deals-more { margin-left: 3px; font-size: var(--fs-xs); font-weight: 800; }
 .hud-sub-boosts { display: none; flex: 0 0 auto; align-items: center; margin-left: -4px; }
-.hud-sub-boosts .hud-deals-boost { width: 16px; height: 16px; margin-left: -5px; border-width: 1.5px; box-shadow: 0 0 0 1.5px var(--paper); }
+.hud-sub-boosts .hud-deals-boost { width: 16px; height: 16px; margin-left: -5px; box-shadow: 0 0 0 1.5px var(--paper); }
 .hud-sub-boosts .hud-deals-boost:first-child { margin-left: 0; }
 .hud-sub-boosts .hud-deals-boost .ico { width: 11px; height: 11px; }
-.hud-deals-dot { position: absolute; top: -6px; right: -6px; display: none; width: 14px; height: 14px; background: var(--berry); border: 2px solid var(--ink); border-radius: 50%; }
-.hud-deals.has-limited .hud-deals-dot { display: block; animation: ss-pulse 1.2s ease-in-out infinite; }
+.hud-deals-dot { position: absolute; top: -6px; right: -6px; display: none; width: 14px; height: 14px; background: var(--berry); border: 2px solid var(--paper); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--ring); }
+.hud-deals.has-limited .hud-deals-dot { display: block; animation: ss-bump .5s var(--ease-out) .4s 2; }
 
 .hud-btns { display: flex; flex: 0 0 auto; gap: var(--s2); }
+.hud-btns .btn, .hud-menu-btn { border: var(--line-float) solid var(--ring); }   /* they float on the street: the ring, not the pencil edge */
 .hud-btns .ico, .hud-menu-btn .ico, .title-corner .ico, .daybar-pause .ico, .modal-x .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
 .hud-menu-btn { display: none; flex: 0 0 auto; }
 .hud-menu-btn::after { content: ''; position: absolute; inset: -8px -5px; }
-.hud-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 2; display: flex; flex-direction: column; gap: 2px; min-width: 216px; padding: 6px; transform-origin: 100% 0; animation: hud-menu-in var(--t-base) var(--ease-out) backwards; }
-@keyframes hud-menu-in { 0% { opacity: 0; transform: translateY(-8px) scale(.94); } }
-.hud-menu-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 var(--s3); font-weight: 800; text-align: left; color: var(--ink); background: none; border: 0; border-radius: 10px; transition: background-color var(--t-ui); }
+.hud-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 2; display: flex; flex-direction: column; gap: 2px; min-width: 216px; padding: 6px; border: var(--line-float) solid var(--ring); border-radius: 16px 19px 17px 21px / 19px 16px 21px 17px; transform-origin: 100% 0; animation: hud-menu-in var(--t-base) var(--ease-out) backwards; }
+@keyframes hud-menu-in { 0% { opacity: 0; transform: translateY(-8px) rotate(.5deg); } }
+.hud-menu-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 var(--s3); font-weight: 700; text-align: left; color: var(--ink); background: none; border: 0; border-radius: 10px; transition: background-color var(--t-ui); }
+/* the day is paused while the menu is open (ui.js toggleMenu): a pencilled note says so */
+.hud-menu-note { margin: 2px var(--s3) 4px; padding-top: 6px; font-family: var(--font-hand); font-size: var(--fs-sm); line-height: 1.2; color: var(--ink-soft); border-top: var(--line) solid var(--edge); }
+@media (max-height: 420px) { .hud-menu-note { display: none; } }   /* a phone on its side: the menu's seven rows already fill the height */
 @media (hover: hover) { .hud-menu-item:hover { background: var(--paper-2); } }
 .hud-menu-item:active { background: var(--lemon-pale); }
 .hud-menu-item .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
@@ -151,20 +165,22 @@
   .hud-deals-face .ico { width: 28px; height: 28px; }
   .hud-deals-boost { width: 22px; height: 22px; margin-left: -9px; }
   .hud-deals-boost .ico { width: 15px; height: 15px; }
-  .hud-bar { height: 36px; border-radius: 12px; box-shadow: var(--drop-sm); }
-  .hud-seg:first-child { border-radius: 9px 0 0 9px; }
-  .hud-seg:last-child { border-radius: 0 9px 9px 0; }
+  #hud { --u2-tag: 9px 12px 10px 13px / 12px 9px 13px 10px; }
+  .hud-bar { height: 36px; box-shadow: var(--drop-sm); }
+  .hud-deals { --blk: var(--drop-sm); }
+  .hud-seg:first-child { border-radius: 7px 0 0 8px; }
+  .hud-seg:last-child { border-radius: 0 10px 11px 0; }
   .hud-day { grid-area: day; }
   .hud-day-num { font-size: 1.375rem; }
   .hud-stats { grid-area: stats; justify-self: end; margin: 0; max-width: 100%; }
   .hud-cash-num { font-size: 1.25rem; }
-  .hud-menu-btn { grid-area: menu; width: 42px; min-width: 42px; height: 36px; min-height: 36px; border-radius: 12px; box-shadow: var(--drop-sm); }
-  .hud-menu-btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+  .hud-menu-btn { --blk: var(--drop-sm); grid-area: menu; width: 42px; min-width: 42px; height: 36px; min-height: 36px; border-radius: 10px; }
   .hud-menu { top: 46px; }
 
-  .hud-sub { grid-area: sub; justify-self: start; display: flex; align-items: center; gap: var(--s3); max-width: 100%; min-width: 0; height: 22px; padding: 0 10px; background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; }
+  .hud-sub { grid-area: sub; justify-self: start; display: flex; align-items: center; gap: var(--s3); max-width: 100%; min-width: 0; height: 22px; padding: 0 10px; background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border: var(--line-float) solid var(--ring); border-radius: var(--u2-slip); }
   #hud.is-day .hud-sub { width: min(100%, 470px); }
   .hud-sub .hud-bar { height: auto; background: none; border: 0; border-radius: 0; box-shadow: none; }
+  .hud-sub .hud-clock-sun { box-shadow: 0 0 0 1.5px var(--lemon-deep); }
   .hud-sub .hud-seg { padding: 0; gap: 4px; font-size: var(--fs-xs); border-radius: 0; }
   .hud-sub .hud-seg + .hud-seg { margin-left: 10px; border-left: 0; }
   .hud-sub .hud-seg .ico { width: 1.25em; height: 1.25em; }
@@ -175,10 +191,8 @@
   .hud-clock-text { min-width: 4.5em; font-size: var(--fs-xs); }
   .hud-clock-track { height: 8px; }
   .hud-clock-sun { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
-  .hud-clock-sun::before { inset: -5px; }
   .hud-delta { top: calc(100% + 32px); }
 }
-@media (max-width: 899px) and (hover: hover) { .hud-menu-btn:hover { box-shadow: 0 5px 0 var(--ink); } }
 @media (max-width: 520px) {
   #hud { gap: 6px; }
   .hud-deals, .hud-deals:not(.has-boosts) { padding: 0 3px; }
@@ -219,51 +233,62 @@
  * ====================================================================== */
 #daybar { display: flex; justify-content: center; pointer-events: none; animation: ss-rise var(--t-slow) var(--ease-out) backwards; }
 #daybar > * { pointer-events: auto; }
-.daybar-panel { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: min(100%, 560px); padding: var(--s2) 10px; border-radius: 20px; }
+/* The bar is a board off the stand's own counter: upright planks painted by ui.js woodTex() with the scene's brush (flat
+   wood until it has run), the ring, a lip in the wood's deep tone and the plum block. Nothing is read on bare wood: the
+   price and the day's figures are paper slips lying on it, the buttons are painted cards. */
+.daybar-panel { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: min(100%, 560px); padding: 7px 9px; background-color: var(--wood); background-image: var(--wood-tex, none); background-size: 236px 216px; background-position: 50% 0; border: var(--line-float) solid var(--ring); border-radius: var(--u2-tag); box-shadow: var(--sheen-in), 0 3px 0 var(--wood-deep), var(--drop); }
 .daybar-ctl { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.daybar-stats { display: flex; align-items: center; justify-content: space-between; gap: 2px; padding-top: 6px; border-top: 2px solid var(--ink-faint); }
+/* the ledger slip: stock, the line, cups sold, takings and the tip pot */
+.daybar-stats { display: flex; align-items: center; justify-content: space-between; gap: 2px; padding: 4px 4px; background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border-radius: var(--u2-slip); box-shadow: var(--drop-sm); }
 
-/* the bell: a ring that refills as it cools down, the face a button that sinks under the thumb */
-.daybar-bell { --p: 1; position: relative; flex: 0 0 auto; width: 52px; height: 52px; padding: 0; color: var(--ink); background: none; border: 0; border-radius: 50%; }
-.daybar-bell::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--leaf) calc(var(--p) * 360deg), #d9dcec 0); border: var(--line) solid var(--ink); box-shadow: var(--drop); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
-.daybar-bell:active::before { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
-.daybar-bell-face { position: absolute; inset: 8px; display: grid; place-items: center; font-size: 20px; background: var(--sheen), var(--lemon); border: 2px solid var(--ink); border-radius: 50%; transition: transform var(--t-ui) var(--ease-out), background-color .2s; }
-.daybar-bell:active .daybar-bell-face { transform: translateY(3px) scale(.94); }
+/* the bell: a painted card. Its frame is leaf when the bell is ready and is painted round again, clockwise from the top, while
+   it gets its breath back (--p, set by ui.js); the lemon face in the middle is the button and sinks under the thumb. No dome. */
+.daybar-bell { --p: 1; --bell-lip: var(--leaf-deep); position: relative; flex: 0 0 auto; width: 52px; height: 52px; padding: 0; color: var(--ink); background: none; border: 0; border-radius: 14px 16px 15px 17px / 16px 14px 17px 15px; }
+.daybar-bell::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: conic-gradient(var(--leaf) calc(var(--p) * 360deg), var(--off) 0); box-shadow: 0 2px 0 var(--bell-lip), var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
+.daybar-bell:active::before { transform: translateY(2px); box-shadow: 0 0 0 var(--bell-lip), 1px 1px 0 var(--shade); }
+.daybar-bell-face { position: absolute; inset: 7px; display: grid; place-items: center; font-size: 20px; background: var(--lemon); border-radius: 9px 10px 9px 11px; box-shadow: var(--sheen-in); transition: transform var(--t-ui) var(--ease-out), background-color var(--t-base); }
+.daybar-bell:active .daybar-bell-face { transform: translateY(2px); }
 .daybar-bell-face .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
 .daybar-bell:not(.is-cooling) .daybar-bell-face .ico { animation: ss-pulse 1.5s ease-in-out infinite; }
-.daybar-bell.is-cooling .daybar-bell-face, .daybar-bell.is-shut .daybar-bell-face { background: #eceef8; }
+.daybar-bell.is-cooling, .daybar-bell.is-shut { --bell-lip: var(--ink-faint); }
+.daybar-bell.is-shut::before { background: var(--off); }
+.daybar-bell.is-cooling .daybar-bell-face, .daybar-bell.is-shut .daybar-bell-face { background: var(--paper-2); }
 .daybar-bell.is-cooling .daybar-bell-face .ico, .daybar-bell.is-shut .daybar-bell-face .ico { opacity: .45; }
 .daybar-bell.is-ringing .daybar-bell-face .ico { opacity: 1; animation: ss-wiggle .28s linear infinite; }
-.daybar-bell-cd { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: #fff; background: var(--ink); border-radius: 999px; }
+.daybar-bell-cd { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; font-size: var(--fs-xs); font-weight: 800; line-height: 1; color: var(--paper); background: var(--ink); border-radius: 7px; }
 .daybar-bell-cd:empty { display: none; }
 
-.daybar-price { display: flex; align-items: center; gap: var(--s2); }
+/* the price: a paper tag on the board, like the one on the stand */
+.daybar-price { display: flex; align-items: center; gap: var(--s2); padding: 3px 5px; background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border-radius: 12px 14px 13px 15px / 14px 12px 15px 13px; box-shadow: var(--drop-sm); }
 .daybar-price .label { display: none; }
 .daybar-price .stepper-val { min-width: 4.3ch; }
 .daybar-price .stepper-btn::after { inset: -8px -6px; }   /* 52 x 56 touch target */
 
-/* speed: one frame, three segments, the chosen one lit */
-.daybar-speed { display: flex; flex: 0 0 auto; height: 50px; overflow: hidden; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 14px; box-shadow: var(--drop); }
-.daybar-speed-btn { min-width: 44px; padding: 0 6px; font-weight: 900; font-size: var(--fs-md); color: var(--ink); background: none; border: 0; transition: background-color .15s; }
-.daybar-speed-btn + .daybar-speed-btn { border-left: 2px solid var(--ink); }
+/* speed: one paper card, three segments parted by a pencil rule, the chosen one painted sky */
+.daybar-speed { display: flex; flex: 0 0 auto; height: 50px; overflow: hidden; background: var(--paper); border-radius: 12px; box-shadow: 0 2px 0 var(--lip), var(--drop-sm); }
+.daybar-speed-btn { min-width: 44px; padding: 0 6px; font-weight: 800; font-size: var(--fs-md); color: var(--ink); background: none; border: 0; transition: background-color var(--t-ui); }
+.daybar-speed-btn + .daybar-speed-btn { border-left: var(--line) solid var(--edge); }
 @media (hover: hover) { .daybar-speed-btn:hover { background: var(--paper-2); } }
-.daybar-speed-btn:active { background: var(--sky-pale); box-shadow: inset 0 3px 0 rgba(27, 31, 59, .14); }
+.daybar-speed-btn:active { background: var(--sky-pale); box-shadow: inset 0 2px 0 var(--shade); }
 .daybar-speed-btn.is-on { background: var(--sheen), var(--sky); }
-.daybar-pause { flex: 0 0 auto; width: 50px; min-width: 50px; min-height: 50px; }
+.daybar-pause { --blk: var(--drop-sm); flex: 0 0 auto; width: 50px; min-width: 50px; min-height: 50px; }
 
-.daybar-stat { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 30px; padding: 2px 3px; font-size: var(--fs-xs); line-height: 1.15; border: 2px solid transparent; border-radius: 10px; transition: background-color var(--t-base), border-color var(--t-base); }
+/* (the clear border only keeps each cell's old size: a cell on the slip has no line, it warns by its fill and its figure) */
+.daybar-stat { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 30px; padding: 2px 3px; font-size: var(--fs-xs); line-height: 1.15; border: 2px solid transparent; border-radius: 7px; transition: background-color var(--t-base); }
 .daybar-stat .ico { width: 22px; height: 22px; vertical-align: 0; }
 .daybar-stat b { font-weight: 800; color: var(--ink); white-space: nowrap; }
-.daybar-stat.is-low { background: var(--lemon-pale); border-color: var(--lemon-deep); }
-.daybar-stat.is-out { background: var(--coral-pale); border-color: var(--coral-deep); }
+.daybar-stat.is-low { background: var(--lemon-pale); }
+.daybar-stat.is-out { background: var(--coral-pale); }
+.daybar-stat.is-out b { color: var(--bad); }
 .daybar-sold { color: var(--lemon); }
+
 .daybar-sep { flex: 0 0 2px; align-self: stretch; margin: 3px 1px; background: var(--ink-faint); border-radius: 2px; }
 
 .daybar-pit { display: flex; align-items: center; gap: 5px; padding: 2px 2px; }
 .daybar-pit > .ico { width: 26px; height: 26px; vertical-align: 0; }
 .daybar-pit-col { display: flex; flex-direction: column; gap: 3px; min-width: 46px; font-size: var(--fs-xs); line-height: 1.1; }
 .daybar-pit-meter { --meter-fill: var(--lemon); height: 10px; }
-.daybar-pit.is-over .daybar-pit-meter { --meter-fill: var(--gold-metal); }
+.daybar-pit.is-over .daybar-pit-meter { --meter-fill: var(--gold); }
 .daybar-pit.is-brew .daybar-pit-meter > i, .daybar-float-meter > i { transition: width .12s linear; background: repeating-linear-gradient(-45deg, var(--lemon) 0 7px, var(--lemon-deep) 7px 14px); background-size: 200% 100%; animation: daybar-stripes 1.2s linear infinite; }
 @keyframes daybar-stripes { to { background-position: -39.6px 0; } }
 
@@ -273,26 +298,35 @@
 .daybar-float { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 1; display: grid; justify-items: center; align-items: end; width: max-content; max-width: calc(100vw - 24px); transform: translateX(-50%); pointer-events: none; }
 .daybar-float > * { grid-area: 1 / 1; pointer-events: auto; }
 .daybar-float > .toast { pointer-events: none; }
-.daybar-hint, .daybar-par, .daybar-float > .toast { min-height: 44px; border-radius: 22px; animation: hint-in var(--t-base) var(--ease-out) backwards; }
-@keyframes hint-in { 0% { opacity: 0; transform: translateY(10px) scale(.94); } }
-.daybar-hint { display: flex; align-items: center; gap: var(--s2); max-width: 100%; padding: 0 var(--s4) 0 var(--s2); font-size: var(--fs-sm); font-weight: 800; white-space: nowrap; background: var(--paper); border: var(--line) solid var(--ink); box-shadow: var(--drop); }
+.daybar-hint, .daybar-par, .daybar-float > .toast { min-height: 44px; animation: hint-in var(--t-base) var(--ease-out) backwards; }
+.daybar-hint, .daybar-par { border-radius: var(--u2-tag); }
+@keyframes hint-in { 0% { opacity: 0; transform: translateY(10px) rotate(-.5deg); } }   /* a card laid on the table: no pop from nothing */
+.daybar-hint { display: flex; align-items: center; gap: var(--s2); max-width: 100%; padding: 0 var(--s4) 0 var(--s2); font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border: var(--line-float) solid var(--ring); box-shadow: var(--drop); }
 .daybar-hint.is-sold, .daybar-hint.is-wet { padding-right: 6px; }
-/* Close up early: a small button that sits inside the pill's line, with a full-size touch target around it */
-.daybar-hint .btn { position: relative; min-height: 30px; margin-bottom: 3px; padding: 4px var(--s3); border-radius: 15px; box-shadow: var(--drop-sm); }
+/* Close Up Early: a small button that sits inside the slip's line, with a full-size touch target around it (base.css presses it) */
+.daybar-hint .btn { --blk: var(--drop-sm); position: relative; min-height: 30px; margin-bottom: 3px; padding: 4px var(--s3); border-radius: 9px; }
 .daybar-hint .btn::after { content: ''; position: absolute; inset: -9px -6px -12px; }
-.daybar-hint .btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
-@media (hover: hover) { .daybar-hint .btn:hover { transform: translateY(-1px); box-shadow: var(--drop); } }
 .daybar-hint.is-sold { background: var(--coral-pale); }
 .daybar-hint.is-wet { background: var(--sky-pale); }
 .daybar-hint .ico { width: 1.75em; height: 1.75em; }
 .daybar-float-meter { flex: 0 0 56px; height: 12px; }
 
-/* The next goal, a tab on the panel's top edge (the shelf moves up to clear it) */
-.daybar-panel.has-goal { padding-top: 16px; }
-.daybar-panel.has-goal .daybar-float { bottom: calc(100% + 20px); }
-.daybar-goal { position: absolute; left: 14px; top: 0; max-width: calc(100% - 28px); min-height: 24px; padding: 1px 10px 1px 5px; gap: 4px; font-size: var(--fs-xs); background: var(--lemon-pale); transform: translateY(-50%); pointer-events: none; animation: ss-fade-in var(--t-base) var(--ease-out) backwards; }
+/* Two notes tacked to the board's top edge, half on the street, so each wears the ring: the next goal on the left and the tip
+   pot on the right. The pot is always there, so the board always leaves them room and the shelf always clears them. */
+#daybar .daybar-panel { padding-top: 15px; }   /* (the id: no layout below may take the room back. Every padding of the board is 1 px under the old one: the ring is that much wider than the old line was drawn, so no box moved) */
+.daybar-float { bottom: calc(100% + 20px); }
+.daybar-goal { position: absolute; left: 14px; top: 0; max-width: calc(100% - 28px); min-height: 24px; padding: 1px 10px 1px 5px; gap: 4px; font-size: var(--fs-xs); background: var(--lemon-pale); border-color: var(--ring); transform: translateY(-50%) rotate(-.6deg); pointer-events: none; animation: ss-fade-in var(--t-base) var(--ease-out) backwards; }
 .daybar-goal .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
 .daybar-goal-text { overflow: hidden; text-overflow: ellipsis; }
+/* the tip pot: tips wait here all day (a Snatcher takes from it, never from cash) and are poured into cash at closing.
+   A kraft tag; empty, it steps back to plain paper. ui.js bumps it for a tip and shakes it for a grab. */
+.daybar-pot { position: absolute; right: 12px; top: 0; min-height: 24px; padding: 1px 8px 1px 4px; gap: 4px; font-size: var(--fs-xs); border-color: var(--ring); margin-top: -12.5px; rotate: .8deg; transition: background-color var(--t-base), color var(--t-base); }   /* no transform here: the shake (ui.js) animates it, and would drop the tag half its height */
+.daybar-pot .ico { width: 1.5em; height: 1.5em; vertical-align: 0; }
+.daybar-pot b { font-weight: 800; }
+.daybar-pot.is-empty { color: var(--ink-soft); background: var(--paper-2); }
+.daybar-pot.is-empty .ico { opacity: .5; }
+.daybar-goal { max-width: calc(100% - 128px); }   /* 14 left, the pot's tag and a gap on the right */
+@media (max-width: 479px) { .daybar-pot-l { display: none; } .daybar-goal { max-width: calc(100% - 104px); } }
 
 /* Tight spaces show only the current speed; tapping it steps to the next one (ui.js checks for the hidden buttons) */
 @media (max-width: 479px), (max-width: 959px) and (max-height: 480px) {
@@ -307,16 +341,17 @@
 }
 /* One roomy row on wide screens, one compact row on a phone held sideways */
 @media (min-width: 1100px), (min-width: 760px) and (max-height: 480px) {
-  .daybar-panel { flex-direction: row; align-items: center; width: auto; max-width: 100%; gap: 14px; padding: var(--s2) 14px; }
+  .daybar-panel { flex-direction: row; align-items: center; width: auto; max-width: 100%; gap: 14px; padding: 7px 13px; }
   .daybar-ctl { display: contents; }
   .daybar-bell { order: 1; }
   .daybar-price { order: 2; }
-  .daybar-stats { order: 3; gap: 6px; padding: 0 14px; border-top: 0; border-left: 2px solid var(--ink-faint); border-right: 2px solid var(--ink-faint); }
+  .daybar-stats { order: 3; gap: 6px; padding: 2px 12px; }
   .daybar-speed { order: 4; }
   .daybar-pause { order: 5; }
 }
 @media (min-width: 1100px) and (min-height: 481px) {
-  .daybar-price { flex-direction: column; gap: 1px; }
+  .daybar-price { flex-direction: column; gap: 1px; padding: 1px 6px 3px; }
+  .daybar-price .label { line-height: 12.8px; }   /* with the tag's 4 px of padding the row is as tall as it was (57.8) */
   .daybar-stat { min-width: 44px; font-size: var(--fs-sm); }
   .daybar-stat .ico { width: 26px; height: 26px; }
   .daybar-pit > .ico { width: 32px; height: 32px; }
@@ -325,15 +360,17 @@
 }
 @media (min-width: 760px) and (max-height: 480px) {
   .daybar-price .label { display: none; }
-  .daybar-panel { gap: 10px; padding: 6px 12px; }
-  .daybar-stats { padding: 0 10px; gap: 4px; }
+  .daybar-panel { gap: 10px; padding: 5px 11px; }
+  .daybar-stats { padding: 0 8px; gap: 4px; }
+  .daybar-price { padding: 2px 4px; }
 }
 /* Small phones (360 and 320 wide, or held sideways, 800x450 too): everything fits inside the panel, pause button included */
 @media (max-width: 380px), (max-height: 480px) and (orientation: landscape) {
-  .daybar-panel { padding-left: 6px; padding-right: 6px; }
+  .daybar-panel { padding-left: 5px; padding-right: 5px; }
   .daybar-ctl { gap: 4px; }
   .daybar-bell { width: 44px; height: 44px; }
   .daybar-bell-face { inset: 6px; }
+  .daybar-price { padding: 3px 4px; }
   .daybar-price .stepper { gap: 2px; }
   .daybar-price .stepper-btn { width: 34px; height: 34px; }   /* the ::after above keeps a 46 x 50 touch target */
   .daybar-price .stepper-val { min-width: 4ch; font-size: var(--fs-sm); }   /* room for $19.95 at 320 wide */
@@ -353,13 +390,13 @@
 @media (max-height: 420px) and (orientation: landscape) {
   #hud { grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: "day sub deals stats menu"; align-items: center; }
   .hud-sub, #hud.is-day .hud-sub { width: auto; justify-self: stretch; }
-  .daybar-panel { flex-direction: row; align-items: center; width: auto; max-width: 100%; gap: var(--s2); padding: 6px var(--s2); }
-  .daybar-panel.has-goal { padding-top: 12px; }
+  .daybar-panel { flex-direction: row; align-items: center; width: auto; max-width: 100%; gap: var(--s2); padding: 5px 7px; }
+  #daybar .daybar-panel { padding-top: 11px; }
   .daybar-ctl { display: contents; }
   .daybar-bell { order: 1; }
   .daybar-price { order: 2; }
   .daybar-price .label { display: none; }
-  .daybar-stats { order: 3; gap: 4px; padding: 0 var(--s2); border-top: 0; border-left: 2px solid var(--ink-faint); border-right: 2px solid var(--ink-faint); }
+  .daybar-stats { order: 3; gap: 4px; padding: 0 var(--s2); }
   .daybar-stat[data-stock], .daybar-stat[data-stock] + .daybar-sep { display: none; }
   .daybar-speed { order: 4; }
   .daybar-pause { order: 5; }
@@ -381,18 +418,21 @@
  * ====================================================================== */
 .pause-layer { position: absolute; inset: 0; z-index: 18; display: grid; place-items: center; padding: 16px var(--gutter-r) 16px var(--gutter-l); background: var(--scrim); animation: modal-fade var(--t-base) ease-out backwards; transition: opacity var(--t-ui) var(--ease-in); }
 .pause-layer.is-leaving { opacity: 0; pointer-events: none; }
-.pause-card { display: flex; flex-direction: column; gap: var(--s3); width: min(340px, 100%); max-height: 100%; overflow-y: auto; padding: var(--s5) var(--s5) var(--s4); text-align: center; border-radius: var(--r-lg); box-shadow: var(--drop-lg); animation: modal-in var(--t-base) var(--ease-out) backwards; }
+/* a paper card laid on the dimmed street: the ring, the hand-cut corners, the big block */
+.pause-card { display: flex; flex-direction: column; gap: var(--s3); width: min(340px, 100%); max-height: 100%; overflow-y: auto; padding: var(--s5) var(--s5) var(--s4); text-align: center; border: var(--line-float) solid var(--ring); border-radius: var(--r-card); box-shadow: var(--drop-lg); animation: pause-in var(--t-base) var(--ease-out) backwards; }
+@keyframes pause-in { 0% { opacity: 0; transform: translateY(10px) rotate(-.5deg); } }
 .pause-card:focus { outline: none; }
-.pause-title { margin: 0; font-size: var(--fs-3xl); color: var(--ink); }
+.pause-title { margin: 0; font-size: var(--fs-2xl); color: var(--ink); }
+.pause-card .pause-sq-line { font-family: var(--font-hand); font-size: var(--fs-md); font-weight: 400; }   /* Squeezy mumbles in his sleep: a pencilled note */
 .pause-text { margin: 0 0 var(--s1); font-size: var(--fs-sm); color: var(--ink-soft); }
 .pause-card .btn .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
-.pause-keys { display: none; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin: var(--s1) 0 0; padding-top: var(--s3); font-size: var(--fs-xs); font-weight: 700; color: var(--ink-soft); border-top: 2px solid var(--ink-faint); }
+.pause-keys { display: none; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin: var(--s1) 0 0; padding-top: var(--s3); font-size: var(--fs-xs); font-weight: 700; color: var(--ink-soft); border-top: var(--line) solid var(--edge); }
 .pause-keys span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-.pause-key { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; font: inherit; font-weight: 800; color: var(--ink); background: var(--paper-2); border: 2px solid var(--ink); border-bottom-width: 3px; border-radius: 6px; }
+.pause-key { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; font: inherit; font-weight: 800; color: var(--ink); background: var(--paper-2); border: var(--line) solid var(--edge); border-radius: 6px; box-shadow: 0 2px 0 var(--lip); }
 @media (hover: hover) and (pointer: fine) { .pause-keys { display: flex; } }
 @media (max-height: 480px) {
   .pause-card { gap: var(--s2); padding: var(--s3) var(--s4); }
-  .pause-title { font-size: var(--fs-2xl); }
+  .pause-title { font-size: var(--fs-xl); }
   .pause-text { display: none; }
   .pause-card .btn--lg { min-height: 48px; }
   .pause-keys { padding-top: var(--s2); }
@@ -792,9 +832,9 @@
  * Gold: franchising and Chapter 2 in the shell. The "#N" badge on the day, Franchise HQ's button, gold goals and
  * banners, gold card heads, the win card's franchise side, the Chapter 2 and legend cards, the title's badge
  * ====================================================================== */
-.hud-fr { position: absolute; top: -10px; right: -18px; z-index: 1; min-width: 28px; padding: 2px 6px 1px; font-size: var(--fs-xs); font-weight: 900; line-height: 1.2; text-align: center; color: var(--ink); background: var(--gold-metal); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink); transform: rotate(8deg); }
-.hud-frbtn { --btn-bg: var(--gold-metal); --btn-sheen: none; }
-.daybar-goal.is-gold { background: var(--gold-metal); }
+.hud-fr { position: absolute; top: -10px; right: -18px; z-index: 1; min-width: 28px; padding: 2px 6px 1px; font-size: var(--fs-xs); font-weight: 800; line-height: 1.2; text-align: center; color: var(--gold-ink); background: var(--gold); border: var(--line-float) solid var(--ring); border-radius: 7px; box-shadow: var(--drop-sm); transform: rotate(8deg); }   /* a gold-leaf tag hanging off the day card, half on the street */
+.hud-frbtn { --btn-bg: var(--gold); --lip: var(--gold-deep); }
+.daybar-goal.is-gold { color: var(--gold-ink); background: var(--gold); }
 
 .banner--gold { background: var(--gold-metal); }
 .banner--gold .banner-ico { color: var(--gold); background: var(--royal); }
@@ -864,47 +904,48 @@
  * The bell's power: the Golden Bell Parade and the special rings (core.js ITEMS AND BELL contract)
  * ====================================================================== */
 /* the parade pill on the shelf: "Ring the golden bell!" and the seconds left, then a draining bar and the groups served */
-.daybar-par { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 3px; white-space: nowrap; color: #fff; background: var(--sheen), var(--coral-deep); border: var(--line) solid var(--ink); box-shadow: var(--drop); pointer-events: none; }
-.daybar-par.is-ready { color: var(--gold-ink); background: var(--gold-metal); animation: hint-in var(--t-base) var(--ease-out) backwards, par-glow 1s ease-in-out var(--t-base) infinite; }
-.daybar-par-ico { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
+.daybar-par { --gb: var(--drop); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 3px; white-space: nowrap; color: var(--paper); background: var(--coral-deep); border: var(--line-float) solid var(--ring); box-shadow: var(--drop); pointer-events: none; }
+.daybar-par.is-ready { color: var(--gold-ink); background: var(--gold); animation: hint-in var(--t-base) var(--ease-out) backwards, par-glow 1s ease-in-out var(--t-base) infinite; }
+.daybar-par-ico { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; background: var(--paper); border-radius: 9px 10px 9px 11px; }
 .daybar-par-ico .ico { width: 28px; height: 28px; vertical-align: 0; }
-.daybar-par.is-ready .daybar-par-ico .ico { animation: ss-wiggle .4s ease-in-out infinite; }
 .daybar-par-main { display: flex; flex-direction: column; justify-content: center; gap: var(--s1); min-width: 120px; }
-.daybar-par-l { font-size: var(--fs-lg); line-height: 1; letter-spacing: .01em; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.daybar-par-l { font-size: var(--fs-lg); line-height: 1; letter-spacing: .01em; color: inherit; }   /* paper on deep coral (5.7:1), umber on gold: no stroke round a letter */
 .daybar-par.is-ready .daybar-par-track { display: none; }
-.daybar-par-track { position: relative; height: 10px; overflow: hidden; background: rgba(19, 26, 58, .45); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-par-track { position: relative; height: 10px; overflow: hidden; background: rgba(43, 36, 56, .4); border-radius: 999px; }
 .daybar-par-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v, 1) * 100%); background: repeating-linear-gradient(-45deg, var(--lemon) 0 7px, var(--lemon-deep) 7px 14px); background-size: 200% 100%; border-radius: 999px; transition: width .15s linear; animation: daybar-stripes .6s linear infinite; }
-.daybar-par-n { flex: 0 0 auto; display: grid; place-items: center; min-width: 36px; height: 36px; padding: 2px var(--s2) 0; font-size: var(--fs-xl); line-height: 1; color: var(--ink); background: var(--sheen), var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
+.daybar-par-n { flex: 0 0 auto; display: grid; place-items: center; min-width: 36px; height: 36px; padding: 2px var(--s2) 0; font-size: var(--fs-xl); line-height: 1; color: var(--ink); background: var(--sheen), var(--lemon); border-radius: 9px 10px 9px 11px; }
 .daybar-par.is-on .daybar-par-n { font-size: var(--fs-lg); }
 .daybar-par.is-last .daybar-par-n { color: var(--coral-deep); background: var(--paper); }
-@keyframes par-glow { 0%, 100% { box-shadow: var(--drop), 0 0 0 0 rgba(255, 216, 61, .8); } 50% { box-shadow: var(--drop), 0 0 0 8px rgba(255, 216, 61, 0), 0 0 24px 6px rgba(255, 200, 40, .6); } }
+/* the golden call: a flat lemon ring that widens and fades round the thing (--gb is that thing's own shadow). No blur, no glow */
+@keyframes par-glow { 0%, 100% { box-shadow: var(--gb), 0 0 0 0 rgba(245, 205, 85, .9); } 50% { box-shadow: var(--gb), 0 0 0 7px rgba(245, 205, 85, 0); } }
 @media (max-width: 479px), (max-height: 480px) {
-  .daybar-par-l { font-size: var(--fs-md); -webkit-text-stroke-width: 3px; }
+  .daybar-par-l { font-size: var(--fs-md); }
   .daybar-par-main { min-width: 96px; }
   .daybar-par-n { font-size: var(--fs-lg); }
   .daybar-par.is-on .daybar-par-n { font-size: var(--fs-md); }
 }
-/* the golden bell: gold all over, with a halo that breathes */
-.daybar-bell.is-golden::before { background: var(--gold-metal); animation: par-glow 1s ease-in-out infinite; }
-.daybar-bell.is-golden .daybar-bell-face { background: var(--sheen), var(--gold); }
+/* the golden bell: gold leaf all over, with the same widening ring */
+.daybar-bell.is-golden { --bell-lip: var(--gold-deep); }
+.daybar-bell.is-golden::before { --gb: 0 2px 0 var(--gold-deep), var(--drop-sm); background: var(--gold); animation: par-glow 1s ease-in-out infinite; }
+.daybar-bell.is-golden .daybar-bell-face { background: var(--gold-pale); }
 .daybar-bell.is-golden .daybar-bell-face .ico { opacity: 1; animation: ss-wiggle .4s ease-in-out infinite; }
 /* the special ring at work: its icon and seconds left on the bell's shoulder */
-.daybar-bell-fx { position: absolute; left: -6px; top: -8px; display: flex; align-items: center; gap: 1px; height: 24px; padding: 0 6px 0 1px; font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: var(--ink); background: var(--rc, var(--lemon)); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink); animation: ss-pop-in var(--t-base) var(--ease-out) backwards; }
+.daybar-bell-fx { position: absolute; left: -6px; top: -8px; display: flex; align-items: center; gap: 1px; height: 24px; padding: 0 6px 0 1px; font-size: var(--fs-xs); font-weight: 800; line-height: 1; color: var(--ink); background: color-mix(in srgb, var(--rc, var(--lemon)) 62%, var(--paper)); border-radius: 7px; box-shadow: var(--drop-sm); animation: ss-pop-in var(--t-base) var(--ease-out) backwards; }
 .daybar-bell-fx-ico .ico { width: 20px; height: 20px; vertical-align: 0; }
-.daybar-bell.has-fx::before { box-shadow: var(--drop), 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
-/* the charged rings: a row of chunky round buttons on their rarity's colour, each with its count */
+.daybar-bell.has-fx::before { box-shadow: 0 2px 0 var(--bell-lip), 0 0 0 3px var(--paper), var(--drop-sm); }   /* a paper mat under the bell while a ring is at work */
+/* the charged rings: a row of small painted cards in their rarity's colour (mixed toward paper), each with its count */
 .daybar-rings { display: flex; align-items: center; justify-content: center; gap: var(--s2); }
-.daybar-ring { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; background: var(--sheen), color-mix(in srgb, var(--rc, var(--lemon)) 55%, #fff); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: var(--drop); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), opacity var(--t-base); }
-.daybar-ring:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.daybar-ring { --ring-lip: color-mix(in srgb, var(--rc, var(--lemon)) 60%, var(--ink)); position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; background: var(--sheen), color-mix(in srgb, var(--rc, var(--lemon)) 55%, var(--paper)); border: 0; border-radius: 12px; box-shadow: 0 2px 0 var(--ring-lip), var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), opacity var(--t-base); }
+.daybar-ring:active { transform: translateY(2px); box-shadow: 0 0 0 var(--ring-lip), 1px 1px 0 var(--shade); }
 .daybar-ring .ico { width: 28px; height: 28px; vertical-align: 0; }
-.daybar-ring b { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--s1); font-size: var(--fs-xs); font-weight: 900; line-height: 1; color: #fff; background: var(--ink); border-radius: 999px; }
+.daybar-ring b { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--s1); font-size: var(--fs-xs); font-weight: 800; line-height: 1; color: var(--paper); background: var(--ink); border-radius: 6px; }
 .daybar-ring[aria-disabled="true"] { opacity: .5; }
 .daybar-ring.is-on { animation: ss-pulse 1s ease-in-out infinite; }
 /* one-row bars have no room in the row: the rings ride in a tray over the bar's left end, clear of the goal chip */
 @media (min-width: 1100px), (min-width: 760px) and (max-height: 480px) {
-  .daybar-rings { position: absolute; left: 6px; bottom: calc(100% + 8px); padding: var(--s1) var(--s2); background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); }
-  .daybar-panel.has-goal .daybar-rings { bottom: calc(100% + 20px); }
-  .daybar-rings .daybar-ring { width: 40px; height: 40px; box-shadow: var(--drop-sm); }
+  .daybar-rings { position: absolute; left: 6px; padding: var(--s1) var(--s2) 6px; background-color: var(--paper); background-image: var(--paper-tex, none); background-size: var(--paper-size); border: var(--line-float) solid var(--ring); border-radius: var(--u2-tag); box-shadow: var(--drop); }
+  .daybar-rings { bottom: calc(100% + 20px); }
+  .daybar-rings .daybar-ring { width: 40px; height: 40px; }
 }
 @media (min-width: 760px) and (max-width: 1099px) and (max-height: 480px) {   /* narrow: the shelf keeps to the room beside the tray (ui.js counts the rings) */
   .daybar-panel.has-rings .daybar-float { --tray: calc(var(--rings, 1) * 42px + 22px); left: calc(50% + var(--tray) / 2); max-width: calc(100% - var(--tray)); }
