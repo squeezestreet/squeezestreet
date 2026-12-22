@@ -415,7 +415,8 @@
   function priceTag(ctx, env, st, live) {
     var k = 0, z;
     if (tag.v !== st.price || !tag.s) { if (live && tag.v != null && tag.v !== st.price) tag.t = 0.3; tag.v = st.price; tag.s = SS.fmtMoney(st.price).replace(/[^0-9$.,\-]/g, ''); }
-    if (live) { tag.t = Math.max(0, tag.t - (env.dt || 0)); k = env.reduced ? 0 : Math.sin(Math.PI * tag.t / 0.3) * tag.t / 0.3; }
+    if (live === true) tag.t = Math.max(0, tag.t - (env.dt || 0));
+    if (live) { k = env.reduced ? 0 : Math.sin(Math.PI * tag.t / 0.3) * tag.t / 0.3; }
     z = tag.s.length > 5 ? 9.6 : 12.4;
     ctx.save(); ctx.translate(64, -38); ctx.rotate(0.07); if (k) ctx.scale(1 + 0.22 * k, 1 + 0.22 * k);
     kit(ctx, 'ptag', -27, -20, 30, 22, tagArt);
@@ -1065,6 +1066,15 @@
       suitWave += (near - suitWave) * (1 - Math.exp(-env.dt * 4));
     }
   }
+
+  /** the sign and the price tag once more, over a walker in front of the stand (the caller clips to the walker's strip) */
+  AK.signOver = function (ctx, view, env) {
+    var st = SS.state, s = view.laneScale(W.STAND_LANE);
+    ctx.save(); ctx.translate(view.toX(W.STAND_X), view.laneY(W.STAND_LANE)); ctx.scale(s, s);
+    signBoard(ctx, env, standLook(st), (st && st.upgrades) || NOUP, SS.light(env.dayT).night);
+    if (st) priceTag(ctx, env, st, 1);                       // 1: it pops with the tag below but does not run its clock again
+    ctx.restore();
+  };
 
   /* The whole stand at the origin. today: the live day (null in the customise preview); live: the scene's own
      animation state may be read (false for the preview, which must not disturb the scene). SZ is set by the caller. */
