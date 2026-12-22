@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* One palette for the canvas and the page: fails (exit 1) if a colour in SS.ART.pal (js/paint.js) and its token in the
- * :root block of css/base.css differ, or if the token is missing. pal.lemonDeep is --lemon-deep, pal.paper2 is --paper-2.
+ * :root block of css/base.css differ, or if the token is missing, or if a tube or a pigment is pure black or pure white.
+ * pal.lemonDeep is --lemon-deep, pal.paper2 is --paper-2.
  *   node tools/check-palette.js
  */
 'use strict';
@@ -14,5 +15,8 @@ const bad = Object.keys(pal).filter((k) => {
   console.error(`${token}: css/base.css has ${m ? m[1] : 'no such token'}, SS.ART.pal.${k} is ${pal[k]}`);
   return true;
 });
+// the look has no pure black and no pure white: paper is the lightest colour, indigo and ink the darkest
+const pig = globalThis.SS.ART.pig, all = Object.keys(pal).map((k) => ['pal.' + k, pal[k]]).concat(...Object.keys(pig).map((k) => [['pig.' + k + '.c', pig[k].c], ['pig.' + k + '.d', pig[k].d]]));
+all.filter((e) => /^#(000000|ffffff|000|fff)$/i.test(e[1])).forEach((e) => { console.error(`SS.ART.${e[0]} is ${e[1]}: pure black and pure white are not in the palette`); bad.push(e[0]); });
 console.log(bad.length ? `palette check FAILED: ${bad.length} of ${Object.keys(pal).length}` : `palette check: ${Object.keys(pal).length} colours agree`);
 process.exit(bad.length ? 1 : 0);
