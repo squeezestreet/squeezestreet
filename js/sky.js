@@ -262,7 +262,6 @@
   function build() {
     var i, clouds = [], soft = buildSoft();
     for (i = 0; i < NV; i++) clouds.push(buildCloud(1301 + i * 97, soft));
-    for (i = 0; i < NV; i++) clouds.push(buildCloud(1301 + i * 97, soft, true));   // NV.. : the deck's
     spr = {
       soft: soft, disc: buildDisc(), moon: buildMoon(), rainbow: buildRainbow(soft), corner: buildCorner(),
       leaves: buildLeaves(), clouds: clouds, scratch: mk(CW, CH)
@@ -311,7 +310,8 @@
   /** one cloud variant in a layer's colours, on a shared scratch (good until the next call) */
   function tintCloud(vi, tr, tg, tb, ur, ug, ub) {
     if (!cloudTint) cloudTint = mk(CW, CH);
-    var base = spr.clouds[vi], x = cloudTint.getContext('2d'), sx = spr.scratch.getContext('2d');
+    var base = spr.clouds[vi] || (spr.clouds[vi] = buildCloud(1301 + (vi - NV) * 97, spr.soft, true));   // NV and up are the deck's wet clouds, made when grey weather first comes
+    var x = cloudTint.getContext('2d'), sx = spr.scratch.getContext('2d');
     sx.globalCompositeOperation = 'copy'; sx.drawImage(base.shade, 0, 0);
     sx.globalCompositeOperation = 'source-in'; sx.fillStyle = css(ur, ug, ub); sx.fillRect(0, 0, CW, CH);
     x.globalCompositeOperation = 'copy'; x.drawImage(base.lit, 0, 0);
