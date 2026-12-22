@@ -140,8 +140,9 @@
    *
    * RULES  Seeded only: the same call paints the same picture (no Math.random). Solid things are opaque by construction
    *   (the engine reads alpha as the silhouette). Light is never baked into a sprite except through Paint.light(env).q in
-   *   its cache key. Colour tiles live for one bake (24 at most, 6 MB) and are freed by end(); what stays is 9 tiles (2.3 MB)
-   *   for each pixel density used, the dabs (64 at most, 1 MB) and the glyph sprites (200 at most).
+   *   its cache key. Colour tiles (24 at most, 6 MB) serve every step of a bake that is spread over frames and are freed
+   *   a second and a half after the last end(); what stays is 10 tiles (2.6 MB) for each pixel density used, the dabs
+   *   (64 at most, 1 MB) and the glyph sprites (200 at most).
    * ------------------------------------------------------------------ */
   var Paint = (SS.Paint = (function () {
     var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, sqrt = Math.sqrt, min = Math.min, max = Math.max, floor = Math.floor, round = Math.round, atan2 = Math.atan2;
@@ -165,7 +166,7 @@
     /** the painted shade of a colour: one violet glaze mixed into the paint; yellows go amber, never khaki. k 0..2 */
     function shaded(c, k) {
       var x = rgb(c), s; k = k == null ? 1 : k;
-      if (x[0] > 205 && x[1] > 150 && x[2] < 150 && x[0] - x[2] > 80) return mix(c, A.amber, min(1, 0.55 * k));
+      if (yellow(c)) return mix(c, A.amber, min(1, 0.55 * k));
       s = mul(c, A.shade);
       return k <= 1 ? mix(c, s, k) : mix(s, mul(s, A.shade), min(1, k - 1));
     }
@@ -181,7 +182,7 @@
     }
 
     /* ---- tiles: one set per pixel density, made on its first use (25 to 60 ms), every tile 256 x 256 device px ---- */
-    var sets = {}, tileTs = 0, tLight, tDark, tScum, tToothMul, tToothA, masks = {}, tiles = {}, tileKeys = [], TILE_CAP = 24, shift = 0, orig = 0;
+    var sets = {}, tileTs = 0, tMottle, tTrk, tTrkS, tScum, tToothMul, tToothA, masks = {}, tiles = {}, tileKeys = [], TILE_CAP = 24, shift = 0, orig = 0, tileTimer = 0;
     /** tileable value noise, S x S floats 0..1, with its own cell size on each axis: long cells along x are bristle tracks */
     function n2(S, cx, cy, seed) {
       var nx = S / cx, ny = S / cy, out = new Float32Array(S * S), x, y, gx, gy, fx, fy, a, b, c, d, o = 0;
@@ -213,21 +214,35 @@
       var F = new Float32Array(T * T), G = new Float32Array(T * T), M = new Float32Array(T * T), i, tt, pp = rgb(A.paper);
       var f1 = n2(T, 128, 4 * ts, 1), f2 = n2(T, 64, 2 * ts, 2), f3 = n2(T, 32 * ts, 8 * ts, 3), f4 = n2(T, 64 * ts, ts, 4);
       var g1 = n2(T, 128, 4 * ts, 11), g2 = n2(T, 64, 2 * ts, 12), g3 = n2(T, 64 * ts, 8 * ts, 13), g4 = n2(T, 32 * ts, ts, 14);
-      var m1 = n2(T, 64, 64, 5), m2 = n2(T, 32, 32, 6), m3 = n2(T, 128, 128, 7), th = toothField(T, ts);
+      var m1 = n2(T, 64, 64, 5), m2 = n2(T, 32, 32, 6), m3 = n2(T, 128, 128, 7), th = toothField(T, ts), sd0 = rgb(A.shadeDeep), tl, td, ta;
+      var k1 = n2(T, 8 * ts, 2 * ts, 31), k2 = n2(T, 16 * ts, ts, 32), k3 = n2(T, 4 * ts, ts, 33), k4 = n2(T, 32 * ts, 16 * ts, 34), K = new Float32Array(T * T), sv = rgb(A.shade);
       for (i = 0; i < T * T; i++) {
         F[i] = f1[i] * 0.36 + f2[i] * 0.3 + f3[i] * 0.2 + f4[i] * 0.14;
         G[i] = g1[i] * 0.34 + g2[i] * 0.28 + g3[i] * 0.16 + g4[i] * 0.1 + m1[i] * 0.12;
         M[i] = m1[i] * 0.45 + m2[i] * 0.3 + m3[i] * 0.25;
+        K[i] = k1[i] * 0.46 + k2[i] * 0.3 + k3[i] * 0.24;
       }
       var s = { masks: {} };
-      s.light = tile(T, function (i) { return [pp[0], pp[1], pp[2], cl((M[i] - 0.52) * 2.6)]; });   // gouache never dries quite even: a slow mottle, lighter ...
-      s.dark = tile(T, function (i) { return [96, 78, 110, cl((0.48 - M[i]) * 2.6)]; });           // ... and heavier
+      // The inside of a painted flat comes from kept tiles, so a shape's tracks cost no tile of its own colour:
+      s.mottle = tile(T, function (i) { return M[i] > 0.5 ? [pp[0], pp[1], pp[2], cl((M[i] - 0.52) * 2.6)] : [96, 78, 110, cl((0.48 - M[i]) * 2.6) * 0.45]; });   // gouache never dries quite even: a slow mottle, lighter here, heavier there
+      s.trk = tile(T, function (i) { return [pp[0], pp[1], pp[2], cl((F[i] - 0.56) * 9) * 0.96]; });   // brush tracks: the paint let down toward paper where the hairs ran (laid at tracks x 0.25: the paint tinted 0.3, at 0.8) ...
+      s.trkS = tile(T, function (i) {                        // ... and the same with a hair of the shadow's violet between them (at that strength it is the paint's own shade to within two levels)
+        tl = cl((F[i] - 0.56) * 9) / 255 * 0.96; td = cl((G[i] - 0.575) * 12) / 255 * 0.4 * (1 - tl); ta = tl + td || 1;
+        return [(pp[0] * tl + sd0[0] * td) / ta, (pp[1] * tl + sd0[1] * td) / ta, (pp[2] * tl + sd0[2] * td) / ta, (tl + td) * 255];
+      });
       s.masks.thin = tile(T, function (i) { return [0, 0, 0, cl((G[i] - 0.575) * 12)]; });         // a nearly dry brush: a quarter of the hairs touch
       s.masks.dry = tile(T, function (i) { return [0, 0, 0, cl((G[i] - 0.5) * 12)]; });            // half
       s.masks.full = tile(T, function (i) { return [0, 0, 0, cl((G[i] - 0.4) * 12)]; });           // loaded, a few skips
-      s.masks.trk = tile(T, function (i) { return [0, 0, 0, cl((F[i] - 0.56) * 9)]; });            // brush tracks inside a flat (a different hand from the edge)
-      var rm = rgb(A.rim), sl, sd, sa;                         // the scumble lightSprite lays on people: the brush's tracks in the light's colour over a thin violet. Kept, so a person's bake makes no tile of its own
-      s.scum = tile(T, function (i) { sl = cl((F[i] - 0.56) * 9) / 255; sd = cl((G[i] - 0.575) * 12) / 510 * (1 - sl); sa = sl + sd || 1; return [(rm[0] * sl + 106 * sd) / sa, (rm[1] * sl + 100 * sd) / sa, (rm[2] * sl + 176 * sd) / sa, (sl + sd) * 255]; });
+      /* the scumble lightSprite lays on cloth and hair: SHORT marks of a nearly dry brush (about 12 CSS px long, 2 wide), the
+         light's colour where the hairs touched and a thin violet between, in patches with quiet cloth left between them (k4).
+         Long tracks on a figure 60 px tall are one streak from hat to hem: they read as glare, or as rain. Kept, so a
+         person's bake makes no tile of its own */
+      var rm = rgb(A.rim), sl, sd, sa, pa;
+      s.scum = tile(T, function (i) {
+        pa = SS.clamp((k4[i] - 0.36) * 3.2, 0, 1);
+        sl = cl((K[i] - 0.57) * 9) / 255 * pa; sd = cl((0.4 - K[i]) * 9) / 510 * pa; sa = sl + sd || 1;
+        return [(rm[0] * sl + 106 * sd) / sa, (rm[1] * sl + 100 * sd) / sa, (rm[2] * sl + 176 * sd) / sa, (sl + sd) * 255];
+      });
       s.toothMul = tile(T, function (i) { tt = 238 + th[i] * 44; return [min(255, tt + 4), min(255, tt + 1), min(255, tt - 5), 255]; });
       s.toothA = tile(T, function (i) { tt = th[i] * 2.2; return tt > 0 ? [251, 246, 234, min(255, tt * 62)] : [92, 70, 62, min(255, -tt * 56)]; });
       return s;
@@ -235,10 +250,11 @@
     function useTiles(ts) {
       var s = sets[ts] || (sets[ts] = buildTiles(ts));
       if (ts !== tileTs) freeTiles();                        // colour tiles are cut from the other set's masks
-      tLight = s.light; tDark = s.dark; tScum = s.scum; tToothMul = s.toothMul; tToothA = s.toothA; masks = s.masks; tileTs = ts;
+      tMottle = s.mottle; tTrk = s.trk; tTrkS = s.trkS; tScum = s.scum; tToothMul = s.toothMul; tToothA = s.toothA; masks = s.masks; tileTs = ts;
     }
     function pat(g, t) { return t._p || (t._p = g.createPattern(t, 'repeat')); }
-    /** a dry-brush tile in one paint colour: one fill and one blit to make, cached for the length of a bake */
+    /** a dry-brush tile in one paint colour: one fill and one blit to make. Kept from step to step of a bake (a place is
+     *  painted over many frames, and every step begins and ends its own bake), freed 1.5 s after the last end() */
     function ctile(col, den) {
       var k = col + den, c = tiles[k], g, old;
       if (c) return c;
@@ -247,13 +263,25 @@
       g.fillStyle = col; g.fillRect(0, 0, T, T); g.globalCompositeOperation = 'destination-in'; g.drawImage(masks[den], 0, 0);
       return c;
     }
-    function freeTiles() { var k; for (k in tiles) tiles[k].width = 0; tiles = {}; tileKeys = []; }
+    function freeTiles() { var k; for (k in tiles) tiles[k].width = 0; tiles = {}; tileKeys = []; tileTimer = 0; }
+    function yellow(c) { var x = rgb(c); return x[0] > 205 && x[1] > 150 && x[2] < 150 && x[0] - x[2] > 80; }
     /** fill, or with lw stroke, the CURRENT path with a tile laid along the brush direction `ang`, anchored to the art
      *  (the path keeps its place; only the paint is turned) */
-    function patPaint(g, t, ang, a, lw) {
+    function patPaint(g, t, ang, a, lw, quick) {
       var m = g.getTransform(), c = cos(ang), s = sin(ang);
       g.setTransform(c, s, -s, c, orig, 0); g.globalAlpha = a;   // turned about the art's own x = 0, not the canvas's: a strip cut anywhere gets the same grain at any angle
+      if (quick) g.imageSmoothingEnabled = false;            // a faint grain needs no smoothing between its own specks (a third cheaper)
       if (lw) { g.strokeStyle = pat(g, t); g.lineWidth = lw; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); } else { g.fillStyle = pat(g, t); g.fill(); }
+      g.setTransform(m); g.globalAlpha = 1; if (quick) g.imageSmoothingEnabled = true;
+    }
+    /** a tile laid LEVEL over the outline p as plain copies, inside the clip g already holds: six times cheaper than a pattern
+     *  fill, and on the art's own grid (a strip cut anywhere gets the same grain) */
+    function tileIn(g, t, p, a) {
+      var m = g.getTransform(), b = box(p), cw = g.canvas.width, ch = g.canvas.height, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, i, x, y;
+      for (i = 0; i < 4; i++) { x = b[i & 1 ? 2 : 0]; y = b[i & 2 ? 3 : 1]; x0 = min(x0, m.a * x + m.c * y + m.e); x1 = max(x1, m.a * x + m.c * y + m.e); y0 = min(y0, m.b * x + m.d * y + m.f); y1 = max(y1, m.b * x + m.d * y + m.f); }
+      x0 = max(0, x0); y0 = max(0, y0); x1 = min(cw, x1); y1 = min(ch, y1);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = a;
+      for (y = floor(y0 / T) * T; y < y1; y += T) for (x = shift + floor((x0 - shift) / T) * T; x < x1; x += T) g.drawImage(t, x, y);
       g.setTransform(m); g.globalAlpha = 1;
     }
 
@@ -317,10 +345,16 @@
       P.px = dpr || 1; P.ppu = ppu || 1; P.u = P.px / P.ppu; P.ox = ox || 0;
       useTiles(P.px >= 1.5 ? 2 : 1);
       orig = -P.ox * P.ppu; shift = -(((-orig % T) + T) % T);
+      if (tileTimer) { clearTimeout(tileTimer); tileTimer = 0; }
       baking = true;
     };
-    /** end the bake: the colour tiles and the scratch canvases are given back */
-    P.end = function () { baking = false; freeTiles(); if (SCc) { SCc.width = 0; TCc.width = 0; } };
+    /** end the bake: large scratch canvases are given back now, the colour tiles once no bake has followed for 1.5 s (the
+     *  next step of the same place finds them made) */
+    P.end = function () {
+      baking = false; if (SCc && SCc.width * SCc.height + TCc.width * TCc.height > 262144) { SCc.width = 0; TCc.width = 0; }   // a person's two scratches (1 MB at most) stay for the next person
+      if (tileTimer) clearTimeout(tileTimer);
+      if (tileKeys.length) { if (typeof setTimeout === 'function') tileTimer = setTimeout(freeTiles, 1500); else freeTiles(); }
+    };
 
     /* ---- BAKE: paint ---- */
     var RAG = [1, 2.2, 4];                                   // CSS px of bristle past the edge: 0 crisp (stand, signs), 1 medium (buildings), 2 loose (foliage, ground)
@@ -356,7 +390,12 @@
       if (tex > 0 || o.peek || o['in']) {
         g.save(); g.clip();
         if (o.peek && un) patPaint(g, ctile(un[0], 'thin'), dir - 0.04, o.peek);
-        if (tex > 0) { patPaint(g, tLight, 0.3, 0.16 + tex * 0.12); patPaint(g, tDark, 0.3, 0.07 + tex * 0.06); patPaint(g, ctile(tinted(col, 0.3), 'trk'), dir, tex * 0.8); patPaint(g, ctile(shaded(col, 0.55), 'thin'), dir + 0.03, tex * 0.5); }
+        if (tex > 0) {                                       // kept tiles, none of this colour: the mottle as plain copies, then the tracks along the brush
+          tileIn(g, tMottle, p, 0.16 + tex * 0.12);
+          i = yellow(col);                                   // a yellow shades to amber, never through violet: its tracks are the light ones alone, and amber hairs
+          if (Math.abs(dir) < 0.07) tileIn(g, i ? tTrk : tTrkS, p, tex * 0.25); else patPaint(g, i ? tTrk : tTrkS, dir, tex * 0.25, 0, true);   // a level brush is plain copies
+          if (i) patPaint(g, ctile(shaded(col, 0.55), 'thin'), dir + 0.03, tex * 0.5);
+        }
         if (o['in']) o['in'](g);
         g.restore();
       }
@@ -422,21 +461,24 @@
 
     /* ---- BAKE: the scratch pass (paint plain, cut by a bristle mask, lay down) ---- */
     var SCc = null, SC = null, TCc = null, TC = null;
-    function scratch(w, h) {
+    function scratch(w, h, one) {                            // one: only SC is wanted
       if (!SCc) { SCc = mk(4, 4); SC = SCc.getContext('2d'); TCc = mk(4, 4); TC = TCc.getContext('2d'); }
       if (SCc.width < w || SCc.height < h) { SCc.width = max(SCc.width, w); SCc.height = max(SCc.height, h); }
-      if (TCc.width < w || TCc.height < h) { TCc.width = max(TCc.width, w); TCc.height = max(TCc.height, h); }
+      if (!one && (TCc.width < w || TCc.height < h)) { TCc.width = max(TCc.width, w); TCc.height = max(TCc.height, h); }
     }
     function clean(s) { s.setTransform(1, 0, 0, 1, 0, 0); s.globalAlpha = 1; s.globalCompositeOperation = 'source-over'; }
+    /* fn(s) paints on a scratch canvas no larger than the box bb (in g's units), a bristle mask cuts it, and it is laid on g.
+       The scratch is the size of the box, never of the whole strip: a canvas that has been read from is copied whole the
+       next time it is drawn on, and a strip is millions of pixels (27 crowns on Maple Street cost 69 ms that way) */
     function pass(g, den, fn, bb) {
       var c = g.canvas, m = g.getTransform(), x = floor(bb[0] * m.a + m.e) - 2, y = floor(bb[1] * m.d + m.f) - 2, w = Math.ceil((bb[2] - bb[0]) * m.a) + 4, h = Math.ceil((bb[3] - bb[1]) * m.d) + 4;
       if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
       w = min(w, c.width - x); h = min(h, c.height - y); if (w <= 0 || h <= 0) return;
-      scratch(c.width, c.height);
-      clean(SC); SC.clearRect(x, y, w, h);
-      SC.save(); SC.beginPath(); SC.rect(x, y, w, h); SC.clip(); SC.setTransform(m.a, m.b, m.c, m.d, m.e, m.f); fn(SC); SC.restore();
-      clean(SC); SC.globalCompositeOperation = 'destination-in'; SC.fillStyle = pat(SC, masks[den]); SC.translate(shift, 0); SC.fillRect(x - shift, y, w, h); clean(SC);
-      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(SCc, x, y, w, h, x, y, w, h); g.restore();
+      scratch(w, h, true);
+      clean(SC); SC.clearRect(0, 0, w, h);
+      SC.save(); SC.beginPath(); SC.rect(0, 0, w, h); SC.clip(); SC.setTransform(m.a, m.b, m.c, m.d, m.e - x, m.f - y); fn(SC); SC.restore();
+      clean(SC); SC.globalCompositeOperation = 'destination-in'; SC.fillStyle = pat(SC, masks[den]); SC.translate(shift - x, -y); SC.fillRect(x - shift, y, w, h); clean(SC);   // the mask keeps its place on the art
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(SCc, 0, 0, w, h, x, y, w, h); g.restore();
     }
     /** short marks scattered in an ellipse: leaves, grass, petals. o.col(x, y, q, d) picks the colour */
     function marks(s, cx, cy, rx, ry, n, o) {
@@ -665,15 +707,20 @@
     /* ---- BAKE: light on a finished sprite ---- */
     /** LIGHT ON A LIVING SPRITE, after it is painted and before it is cached. Composite blits only, no read-back:
      *  the outermost band of the silhouette crumbles like a dry brush; a warm rim sits on the sun side (upper left) and dies
-     *  away down the figure; a cool violet core sits on the far side; a light chalk scumble crosses cloth and hair.
+     *  away down the figure; a cool violet core sits on the far side; short dry marks of the light's colour lie on cloth and hair.
      *  NOT A HALO: the rim is per material, sun side only, and never goes all the way round.
+     *  NOT A STREAK: the marks are short, each material has its own direction and they are cut to that material's outline,
+     *  so nothing runs from hat to hair to shirt.
      *  o = { rim: 0..1 the sun-side rim (0.5). skin 0.35 · light and mid clothes 0.5 · dark clothes 0.3 · light hair 0.25 ·
      *             fur 0.3 · DARK HAIR 0 · lemon things 0 · at dusk half · at night 0,
-     *        tex: 0..1 the scumble (0.17). Clothes, hair and fur only: 0 on skin and on lemon,
+     *        tex: 0..1 the scumble (0.17; it is laid at half that). Clothes, hair and fur only: 0 on skin and on lemon,
+     *        dir: the marks' direction in the sprite's own units, radians (0 = along x, PI / 2 = straight down). Default:
+     *             down the hang of the cloth and the fall of the hair, each material leaning its own few degrees; a shape
+     *             much wider than tall (a brim, a strap, a hem) takes them along its length,
      *        shade: 0..1 the cool turn (0.2; 0 = none). 0 on lemon and gold: yellow never goes violet,
-     *        mat: [{ pts, soft, rim, tex, shade }, ...] the materials inside one sprite. Inside the outline `pts` (in the
-     *             units the sprite was painted in, later entries on top) rim, tex and shade take these values instead of
-     *             the ones above. A head: { rim: 0.35, tex: 0, mat: [{ pts: hair, soft: true, rim: 0, tex: 0.2 }] },
+     *        mat: [{ pts, soft, rim, tex, dir, shade }, ...] the materials inside one sprite. Inside the outline `pts` (in the
+     *             units the sprite was painted in, later entries on top) rim, tex, dir and shade take these values instead of
+     *             the ones above. A head: { rim: 0.35, tex: 0, mat: [{ pts: hair, soft: true, rim: 0, tex: 0.2, dir: 1.2 }] },
      *        rimHex: the sun (Paint.anchor.rim; Paint.anchor.rimGold at golden hour), w: rim width in the sprite's units (1.6),
      *        fade: [from, to] as parts of the sprite's height: the rim dies away between them (default [0.3, 0.8]: widest
      *              on the crown and the shoulder, gone by the hip; 0 = no fade, for a sprite that is all head),
@@ -682,18 +729,19 @@
     P.lightSprite = function (c, o) {
       bk('lightSprite'); o = o || {};
       var g = c.getContext('2d'), M = o.m || g.getTransform(), w = c.width, h = c.height, d = max(1, (o.w || 1.6) * sqrt(Math.abs(M.a * M.d - M.b * M.c))), rim = o.rimHex || A.rim;
-      var ra = o.rim == null ? 0.5 : o.rim, tex = o.tex == null ? 0.17 : o.tex, sh = o.shade == null ? 0.2 : o.shade, mat = o.mat, fade = o.fade == null ? [0.3, 0.8] : o.fade, e, gr, q;
-      function zoned(key) { var i; if (mat) for (i = 0; i < mat.length; i++) if (mat[i][key] != null) return true; return false; }
-      function any(key, base) { var i; if (base > 0) return true; if (mat) for (i = 0; i < mat.length; i++) if (mat[i][key] > 0) return true; return false; }
+      var ra = o.rim == null ? 0.5 : o.rim, tex = o.tex == null ? 0.17 : o.tex, sh = o.shade == null ? 0.2 : o.shade, mat = o.mat || [], fade = o.fade == null ? [0.3, 0.8] : o.fade, e, gr, q, i, z;
+      function zoned(key, base) { var i; for (i = 0; i < mat.length; i++) if (mat[i][key] != null && mat[i][key] !== base) return true; return false; }   // a material that asks for what the sprite already has costs nothing
+      function any(key, base) { var i; if (base > 0) return true; for (i = 0; i < mat.length; i++) if (mat[i][key] > 0) return true; return false; }
+      function tileOn(s, t) { var x, y; for (y = 0; y < h; y += T) for (x = 0; x < w; x += T) s.drawImage(t, x, y); }   // plain copies on the pixel grid: far cheaper than a pattern fill
       function lay(key, base, k) {                           // TC holds a layer at full strength: lay it on the sprite, `base` strong, each material at its own strength
         var i, z;
-        if (zoned(key)) {                                    // SC = the strength as alpha: the base everywhere, each material's value inside its outline, later ones on top
-          clean(SC); SC.clearRect(0, 0, w, h); SC.fillStyle = 'rgba(0,0,0,' + min(1, base * k) + ')'; SC.fillRect(0, 0, w, h);
+        if (zoned(key, base)) {                              // SC = the strength as alpha: the base everywhere, each material's value inside its outline, later ones on top
+          clean(SC); SC.globalCompositeOperation = 'copy'; SC.fillStyle = 'rgba(0,0,0,' + min(1, base * k) + ')'; SC.fillRect(0, 0, w, h);   // gate: an alpha mask, never seen
           SC.setTransform(M.a, M.b, M.c, M.d, M.e, M.f);
           for (i = 0; i < mat.length; i++) {
             z = mat[i]; if (z[key] == null) continue;
             trace(SC, z.pts, z.soft); SC.globalCompositeOperation = 'destination-out'; SC.fillStyle = A.ink; SC.fill();
-            if (z[key] > 0) { SC.globalCompositeOperation = 'source-over'; SC.fillStyle = 'rgba(0,0,0,' + min(1, z[key] * k) + ')'; SC.fill(); }
+            if (z[key] > 0) { SC.globalCompositeOperation = 'source-over'; SC.fillStyle = 'rgba(0,0,0,' + min(1, z[key] * k) + ')'; SC.fill(); }   // gate: an alpha mask
           }
           clean(TC); TC.globalCompositeOperation = 'destination-in'; TC.drawImage(SCc, 0, 0, w, h, 0, 0, w, h);
           g.globalAlpha = 1;
@@ -706,23 +754,39 @@
         TC.globalCompositeOperation = 'source-in'; TC.fillStyle = col;
         if (fd) { q = rgb(col); gr = TC.createLinearGradient(0, h * fd[0], 0, h * fd[1]); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(' + q[0] + ',' + q[1] + ',' + q[2] + ',0)'); TC.fillStyle = gr; }
         TC.fillRect(0, 0, w, h);
-        if (den) { TC.globalCompositeOperation = 'destination-in'; TC.fillStyle = pat(TC, masks[den]); TC.fillRect(0, 0, w, h); }
+        if (den) { TC.globalCompositeOperation = 'destination-in'; tileOn(TC, masks[den]); }
       }
+      /* which way the brush went over a material: down the hang or the fall (each one leaning its own few degrees, so two
+         materials never share a line), or along a shape much wider than it is tall. A mirrored sprite mirrors it */
+      function way(dir, pts, n) {
+        var b;
+        if (dir == null) { b = pts ? box(pts) : null; dir = b && b[2] - b[0] > 1.8 * (b[3] - b[1]) ? (H(n, 61) - 0.5) * 0.3 : PI / 2 + (H(n, 62) - 0.5) * 0.56 + (pts ? 0 : -0.1); }
+        return M.a < 0 ? PI - dir : dir;
+      }
+      function scumble(s, a, dir) { s.beginPath(); s.rect(0, 0, w, h); patPaint(s, tScum, dir, min(1, a * 0.5), 0, true); }   // half of what `tex` asked: the marks are seen as paint, not as weather
       scratch(w, h);
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
       if (o.crumb !== 0) {                                   // the dry edge: half of the outermost band is left out, as the hairs of a dry brush leave it
         e = (o.crumb || 0.55) * P.px;                         // not rounded: under one device pixel the edge only thins, so a thin limb is never cut through
         clean(TC); TC.globalCompositeOperation = 'copy'; TC.drawImage(c, e, e);
         TC.globalCompositeOperation = 'destination-in'; TC.drawImage(c, -e, -e);                              // the sprite less its outermost band
-        TC.globalCompositeOperation = 'source-over'; TC.fillStyle = pat(TC, masks.dry); TC.fillRect(0, 0, w, h);
+        TC.globalCompositeOperation = 'source-over'; tileOn(TC, masks.dry);
         g.globalCompositeOperation = 'destination-in'; g.drawImage(TCc, 0, 0, w, h, 0, 0, w, h);
       }
       g.globalCompositeOperation = 'source-atop';
-      if (any('tex', tex)) {                                 // the chalk scumble: the brush's tracks in the light's colour and a thin violet, along the hand's one diagonal
-        q = zoned('tex') ? TC : g;
-        if (q === TC) { clean(TC); TC.globalCompositeOperation = 'copy'; }
-        q.beginPath(); q.rect(0, 0, w, h); patPaint(q, tScum, -0.95, q === TC ? 1 : tex);
-        if (q === TC) lay('tex', tex, 1);
+      if (any('tex', tex)) {                                 // the scumble: short dry marks in the light's colour and a thin violet
+        if (!zoned('tex', tex) && !zoned('dir', o.dir)) scumble(g, tex, way(o.dir, null, 0));   // one material: straight onto the sprite
+        else {                                               // each material's marks go its own way and stop at its own outline
+          clean(TC); TC.clearRect(0, 0, w, h);
+          if (tex > 0) scumble(TC, tex, way(o.dir, null, 0));
+          for (i = 0; i < mat.length; i++) {
+            z = mat[i]; if (z.tex == null) continue;
+            TC.save(); TC.setTransform(M.a, M.b, M.c, M.d, M.e, M.f); trace(TC, z.pts, z.soft); TC.clip(); TC.setTransform(1, 0, 0, 1, 0, 0);
+            TC.clearRect(0, 0, w, h); if (z.tex > 0) scumble(TC, z.tex, way(z.dir, z.pts, i + 1));
+            TC.restore();
+          }
+          g.drawImage(TCc, 0, 0, w, h, 0, 0, w, h);
+        }
       }
       if (any('shade', sh)) {                                // the form turns from the sun: a firm cool core on the far edge and one soft violet turn, as one layer
         band(-d * 1.2, -d * 0.85, A.shadeDeep, null, null);
@@ -797,33 +861,41 @@
     /** FRAME. THE ONE CLOCK FOR LIGHT. Every cache that keys on light uses this, so they all flip on the same frame.
      *  -> { q: the bucket (0 day, 1 golden: warm >= 0.35 and night < 0.3, 2 dusk: night 0.3..0.7, 3 night),
      *       night, warm, sun (as SS.light), wet,
-     *       mul: the town's multiply colour, golden x night x rain, each channel in 32 steps (null = daylight, no tone),
+     *       mul: the town's multiply colour, golden x night x rain (null = daylight, no tone),
      *       lift, liftA: the night's own colour laid over at that strength,
-     *       key: changes exactly when the town's tone does (a cache key),
+     *       key: changes exactly when the town's tone does (a cache key): 'q.r.g.b.lift', the bucket, the multiply's three
+     *            channels and the lift in 64ths, so a reader may tell how far two lights are apart. The light moves in
+     *            STEPS, so a town is toned again a few times an evening and not every other frame: golden hour in 3,
+     *            nightfall in 16, rain in 10, a storm in 4 (a played day: 11 changes; it was 32),
      *       pmul: the multiply for people, the stand and vehicles, by bucket only (null by day; rain never tones them),
      *       p: { mul, lift, liftA, key } the same shape for people, ready for Paint.tone(g, src, L.p) }
+     *  GOLDEN HOUR is a warm light on a violet street, not a peach film: the multiply is #ffdcae at GOLD (0.1) x warm.
+     *  Art bible 2.6 says 0.75; Key Frame 2's judges measured that at warmth +48 (mean red minus blue, their script) with
+     *  the violet road gone brown and the lemon orange, and asked for +22 to +28. The golden sky and air alone measure
+     *  +25 and every tenth of strength here adds 2.9, so 0.1 is the most the town can take inside their range: the hour
+     *  is told by the sky, the long shadows and the gold rim on people. GOLD is the one number to turn if that changes.
+     *  NIGHT: people are a step lighter than the walls behind them (the stage is the lamp-lit place), so their multiply is
+     *  paler than the town's and their lift goes toward a lamp-lit violet, never toward the dark of the sky.
      *  The same object comes back until the hour or the weather moves. */
-    var PM = [null, '#ffe9cc', '#cfc6e6', '#a9a3d6'], LG = [255, 220, 174], LN = [125, 120, 184], LR = [180, 177, 207], LS = [159, 156, 192];
+    var GOLD = 0.1, PM = [null, '#fffcf7', '#cfc6e6', '#bdb6e4'], PLIFT = '#8f88cc', LG = [255, 220, 174], LN = [125, 120, 184], LR = [180, 177, 207], LS = [159, 156, 192];
     var lastL = null, l0, l1, l2;
     P.light = function (env) {
       var dayT = env ? env.dayT : 0.5, wx = env && env.weather, wet = wx ? wx.wet || 0 : 0, storm = wx ? wx.storm || 0 : 0;
       if (lastL && dayT === l0 && wet === l1 && storm === l2) return lastL;
-      var L = SS.light(dayT), n = L.night, q = n >= 0.7 ? 3 : n >= 0.3 ? 2 : L.warm >= 0.35 ? 1 : 0, gk = 0.75 * L.warm, rk = SS.lerp(min(wet, 0.7), 0.8, storm), c = [], i, v, la;
-      for (i = 0; i < 3; i++) {
-        v = SS.lerp(255, LG[i], gk) * SS.lerp(255, LN[i], n) / 255 * SS.lerp(255, SS.lerp(LR[i], LS[i], storm), rk) / 255;
-        c[i] = round(round(v / 255 * 31) / 31 * 255);
-      }
-      la = round(0.16 * n * 64) / 64;
+      var L = SS.light(dayT), n = L.night, q = n >= 0.7 ? 3 : n >= 0.3 ? 2 : L.warm >= 0.35 ? 1 : 0, c = [], i, la;
+      var gs = round(L.warm * 3), ns = round(n * 16), rs = round(SS.lerp(min(wet, 0.7), 0.8, storm) * 10), ss = round(storm * 4);
+      for (i = 0; i < 3; i++) c[i] = round(SS.lerp(255, LG[i], GOLD * gs / 3) * SS.lerp(255, LN[i], ns / 16) / 255 * SS.lerp(255, SS.lerp(LR[i], LS[i], ss / 4), rs / 10) / 255);
+      la = 0.16 * ns / 16;
       l0 = dayT; l1 = wet; l2 = storm;
       return (lastL = { q: q, night: n, warm: L.warm, sun: L.sun, wet: wet, mul: c[0] + c[1] + c[2] === 765 ? null : hex(c[0], c[1], c[2]), lift: A.lift, liftA: la,
-        key: q + '.' + c.join('.') + '.' + la * 64, pmul: PM[q], p: { mul: PM[q], lift: A.lift, liftA: q === 3 ? 0.08 : 0, key: 'p' + q } });
+        key: q + '.' + c.join('.') + '.' + round(la * 64), pmul: PM[q], p: { mul: PM[q], lift: PLIFT, liftA: q === 3 ? 0.14 : 0, key: 'p' + q } });
     };
 
     /** what the kit holds right now: { tiles, colourTiles, dabs, glyphs, MB } (for the gallery and the memory probe) */
     P.stats = function () {
       var px = 0, k, n = 0;
       [SCc, TCc].forEach(function (c) { if (c) px += c.width * c.height; });
-      for (k in sets) { px += 9 * T * T; n += 9; }
+      for (k in sets) { px += 10 * T * T; n += 10; }
       for (k in tiles) px += T * T;
       for (k in dabC) px += 64 * 64;
       for (k in glyC) px += glyC[k].c.width * glyC[k].c.height;
