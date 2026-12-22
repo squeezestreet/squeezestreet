@@ -27,47 +27,31 @@
     return { night: night, warm: warm, sun: d <= 1 ? Math.sin(Math.PI * d) : 0 };
   };
 
-  /* ------------------------------------------------------------------ *
-   * (Moved here from core.js word for word, with today's values, so that no pixel changed with the move. The palette commit
-   *  rewrites it for the painted look; how paint is laid from then on is in the header of SS.Paint below.)
-   * ART DIRECTION CONTRACT: one look for the whole game. Every art, UI and sound module follows it.
-   * The identity (keep it, level it up): a sunny sticker-book cartoon. Chunky navy ink outlines, flat bright fills with ONE soft
-   * highlight and ONE soft shade per form, rounded friendly shapes, lemon yellow as the hero colour, Squeezy the lemon mascot
-   * as the brand's face. Nothing photoreal, no thin grey lines, no pure black, no unoutlined floating shapes.
-   *
-   * COLOUR: SS.ART.pal is the palette (the same values as the CSS tokens in css/base.css). New colours are tints or shades of
-   *   these made with SS.ART.tint / shade / mix, so every screen and scene stays in one family. Skin and hair tables stay varied.
-   * LINE: SS.ART.ink for every outline. Weight at scale 1: 3 px for characters, props and UI cards, 2.5 px for small details,
-   *   4 px for hero objects (the stand, the truck, the mascot). Round caps and joins. Outlines scale with the object.
-   * LIGHT: by day the sun is up and to the LEFT: highlights sit top-left, shades bottom-right, on every object and character.
-   *   SS.light(dayT) says how dark it is; at night (night > 0.3) lamps, windows, the stand and vehicles glow warm and the
-   *   scene takes a cool blue grade. Golden hour (warm > 0.4) warms highlights. All layers use SS.light, never their own clock.
-   * SHADOW: everything that stands on the ground has a contact shadow: SS.ART.shadow(ctx, x, y, w, env) (a soft flat ellipse,
-   *   stretched and faded by the sun's height, gone in rain's flat light, replaced by lamp pools at night). No hard black blobs.
-   * MATERIALS: wood shows grain lines, glass a diagonal glint, metal a bright rim, fabric a fold or two, liquid a meniscus and
-   *   bubbles, wet ground (rain) mirrors lights and colours as soft vertical smears. Each material is drawn the same way
-   *   everywhere (the stand's wood = a bench's wood = a cart's wood).
-   * MOTION: nothing snaps and nothing slides stiffly. Use SS.ease and SS.damp. Characters: weight shift, arm swing opposite the
-   *   legs, a head bob, hair and props that follow through a beat late, an anticipation before a jump or a pour, squash and
-   *   stretch up to ~12%. Idle things breathe (2-4 s loops, offset by SS.hash so a crowd never moves in sync).
-   *   SS.ART.time: ui 0.12 s (press), base 0.22 s (most transitions), slow 0.42 s (screens, big reveals), with ease-out entrances
-   *   and ease-in exits. #game.reduced / env.reduced: no loops, shakes or parallax; state changes cross-fade or cut.
-   * FEEDBACK: every tap answers within one frame (press squash + sound). Rewards build: anticipation, a burst, coins or stars
-   *   flying to where they count, then a settle. Small wins small, big wins big; never two full-screen celebrations at once.
-   * SOUND: one family too: soft mallets, plucks, pops and whistles, no harsh noise; every UI action and every reward has a sound,
-   *   scaled like the visuals; nothing clips or stacks into a wall when many things happen in one frame.
-   * UI: sticker cards (paper fill, 3 px ink border, hard ink drop shadow, 12-16 px radius), one primary action per card in
-   *   green or lemon, generous touch targets (44 px+), text never under 12 px, numbers in the tabular face, and the same
-   *   component for the same job on every screen. On a phone only one banner or toast shows at a time.
-   * PERFORMANCE BUDGET (measure with the probe in tools/play.js: N x { SS.Sim.update(1/60); SS.Render.frame(1/60) } in headless
-   *   Chrome, software rendering): a busy sunny day stays under 4 ms a frame at 1280x720@1x and 6 ms at 390x844@2x; rain, the
-   *   parade, the carnival at night and any celebration stay under 8 ms and 12 ms. Baseline before this overhaul: sunny 2.7 / 3.6,
-   *   rain on a phone 55 (!), parade 22 / 35 (!). Rules: paint static or slow-changing art once into offscreen canvases (keyed by
-   *   look, size bucket and light bucket) and blit; no createLinearGradient/createRadialGradient, shadowBlur, getImageData or
-   *   text measuring inside per-frame loops; pool particles with hard caps; skip what is off screen or covered.
-   * SAVES: looks are seeded. A saved regular must keep their face, hair and clothes: the meaning of every existing SS.hash index
-   *   in a look never changes; new variety comes from new indices. No save field changes for art.
-   * ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------------------------------------------------------ *
+   * ART CONTRACT, "Gouache in Lemon Light": one look; every art, UI and sound module follows it. Full text: art-bible.md v2.
+   * LOOK: one child's summer in opaque gouache on warm cream paper. Flat matte shapes, bristle-dragged edges, brush tracks
+   *   along the form, leaning walls, sagging roofs; nothing ruled, mirrored, circular or evenly spaced. ONE paint for the town
+   *   and the living: SS.Paint.paint(). Thin washes (wet, lift) only in the sky and the far plane.
+   * COLOUR: SS.ART.pal = the CSS tokens (tools/check-palette.js). SS.ART.pig[name] = {c, d}: lit = c, shade = mix(c, d, .5),
+   *   dark = mix(d, '#2e2a5e', .5), and no fourth tone. No #000, no #fff (paper #fbf4e6 is the only white), no neutral grey.
+   *   Lemon belongs to the stand, the Squeezers and the sun; it is the purest large colour on screen and shades to amber.
+   * LIGHT: sun up and LEFT. One neutral daylight bake, re-lit only by Paint.tone(Paint.light(env)); never a film as the light.
+   *   Sunny noon is warm (mean red minus blue +8 to +12); 3-5% of a frame is under value 30, placed; sun veil at most 15%.
+   * SHADOW: one violet. Cast shadows are painted shapes in their own pass (Paint.cast), never stacked, never on lemon or gold;
+   *   contact shadows are Paint.shadow(ctx, x, y, w, env). No blur, no black, no brown. Night is violet, never navy.
+   * EDGE: no outline round anything, in any colour or weight; no keyline, no halo. Three edge levels (rag 0 crisp: stand and
+   *   signs; 1 medium: buildings and clothes; 2 loose: foliage and shadows). Pencil (Paint.hatch) is hatching and joints only.
+   * TEXTURE: varied by hand: tracks heavy in shade and ground, light on clothes and hair, NONE on skin; dir follows the form.
+   *   Paint.tooth last, baked once, never moving. No grain overlay, no gradient as form, no 'lighter', no glow.
+   * PEOPLE: the town's paint, never wobbled, hands and feet drawn. Paint.lightSprite on every living sprite: a sun-side rim
+   *   per material, none on dark hair, none at night. They separate by value, chroma, calm surface, rim and shadow.
+   * LETTERING: every sign is brushed (Paint.text, baked; Paint.glyphs for live numbers). No fillText on a sign, no text stroke.
+   * UI: the scene's stationery: paper cards (Paint.paperURL), ink text, flat card buttons with a -deep lip and a hard plum
+   *   shadow, kraft tags for chips; Go is leaf with INK text. No dome, no round badge, no blur, no gloss. Touch targets 44 px+.
+   * MOTION, SOUND: nothing snaps (SS.ease, SS.damp, SS.spring; SS.ART.time .12/.22/.42 s); reduced motion = no loops; every
+   *   tap answers within one frame with a press and a sound. SAVES: looks are seeded; a SS.hash index never changes meaning.
+   * SPEED: bake once, blit per frame; seeded only. Per frame no gradient, filter, shadowBlur, getImageData or measureText.
+   * ------------------------------------------------------------------------------------------------------------------ */
   SS.ART = (function () {
     function rgb(hex) { var n = parseInt(String(hex).slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
     function hex(r, g, b) { return '#' + ((1 << 24) + (Math.round(r) << 16) + (Math.round(g) << 8) + Math.round(b)).toString(16).slice(1); }
@@ -80,12 +64,16 @@
       return (memo[k] = hex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t));
     }
     function shade(c, amt) { var d = deep[c]; if (!d) { var x = rgb(c); d = deep[c] = hex(x[0] * 0.5, x[1] * 0.46, x[2] * 0.6); } return mix(c, d, amt); }
+    /* the tubes (art bible 2.1 and 2.3). The same values as the tokens in the :root block of css/base.css: tools/check-palette.js
+     * fails if one differs. Old key names are kept (old code still runs); kraft to plum are new. No #000, no #fff. */
     var pal = {
-      ink: '#1b1f3b', inkSoft: '#5a5f85', inkFaint: '#c9cde6', paper: '#ffffff', paper2: '#f1f4ff',
-      lemon: '#ffd83d', lemonDeep: '#f2ae00', lemonPale: '#fff4b8', leaf: '#35c977', leafDeep: '#1c9655',
-      coral: '#ff6257', coralDeep: '#d83a30', berry: '#ff5d8f', sky: '#4cc3f0', skyDeep: '#2487d1', grape: '#7a5cff',
-      night: '#131a3a', gold: '#f2c230', goldDeep: '#b07a00', goldPale: '#fff3c4', royal: '#4b2378',
-      wood: '#c98f55', woodDeep: '#96633a', stone: '#cfd6c4', asphalt: '#4a4f66', warmLight: '#ffd27a', coolShade: '#2a3566'
+      ink: '#3b2c35', inkSoft: '#5f4b55', inkFaint: '#dccdb8', paper: '#fbf4e6', paper2: '#f3e6cf',
+      lemon: '#f5cd55', lemonDeep: '#d2941b', lemonPale: '#fbedbb', leaf: '#8dbb6c', leafDeep: '#3f6e39',
+      coral: '#e9765c', coralDeep: '#a63d2a', berry: '#dc7391', sky: '#86c2d6', skyDeep: '#2f6a87', grape: '#6a55b0',
+      night: '#2b2438', gold: '#e0b040', goldDeep: '#8a5d10', goldPale: '#f7e8bf', royal: '#5a4391',
+      wood: '#b98558', woodDeep: '#80543a', stone: '#ebe2d8', asphalt: '#9a90ac', warmLight: '#ffd98a', coolShade: '#4d4790',
+      kraft: '#e4cfad', umber: '#5b3a2e', pencil: '#6b5548', pencilCool: '#1d5f66', indigo: '#2e2a5e',
+      mustard: '#e3b95a', lime: '#b9cf5c', plum: '#7a4a78'
     };
     return {
       pal: pal, ink: pal.ink,
@@ -100,14 +88,19 @@
       /** the rim of a painted form: its fill deepened 45% and mixed 25% toward umber (the shade side of a figure, the
        *  under-stroke of a live limb). Memoised: safe every frame */
       rim: function (c) { return rims[c] || (rims[c] = mix(shade(c, 0.45), '#5b3a2e', 0.25)); },   // no `this`: modules keep these helpers in plain variables (vehicles.js: shade = ART.shade)
-      /** the town's pigments: c = the lit tone, d = its dark; the shade tone is mix(c, d, 0.5). Start values, tuned on the key frame */
+      /** the town's 13 pigments (art bible 2.2), three tones each and no fourth:
+       *  lit = c (the plane facing the sun) · shade = mix(c, d, 0.5) (the plane turned away) · dark = mix(d, pal.indigo, 0.5)
+       *  (a planned dark: a doorway, the tree's core, under the awning; 3-5% of a frame). d is the pigment in deep shade:
+       *  violet-leaning, except the yellows (amber) and the greens (blue-green). ART.tones(name) gives the three */
       pig: {
-        lemon: { c: '#f8e272', d: '#d2941b' }, cream: { c: '#fbeccb', d: '#c9a05c' }, ochre: { c: '#f0d28c', d: '#b98a34' },
-        sienna: { c: '#e3a27a', d: '#9a5026' }, coral: { c: '#f2ab98', d: '#a63d2a' }, rose: { c: '#f0b3bd', d: '#b9506c' },
-        sap: { c: '#d3e5a2', d: '#557f36' }, viridian: { c: '#9cc8ac', d: '#2c6c57' }, cerulean: { c: '#d6ecf2', d: '#4f97b6' },
-        cobalt: { c: '#a8c4ea', d: '#4a6fb0' }, stone: { c: '#ebe2d8', d: '#6f6684' }, wood: { c: '#dfbd98', d: '#80543a' },
+        lemon: { c: '#f5cd55', d: '#d2941b' }, cream: { c: '#f6e3bf', d: '#8e769b' }, ochre: { c: '#f0d28c', d: '#b98a34' },
+        sienna: { c: '#d98f6a', d: '#7e4a56' }, coral: { c: '#f2ab98', d: '#8c597c' }, rose: { c: '#e79aa8', d: '#865089' },
+        sap: { c: '#b3d286', d: '#4f8a68' }, viridian: { c: '#7fab8c', d: '#2c6c57' }, cerulean: { c: '#d6ecf2', d: '#7c7bc5' },
+        cobalt: { c: '#a8c4ea', d: '#6166be' }, stone: { c: '#ebe2d8', d: '#8876b0' }, wood: { c: '#cb9a6c', d: '#755058' },
         shade: { c: '#c2b8e6', d: '#4d4790' }
       },
+      /** a pigment's three tones as [lit, shade, dark]: var CR = SS.ART.tones('cream') (memoised: safe every frame) */
+      tones: function (name) { var p = SS.ART.pig[name]; return p.t || (p.t = [p.c, mix(p.c, p.d, 0.5), mix(p.d, pal.indigo, 0.5)]); },
       /** font stacks for text drawn on a canvas (today's faces; the same stacks as --font-display and --font-body in css/base.css).
        *  There is no hand face yet: it reads as the body face until one ships */
       font: { display: '"Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif', body: 'Figtree, system-ui, sans-serif', hand: 'Figtree, system-ui, sans-serif' },
@@ -153,9 +146,10 @@
   var Paint = (SS.Paint = (function () {
     var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, sqrt = Math.sqrt, min = Math.min, max = Math.max, floor = Math.floor, round = Math.round, atan2 = Math.atan2;
     var T = 256;                                             // tile size, device px
-    /* the anchors of the look (art bible 2.1). SS.ART.pal takes these values in the palette commit; until then the kit keeps its own */
-    var A = { paper: '#fbf4e6', ink: '#3b2c35', umber: '#5b3a2e', sepia: '#6b5548', teal: '#1d5f66', shade: '#c2b8e6', shadeDeep: '#4d4790',
-      rim: '#fdeec2', veil: '#fde9b9', lift: '#2e2a5e', amber: '#cf8f1c' };
+    /* the anchors of the look (art bible 2.1), read from the palette: one value each, everywhere. shade is the violet glaze
+       (multiplied), shadeDeep the solid violet of every cast and contact shadow, rim and veil the sun, rimGold the sun at golden hour */
+    var PAL = SS.ART.pal, A = { paper: PAL.paper, ink: PAL.ink, umber: PAL.umber, sepia: PAL.pencil, teal: PAL.pencilCool, shade: SS.ART.pig.shade.c, shadeDeep: PAL.coolShade,
+      rim: PAL.lemonPale, rimGold: '#ffc98a', veil: PAL.lemonPale, lamp: PAL.warmLight, lift: PAL.indigo, amber: PAL.lemonDeep };
     var P = { u: 1, px: 1, ppu: 1, ox: 0, T: T, anchor: A };
 
     /* ---- small maths (the kit's own hash: the try-out pictures were tuned on it) ---- */
@@ -725,26 +719,37 @@
 
     /* ---- FRAME ---- */
     /** FRAME. the contact shadow under anything standing on the ground: x, y = where it touches (screen px), w = its width.
-     *  env = SS.env (dayT and weather decide the stretch and strength). Cheap: one ellipse fill, no blur.
-     *  Today's look, unchanged; the palette commit swaps in the violet sprite. SS.ART.shadow forwards here. */
+     *  env = SS.env (dayT and weather decide the lean and the strength). One drawImage of one baked violet ellipse with a
+     *  dragged edge (made on the first call, 256 x 72 px): no blur, no ink. 40% in rain, a soft pool at night.
+     *  SS.ART.shadow forwards here. */
+    var shC = null;
+    function shadowSpr() {
+      var g, r = stream(7), i, a, x, y;
+      shC = mk(256, 72); g = shC.getContext('2d'); g.fillStyle = A.shadeDeep;
+      trace(g, P.blobPts(128, 36, 110, 25, 7, 18, 0.05), true); g.fill();
+      for (i = 0; i < 70; i++) {                              // the brush was dragged level: the edge breaks into its hairs
+        a = r() * TAU; x = 128 + cos(a) * 110 * (0.9 + r() * 0.12); y = 36 + sin(a) * 25 * (0.86 + r() * 0.2);
+        g.globalCompositeOperation = i % 4 ? 'source-over' : 'destination-out';
+        mark(g, x, y, 14 + r() * 26, 1.6 + r() * 2.4, (r() - 0.5) * 0.24);
+      }
+      g.globalCompositeOperation = 'source-over';
+      return shC;
+    }
     P.shadow = function (ctx, x, y, w, env) {
       var L = SS.light(env ? env.dayT : 0.5), wet = env && env.weather ? (env.weather.wet || 0) : 0;
-      var a = (0.2 - 0.08 * L.night) * (1 - 0.6 * wet), lean = (1 - L.sun) * 0.35 * (1 - L.night);
+      var a = (0.34 - 0.14 * L.night) * (1 - 0.6 * wet), lean = (1 - L.sun) * 0.35 * (1 - L.night), rx = w * (0.5 + lean * 0.3) * 1.164, ry = max(2, w * 0.13) * 1.44;
       if (a <= 0.01) return;
-      ctx.save();
-      ctx.fillStyle = 'rgba(27,31,59,' + a.toFixed(3) + ')';
-      ctx.beginPath(); ctx.ellipse(x + w * lean * 0.5, y, w * (0.5 + lean * 0.3), Math.max(2, w * 0.13), 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
+      ctx.globalAlpha = a; ctx.drawImage(shC || shadowSpr(), x + w * lean * 0.5 - rx, y - ry, rx * 2, ry * 2); ctx.globalAlpha = 1;
     };
     /** FRAME. a limb, a hair tail, a stream: anything drawn live. pts = [x0, y0, jx, jy, x1, y1]: a soft bend that passes
-     *  through the joint. Two strokes at most: SS.ART.rim(hex) at w + 1.6, then hex at w. far = one stroke (the far-side
-     *  limb). Round caps. No ink. */
+     *  through the joint. Two strokes at most: SS.ART.rim(hex) laid a little down and to the right, then hex over it, so the
+     *  deeper tone shows on the lower right only (never a ring: that is an outline). far = one stroke (the far-side limb).
+     *  Round caps. No ink. */
     P.limb = function (ctx, pts, w, col, far) {
-      var cx = 2 * pts[2] - (pts[0] + pts[4]) / 2, cy = 2 * pts[3] - (pts[1] + pts[5]) / 2;
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); ctx.quadraticCurveTo(cx, cy, pts[4], pts[5]);
-      if (!far) { ctx.strokeStyle = SS.ART.rim(col); ctx.lineWidth = w + 1.6; ctx.stroke(); }
-      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+      var cx = 2 * pts[2] - (pts[0] + pts[4]) / 2, cy = 2 * pts[3] - (pts[1] + pts[5]) / 2, e = far ? 0 : max(0.5, w * 0.13);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = w;
+      if (e) { ctx.beginPath(); ctx.moveTo(pts[0] + e, pts[1] + e); ctx.quadraticCurveTo(cx + e, cy + e, pts[4] + e, pts[5] + e); ctx.strokeStyle = SS.ART.rim(col); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); ctx.quadraticCurveTo(cx, cy, pts[4], pts[5]); ctx.strokeStyle = col; ctx.stroke();
     };
     /** FRAME. THE ONE CLOCK FOR LIGHT. Every cache that keys on light uses this, so they all flip on the same frame.
      *  -> { q: the bucket (0 day, 1 golden: warm >= 0.35 and night < 0.3, 2 dusk: night 0.3..0.7, 3 night),

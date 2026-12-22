@@ -11,50 +11,61 @@
 @font-face { font-family: 'Figtree'; font-style: normal; font-weight: 500 900; font-display: swap; src: url(../fonts/Figtree-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Figtree'; font-style: normal; font-weight: 500 900; font-display: swap; src: url(../fonts/Figtree-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 :root {
-  /* colour */
-  --ink: #1b1f3b;            /* outlines and text */
-  --ink-soft: #5a5f85;       /* secondary text */
-  --ink-faint: #c9cde6;      /* hairlines, disabled */
-  --paper: #ffffff;
-  --paper-2: #f1f4ff;        /* cool tint for wells */
-  --lemon: #ffd83d;
-  --lemon-deep: #f2ae00;
-  --lemon-pale: #fff4b8;
-  --leaf: #35c977;
-  --leaf-deep: #1c9655;
-  --coral: #ff6257;
-  --coral-deep: #d83a30;
-  --berry: #ff5d8f;
-  --sky: #4cc3f0;
-  --sky-deep: #2487d1;
-  --grape: #7a5cff;
-  --night: #131a3a;          /* page ground behind the canvas */
+  /* colour: "Gouache in Lemon Light" (art bible 2.1 and 2.3). The same values as SS.ART.pal in js/paint.js: tools/check-palette.js
+     fails if one differs. No #000 and no #fff anywhere: paper is the only white, ink the darkest text. */
+  --ink: #3b2c35;            /* text, eyes, lettering */
+  --ink-soft: #5f4b55;       /* secondary text */
+  --ink-faint: #dccdb8;      /* hairlines, disabled */
+  --paper: #fbf4e6;          /* the only white */
+  --paper-2: #f3e6cf;        /* wells, the second sheet */
+  --kraft: #e4cfad;          /* tags, parcels, chips */
+  --lemon: #f5cd55;          /* ours: lemons, the awning, the Squeezers' caps, the Buy button, sunlight */
+  --lemon-deep: #d2941b;     /* the amber every yellow shades to */
+  --lemon-pale: #fbedbb;     /* the sun: veil, haze, the rim on people */
+  --leaf: #8dbb6c;           /* go, open, money in (ink text on it; paper text only on -deep tones) */
+  --leaf-deep: #3f6e39;
+  --coral: #e9765c;          /* warnings, sold out, money out */
+  --coral-deep: #a63d2a;
+  --berry: #dc7391;
+  --sky: #86c2d6;
+  --sky-deep: #2f6a87;
+  --grape: #6a55b0;          /* Dex, deals, the focus ring */
+  --night: #2b2438;          /* page ground behind the canvas and the scrim's base: nothing is darker */
   --good: var(--leaf-deep);
   --bad: var(--coral-deep);
-  /* gold: franchising, Golden Zest and Chapter 2 "Empire" */
-  --gold: #f2c230;
-  --gold-deep: #b07a00;
-  --gold-pale: #fff3c4;
-  --gold-ink: #5a3b00;       /* text on pale gold */
-  --royal: #4b2378;
-  --royal-deep: #24104a;
-  --gold-metal: linear-gradient(160deg, #fff6c9 0%, #ffd94a 24%, #f2ae00 50%, #ffe27a 64%, #d99a00 84%, #ffeaa0 100%);
-  /* soft tints of the palette (SS.ART.tint) for chips, banners, toasts and wells */
-  --leaf-pale: #cdf2dd;
-  --coral-pale: #ffdcda;
-  --sky-pale: #d8f2fc;
-  --grape-pale: #ebe7ff;
-  --berry-pale: #ffe2eb;
-  --off: #e6e8f4;            /* a disabled control's fill */
-  --off-ink: #8b8fad;        /* and its ink */
-  --scrim: rgba(19, 26, 58, .58);   /* the dim behind a card that takes over the screen */
-  /* the scene's materials and lights (the rest of SS.ART.pal) */
-  --wood: #c98f55;
-  --wood-deep: #96633a;
-  --stone: #cfd6c4;
-  --asphalt: #4a4f66;
-  --warm-light: #ffd27a;
-  --cool-shade: #2a3566;
+  /* gold: franchising, Golden Zest and Chapter 2 "Empire". Painted gold leaf: matte, never a metal gradient */
+  --gold: #e0b040;
+  --gold-deep: #8a5d10;
+  --gold-pale: #f7e8bf;
+  --gold-ink: #5b3a2e;       /* text on pale gold (umber) */
+  --royal: #5a4391;
+  --royal-deep: #2e2a5e;     /* indigo */
+  --gold-metal: linear-gradient(#e0b040, #e0b040);   /* flat gold; kept as an image so every background that uses it still parses */
+  /* soft tints of the palette (SS.ART.tint(c, 0.72): toward paper) for chips, banners, toasts and wells */
+  --leaf-pale: #dce4c4;
+  --coral-pale: #f6d1bf;
+  --sky-pale: #dae6e2;
+  --grape-pale: #d2c7d7;
+  --berry-pale: #f2d0ce;
+  --off: #e8dac4;            /* a disabled control's fill */
+  --off-ink: #a19292;        /* and its ink */
+  --scrim: rgba(43, 36, 56, .58);   /* the dim behind a card that takes over the screen (night) */
+  --edge: rgba(59, 44, 53, .34);    /* the interface's pencil edge (ink) */
+  --shade: rgba(70, 52, 96, .24);   /* the interface's one shadow colour: plum, from the scene's violet */
+  /* the scene's materials, lights and pencils (the rest of SS.ART.pal) */
+  --wood: #b98558;
+  --wood-deep: #80543a;
+  --stone: #ebe2d8;
+  --asphalt: #9a90ac;        /* the road is violet-grey, never navy */
+  --warm-light: #ffd98a;     /* every lamp */
+  --cool-shade: #4d4790;     /* every cast and contact shadow */
+  --umber: #5b3a2e;
+  --pencil: #6b5548;         /* hatching in sun */
+  --pencil-cool: #1d5f66;    /* hatching in shade */
+  --indigo: #2e2a5e;         /* the night's own colour */
+  --mustard: #e3b95a;        /* every customer "yellow": lemon is never worn */
+  --lime: #b9cf5c;           /* Sour Sam only */
+  --plum: #7a4a78;           /* Sour Sam only */
 
   /* type */
   --font-display: 'Bagel Fat One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
