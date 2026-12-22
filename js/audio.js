@@ -387,523 +387,624 @@
     track(m, src, amp);
     return true;
   }
-  var CHIME = [[1, 1, 1], [2, 0.4, 0.6], [3, 0.15, 0.35]];                        // [ratio, gain, decay]
+  var CHIME = [[1, 1, 1], [2, 0.4, 0.6], [4.07, 0.12, 0.22]];   // [ratio, gain, decay]: a glockenspiel bar; its short top partial is the mallet's tick
   var METAL = [[1, 1, 1], [2.76, 0.45, 0.7], [5.4, 0.2, 0.45], [8.93, 0.08, 0.25]];   // struck-bell partials
   var TING = METAL.slice(0, 2);
   function bell(m, d, t, f, dur, g, parts) {
     parts = parts || CHIME;
-    for (var i = 0; i < parts.length; i++) tone(m, d, 'sine', f * parts[i][0], t, dur * parts[i][2], g * parts[i][1], { a: 0.003 });
+    for (var i = 0; i < parts.length; i++) if (f * parts[i][0] < 12500) tone(m, d, 'sine', f * parts[i][0], t, dur * parts[i][2], g * parts[i][1], { a: 0.003 });
+    if (dur >= 1) tone(m, d, 'sine', f * 1.0018, t, dur * 0.9, g * 0.4, { a: 0.02 });   // a long note shimmers: a second bar three cents sharp
   }
+  /** A kalimba tine: the baked one once the band has it, until then its two loudest modes live (1 and 6.27, the upper gone in 90 ms). */
   function pluck(m, d, f, t, dur, g) {
-    tone(m, d, 'triangle', f, t, dur, g);
-    tone(m, d, 'sine', f * 2, t, dur * 0.5, g * 0.3);
+    if (smp(m, d, 'kalimba', ftom(f), t, dur * 0.3, g * KAL, { rel: dur * 0.7 })) return;
+    tone(m, d, 'triangle', f, t, dur, g, { a: 0.004 });
+    if (f < 1900) tone(m, d, 'sine', f * 6.27, t, Math.min(0.09, dur * 0.5), g * 0.2, { a: 0.002 });
   }
-  /* How much of each effect goes to the room (0..0.35), by name; fire() reads it. An effect not listed takes 0.2 if the old ECHO
-     table names it and 0.06 otherwise. REPEAT: the only cues that still get the audible slap echo. */
+  var KAL = 1.15;   // a baked note (peak 0.9) against the live one, matched on the offline table
+  /* How much of each effect goes to the room (0..0.35), by name; fire() reads it (the effects fill it in below; a name not there
+     gets 0.06). REPEAT: the only cues that still get the audible slap echo. */
   var SEND = {}, REPEAT = { megaphone: 1, whistle: 1 };
-  LV.fx = 0.77;                                         // every effect's level: the one number that moves all 86 against the music (a busy day at -18 LUFS)
+  LV.fx = 0.77;   // every effect's level: the one number that moves all 86 against the music (a busy day at -18 LUFS)
   /* What the music file and the tests build on (SS.Audio._.kit). */
   var KIT = { LV: LV, BANK: BANK, BAKE: BAKE, SEND: SEND, REPEAT: REPEAT, gn: gn, bq: bq, os: os, nz: nz, pan: pan, chain: chain, echo: echo, mtof: mtof, ftom: ftom, noiseBuf: noiseBuf, impulse: impulse,
     ROOM: ROOM, NET: NET, wet: wet, setKey: setKey, chordNote: chordNote, shape: shape, track: track, tone: tone, hiss: hiss, grain: grain, smp: smp, bell: bell, pluck: pluck, bake: bake, need: need, bank: bank, bakeAll: bakeAll };
-  function brass(m, d, f, t, dur, g) {
-    tone(m, d, 'sawtooth', f, t, dur, g * 0.6, { a: 0.02, hold: dur * 0.45, flt: ['lowpass', 2100, 0.8] });
-    tone(m, d, 'triangle', f, t, dur, g, { a: 0.015, hold: dur * 0.45 });
+  /* ------------------------------------------------------------------ *
+   * The effects' own voices
+   * ------------------------------------------------------------------ */
+  /** One oscillator playing short notes one after another (it never overlaps itself): glugs, twinkles, drips, a whistled tune, a brass line.
+   *  notes: [[seconds after t, hz, length, level, glide to hz]...] in time order.
+   *  o: { a: attack s, hold: part of each note held before it fades, flt: [type, f, q], vib: [hz, depth in hz] } */
+  function run(m, d, type, t, notes, g, o) {
+    if (m.live > m.hard || !(g > 0) || !notes.length) return;
+    o = o || NONE;
+    var c = m.ctx, osc = c.createOscillator(), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, e = t, node = osc, i, n, s, a, lv, lfo;
+    osc.type = type;
+    for (i = 0; i < notes.length; i++) {
+      n = notes[i]; s = Math.max(t + n[0], e); e = s + n[2]; a = Math.min(o.a || 0.004, n[2] * 0.3); lv = g * (n[3] == null ? 1 : n[3]);
+      fr.setValueAtTime(n[1], s);   // steps while the gain is shut
+      if (n[4]) fr.exponentialRampToValueAtTime(n[4], e);
+      p.setValueAtTime(0, s);
+      p.linearRampToValueAtTime(lv, s + a);
+      if (o.hold) p.setValueAtTime(lv, s + a + (n[2] - a) * o.hold);
+      p.exponentialRampToValueAtTime(lv * 0.003, e - 0.003);
+      p.linearRampToValueAtTime(0, e);
+    }
+    if (o.vib) { lfo = os(c, 'sine', o.vib[0]); chain(lfo, gn(c, o.vib[1]), fr); lfo.start(t); lfo.stop(e + 0.02); }
+    if (o.flt) { node = bq(c, o.flt[0], o.flt[1], o.flt[2]); osc.connect(node); }
+    chain(node, amp, d);
+    osc.start(t); osc.stop(e + 0.02);
+    track(m, osc, amp);
   }
-  function sparkle(m, d, t, n, span, g) {
-    for (var i = 0; i < n; i++) tone(m, d, 'sine', mtof(KEY + 36 + PENTA[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 2)), t + (i + rnd() * 0.5) * span / n, 0.16, g || 0.05);
+  var VOW = { m: [280, 1100], a: [800, 1200], o: [500, 900], e: [320, 2300], u: [350, 750], h: [1000, 1650] };   // two formants a vowel; h is "hey" down a megaphone
+  /** A hummed voice, never a word: a soft buzz through two formants that glide from vowel to vowel. Syllables follow one another on one voice.
+   *  syl: [[seconds after t, length, hz, to hz, vowel, to vowel, level]...]   vib: [hz, depth as a part of the pitch, seconds after t it arrives] */
+  function hum(m, d, t, syl, g, vib) {
+    if (m.live > m.hard || !(g > 0)) return;
+    var c = m.ctx, osc = c.createOscillator(), f1 = bq(c, 'bandpass', 500, 1.8), f2 = bq(c, 'bandpass', 1200, 4), amp = gn(c, 0), p = amp.gain, fr = osc.frequency, e = t, i, y, s, a, b, k, lv, lfo, lg;
+    if (!m.glot) { a = new Float32Array(25); for (i = 1; i < 25; i++) a[i] = Math.pow(i, -1.6); m.glot = c.createPeriodicWave(new Float32Array(25), a); }   // softer than a saw: no edge to it
+    osc.setPeriodicWave(m.glot);
+    for (i = 0; i < syl.length; i++) {
+      y = syl[i]; s = Math.max(t + y[0], e); e = s + y[1]; a = VOW[y[4]]; b = VOW[y[5] || y[4]]; k = Math.max(b[0], y[3] || y[2]);
+      lv = g * (y[6] || 1) * 1.45 / (0.45 + (y[3] || y[2]) / k);   // the lower the voice, the weaker the harmonics that reach the formant: evened out, so every voice is as loud
+      fr.setValueAtTime(y[2], s); fr.exponentialRampToValueAtTime(y[3] || y[2], e);
+      f1.frequency.setValueAtTime(Math.max(a[0], y[2]), s); f1.frequency.exponentialRampToValueAtTime(k, s + y[1] * 0.7);   // a high voice lifts the first formant to its own pitch, as a soprano does
+      f2.frequency.setValueAtTime(a[1], s); f2.frequency.exponentialRampToValueAtTime(b[1], s + y[1] * 0.7);
+      p.setValueAtTime(0, s);
+      p.linearRampToValueAtTime(lv, s + Math.min(0.03, y[1] * 0.3));
+      p.setValueAtTime(lv, s + y[1] * 0.55);
+      p.linearRampToValueAtTime(0, e);
+    }
+    if (vib) {
+      lfo = os(c, 'sine', vib[0]); lg = gn(c, 0);
+      lg.gain.setValueAtTime(0, t + vib[2]); lg.gain.linearRampToValueAtTime(syl[0][2] * vib[1], t + vib[2] + 0.08);
+      chain(lfo, lg, fr); lfo.start(t); lfo.stop(e + 0.02);
+    }
+    chain(osc, f1, amp, d); chain(osc, f2, gn(c, 0.5), amp); chain(osc, gn(c, 0.45), amp);   // and a little of the buzz itself: a voice is as loud at any pitch, wherever its harmonics fall among the formants
+    osc.start(t); osc.stop(e + 0.02);
+    track(m, osc, amp);
   }
+  /** How high this customer's voice sits: o.vf when the listener knows who it is, otherwise somebody (a child three times in ten). */
+  function vox(o, v) { return (o.vf || (rnd() < 0.3 ? 330 + 110 * rnd() : 150 + 110 * rnd())) * v; }
+  /** Toy brass: a saw whose low-pass opens with the note, scooped up into pitch. vib: a late vibrato, for the top of a held chord. */
+  function brass(m, d, f, t, dur, g, vib) {
+    if (m.live > m.hard || !(g > 0)) return;
+    var c = m.ctx, osc = os(c, 'sawtooth', f), lp = bq(c, 'lowpass', 800, 0.8), amp = gn(c, 0), end = t + dur + 0.03, lfo, lg;
+    osc.frequency.setValueAtTime(f * 0.983, t); osc.frequency.exponentialRampToValueAtTime(f, t + 0.04);
+    lp.frequency.setValueAtTime(800, t); lp.frequency.exponentialRampToValueAtTime(2400, t + Math.min(0.12, dur * 0.6));
+    if (vib) {
+      lfo = os(c, 'sine', 5.5); lg = gn(c, 0);
+      lg.gain.setValueAtTime(0, t + 0.2); lg.gain.linearRampToValueAtTime(f * 0.006, t + 0.4);
+      chain(lfo, lg, osc.frequency); lfo.start(t); lfo.stop(end);
+    }
+    shape(amp.gain, t, 0.018, g * 1.5, dur, dur * 0.45);
+    chain(osc, lp, amp, d);
+    osc.start(t); osc.stop(end);
+    track(m, osc, amp);
+  }
+  var BR = { a: 0.015, hold: 0.55, flt: ['lowpass', 2300, 0.8] };   // run() as a brass line
+  function sparkle(m, d, t, n, span, g) {   // twinkles on the key's pentatonic, all on one voice
+    for (var i = 0, L = []; i < n; i++) L.push([(i + rnd() * 0.5) * span / n, mtof(m.key + 36 + PENTA[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 2)), Math.min(0.14, span / n), 0.6 + 0.4 * rnd()]);
+    run(m, d, 'sine', t, L, (g || 0.05) * 1.3);
+  }
+  var BRASS = [[1, 1, 1], [2, 0.3, 0.8], [2.76, 0.4, 0.65], [5.4, 0.18, 0.4], [8.93, 0.07, 0.2]];   // the stand's bell
+  var DISC = [[1, 1, 1], [1.62, 0.55, 0.7]], JAR = [[1, 1, 1], [1.74, 0.6, 0.6]];   // a coin's own ring (4.2 and 6.8 kHz); the tip jar's glass (1.9 and 3.3 kHz)
+  /** The brass counter bell: the clapper's click, a hum tone an octave under, the bell's partials (a long ring shimmers by itself).
+   *  again: the second strike of a pair, on a bell already ringing. gold: an octave on top. */
+  function shopbell(m, d, t, f, g, again, gold) {
+    hiss(m, d, 'bandpass', 5200, t, 0.02, g * 0.45, { q: 1.5, a: 0.001 });
+    if (!again) tone(m, d, 'sine', f * 0.5, t, 1.2, g * 0.12, { a: 0.01 });
+    bell(m, d, t, f, (again ? 1.4 : 1.8) + 0.2 * rnd(), g, again ? TING : BRASS);
+    if (gold) bell(m, d, t + 0.01, f * 2, 0.9, g * 0.3, TING);
+  }
+
+  /* Notes. The band's key is m.key (F when nothing plays) and its chord m.chord. kn: s semitones over the key's low tonic, as written
+     (figures that move with the key). pn / cn: the nearest note of the key's pentatonic / of the bar's chord to that, after the cue's
+     own pitch v. So nothing an effect plays is off the band's harmony, and a pitch a listener sends walks the scale instead of bending. */
+  function st(v) { return v > 0 && v !== 1 ? 12 * Math.log(v) / Math.LN2 : 0; }
+  function pent(m, n) {
+    n = Math.round(n);
+    for (var k = 0; k < 3; k++) {
+      if (PENTA.indexOf(((n - k - m.key) % 12 + 12) % 12) >= 0) return n - k;
+      if (PENTA.indexOf(((n + k - m.key) % 12 + 12) % 12) >= 0) return n + k;
+    }
+    return n;
+  }
+  function kn(m, s) { return mtof(m.key + s); }
+  function pn(m, s, v) { return mtof(pent(m, m.key + s + st(v))); }
+  function cn(m, s, v) { return mtof(chordNote(m, m.key + s + st(v))); }
+  function pstep(m, i) { return mtof(m.key + 12 * Math.floor(i / 5) + PENTA[i % 5]); }   // the i-th step up the key's pentatonic
+  /* The Lemon Theme (audio plan 5.1): [semitones over the key, the sixteenth it starts on, sixteenths long]. */
+  var CALL = [[19, 0, 6], [16, 6, 2], [21, 8, 2], [19, 10, 4], [24, 14, 2], [21, 16, 6], [19, 22, 2], [16, 24, 8]];
+  var ANSWER = [[19, 0, 6], [16, 6, 2], [21, 8, 2], [19, 10, 4], [14, 14, 2], [16, 16, 6], [14, 22, 2], [12, 24, 8]];
+  /** A written figure on one voice, u seconds a sixteenth, up semitones higher. */
+  function line(m, d, type, t, fig, u, up, g, o) { run(m, d, type, t, fig.map(function (n) { return [n[1] * u, kn(m, n[0] + up), n[2] * u * 0.96]; }), g, o); }
 
   /* ------------------------------------------------------------------ *
    * Sound effects: fn(mix, dest, time, pitch, opts)
+   * Each is a transient, a body and a tail, and a little different every time (a take, a timing, a level; never the tuning).
+   * opts the effects read: qty (coins), n (ice cubes; notes of a tip), duration (pour), kind (blip, brake), combo, streak, tier, i (plink), vf (a voice's pitch in Hz).
    * ------------------------------------------------------------------ */
   var SFX = {
-    click: function (m, d, t, v) {
-      tone(m, d, 'triangle', 620 * v, t, 0.07, 0.3, { to: 430 * v });
-      hiss(m, d, 'highpass', 3000, t, 0.02, 0.05);
+    click: function (m, d, t, v) {   // a felt tap on wood, two takes
+      var k = rnd() < 0.5 ? 1 : 0.92;
+      tone(m, d, 'sine', 520 * v * k, t, 0.035, 0.3, { to: 440 * v * k, a: 0.002 });
+      tone(m, d, 'sine', (k < 1 ? 1420 : 1300) * v, t, 0.016, 0.1, { a: 0.001 });
     },
-    tick: function (m, d, t, v) { tone(m, d, 'sine', 1250 * v, t, 0.04, 0.2, { to: 1000 * v, a: 0.003 }); },
-    open: function (m, d, t, v) {
-      tone(m, d, 'triangle', 392 * v, t, 0.17, 0.26, { to: 587 * v, glide: 0.1 });
-      hiss(m, d, 'bandpass', 900, t, 0.16, 0.1, { to: 2600, q: 1, a: 0.05 });
+    tick: function (m, d, t, v) { tone(m, d, 'sine', 1600 * v, t, 0.014, 0.2, { to: 1350 * v, a: 0.001 }); },   // a wooden detent
+    open: function (m, d, t) {   // paper slides out; a kalimba fourth up
+      hiss(m, d, 'bandpass', 1100, t, 0.13, 0.12, { to: 3000, q: 1, a: 0.05, noise: 'pink' });
+      run(m, d, 'triangle', t + 0.02, [[0, kn(m, 19), 0.07], [0.07, kn(m, 24), 0.16]], 0.24);
     },
-    close: function (m, d, t, v) {
-      tone(m, d, 'triangle', 560 * v, t, 0.15, 0.24, { to: 370 * v, glide: 0.1 });
-      hiss(m, d, 'bandpass', 2400, t, 0.14, 0.08, { to: 800, q: 1, a: 0.03 });
+    close: function (m, d, t) {   // and back in; a fourth down
+      hiss(m, d, 'bandpass', 2800, t, 0.12, 0.1, { to: 900, q: 1, a: 0.03, noise: 'pink' });
+      run(m, d, 'triangle', t, [[0, kn(m, 24), 0.06], [0.06, kn(m, 19), 0.14]], 0.22);
     },
-    error: function (m, d, t, v) {
-      tone(m, d, 'triangle', 311 * v, t, 0.13, 0.4, { a: 0.01 });
-      tone(m, d, 'triangle', 262 * v, t + 0.12, 0.22, 0.4, { a: 0.01 });
+    error: function (m, d, t) {   // two low felt notes a step apart: a gentle "uh-uh", never a buzzer
+      run(m, d, 'triangle', t, [[0, kn(m, 21), 0.12], [0.12, kn(m, 19), 0.24]], 0.4, { a: 0.008, flt: ['lowpass', 1500, 0.6] });
+      tone(m, d, 'sine', kn(m, 7), t + 0.12, 0.17 + 0.06 * rnd(), 0.12, { a: 0.01 });
     },
-    tally: function (m, d, t, v) {
-      tone(m, d, 'sine', 1046 * v, t, 0.06, 0.18, { a: 0.003 });
-      tone(m, d, 'triangle', 523 * v, t, 0.05, 0.14, { a: 0.003 });
+    tally: function (m, d, t) {   // an abacus bead; rows counted one after another step up the scale
+      var k = t - (m.talT || -9) < 0.8 ? Math.min((m.tal || 0) + 1, 9) : 0, f = pstep(m, 10 + k);
+      m.tal = k; m.talT = t;
+      tone(m, d, 'sine', f, t, 0.06, 0.18, { a: 0.003 });
+      tone(m, d, 'triangle', f / 2, t, 0.03 + 0.012 * rnd(), 0.14, { a: 0.002 });
     },
-    whoosh: function (m, d, t, v) { hiss(m, d, 'bandpass', 380 * v, t, 0.36, 0.5, { to: 2800 * v, q: 0.9, a: 0.15 }); },
-    coin: function (m, d, t, v, o) {
-      var q = clamp(o.qty || 1, 1, 4), f = 880 * v, i;
-      tone(m, d, 'triangle', f, t, 0.09, 0.26);
-      tone(m, d, 'triangle', f * 1.335, t + 0.07, 0.42, 0.28);
-      tone(m, d, 'sine', f * 2.67, t + 0.07, 0.25, 0.07);
-      for (i = 1; i < q; i++) tone(m, d, 'triangle', f * [1.335, 1.682, 2, 2.67][i], t + 0.07 + i * 0.075, 0.36, 0.2);
+    whoosh: function (m, d, t, v) {   // cloth swishing past, left then right
+      [-0.4, 0.4].forEach(function (x, i) {
+        var p = pan(m.ctx, x);
+        p.connect(d);
+        hiss(m, p, 'bandpass', 380 * v, t + i * 0.035, 0.34, 0.45, { to: 2800 * v, q: 0.9, a: 0.14, noise: 'pink' });
+      });
     },
-    tip: function (m, d, t, v) {
-      var f = 1397 * v;
-      tone(m, d, 'triangle', f, t, 0.08, 0.2);
-      tone(m, d, 'triangle', f * 1.5, t + 0.06, 0.1, 0.2);
-      tone(m, d, 'sine', f * 2, t + 0.12, 0.5, 0.24);
-      tone(m, d, 'sine', f * 3, t + 0.12, 0.25, 0.05);
+    coin: function (m, d, t, v, o) {   // its note in the key, the next note of the bar's chord over it, the ring of the metal, and it settles
+      var q = clamp(o.qty || 1, 1, 4), n = pent(m, m.key + 28 + st(v)), top = chordNote(m, n + 5), k = 0.92 + 0.16 * rnd(), L = [], i;
+      tone(m, d, 'triangle', mtof(n), t, 0.09, 0.24);
+      pluck(m, d, mtof(top), t + 0.07, 0.42, 0.28);
+      bell(m, d, t + 0.07, 4200 * k, 0.16, 0.08, DISC);
+      for (i = 0; i < 4; i++) L.push([0.2 + 0.07 * i - 0.012 * i * i + 0.01 * rnd(), 5200 * k, 0.02, 0.6 - 0.13 * i]);
+      run(m, d, 'sine', t, L, 0.05);
+      for (i = 1; i < q; i++) pluck(m, d, mtof(pent(m, top + [0, 3, 5, 8][i])), t + 0.07 + i * 0.075, 0.36, 0.2);
     },
-    ting: function (m, d, t, v) { bell(m, d, t, 2350 * v, 0.34, 0.2, TING); },
-    pour: function (m, d, t, v, o) {
-      var D = clamp(o.duration || 0.8, 0.25, 3), n = Math.min(16, Math.floor(D / 0.1)), i, f;
-      hiss(m, d, 'bandpass', 700 * v, t, D, 0.5, { to: 1500 * v, q: 2.2, a: 0.05, hold: D * 0.72 });
+    tip: function (m, d, t, v, o) {   // one to four notes up the bar's chord by the size of the tip, then the clink of the jar
+      var n = clamp(o.n | 0 || 2, 1, 4), a = chordNote(m, m.key + 31 + st(v)), i;
+      for (i = 0; i < n; i++) { pluck(m, d, mtof(a), t + i * 0.06, i === n - 1 ? 0.45 : 0.12, 0.2); a = chordNote(m, a + 4); }
+      bell(m, d, t + n * 0.06 + 0.03, 1900 * (0.94 + 0.12 * rnd()), 0.2, 0.1, JAR);
+    },
+    ting: function (m, d, t, v) { bell(m, d, t, pn(m, 45, v), 0.3 + 0.1 * rnd(), 0.2, TING); },
+    pour: function (m, d, t, v, o) {   // the stream rings higher as the cup fills, glugging all the way, and a last drip
+      var D = clamp(o.duration || 0.8, 0.25, 3), n = Math.min(12, Math.floor(D / 0.09)), L = [], i, f;
+      hiss(m, d, 'bandpass', 400 * v, t, D, 0.5, { to: 1100 * v, q: 2.6, a: 0.05, hold: D * 0.72, noise: 'pink' });
       hiss(m, d, 'highpass', 4500, t, D, 0.03, { a: 0.05, hold: D * 0.7 });
-      for (i = 0; i < n; i++) {                       // glugs that climb as the cup fills
-        f = (320 + 520 * i / n + 160 * rnd()) * v;
-        tone(m, d, 'sine', f, t + (i + rnd() * 0.6) * D / (n + 1), 0.06, 0.12, { to: f * 1.5 });
-      }
+      for (i = 0; i < n; i++) { f = (300 + 500 * i / n + 160 * rnd()) * v; L.push([(i + 0.2 + rnd() * 0.5) * D / (n + 1), f, 0.05, 0.6 + 0.4 * rnd(), f * 1.5]); }
+      L.push([D + 0.03, 1100 * v, 0.05, 0.5, 1700 * v]);
+      run(m, d, 'sine', t, L, 0.13);
     },
-    squeeze: function (m, d, t, v) {
+    squeeze: function (m, d, t, v) {   // two juicy squelches, the pulp crackling, two drips
       for (var i = 0; i < 2; i++) {
-        hiss(m, d, 'bandpass', 420 * v, t + i * 0.2, 0.2, 0.9, { to: 1500 * v, q: 5, a: 0.03 });
+        hiss(m, d, 'bandpass', (390 + 60 * rnd()) * v, t + i * 0.2, 0.2, 0.9, { to: 1500 * v, q: 5, a: 0.03 });
         tone(m, d, 'sine', 190 * v, t + i * 0.2, 0.16, 0.18, { to: 110, a: 0.01 });
       }
-      tone(m, d, 'sine', 900 * v, t + 0.42, 0.07, 0.14, { to: 1500 * v });
+      grain(m, d, t + 0.03, 0.36, 7, 0.12, { f: [1800, 4200], len: 0.012 });
+      run(m, d, 'sine', t, [[0.42, 900 * v, 0.06, 1, 1500 * v], [0.52 + 0.04 * rnd(), 1050 * v, 0.05, 0.7, 1700 * v]], 0.14);
     },
     squish: function (m, d, t, v) {
       hiss(m, d, 'bandpass', 500 * v, t, 0.14, 0.9, { to: 1700 * v, q: 5, a: 0.02 });
       tone(m, d, 'sine', 200 * v, t, 0.1, 0.18, { to: 120, a: 0.01 });
       tone(m, d, 'sine', 1000 * v, t + 0.1, 0.06, 0.12, { to: 1600 * v });
     },
-    ding: function (m, d, t, v) {
-      bell(m, d, t, 1568 * v, 0.95, 0.3);
-      hiss(m, d, 'highpass', 5200, t + 0.02, 0.7, 0.07, { a: 0.05 });
-      for (var i = 0; i < 6; i++) tone(m, d, 'sine', 3000 + 3000 * rnd(), t + 0.06 + rnd() * 0.5, 0.04, 0.04);   // fizz
+    ding: function (m, d, t) {   // the batch is ready: a kitchen timer's bell, and the fizz
+      hiss(m, d, 'bandpass', 4800, t, 0.015, 0.1, { q: 1.5, a: 0.001 });
+      bell(m, d, t, cn(m, 40), 0.95, 0.3, METAL);
+      grain(m, d, t + 0.05, 0.6, 9, 0.05, { f: [4500, 9000], len: 0.012, bias: 1.6 });
     },
-    bell: function (m, d, t) {
-      for (var i = 0; i < 2; i++) {
-        hiss(m, d, 'highpass', 4000, t + i * 0.2, 0.03, 0.08);
-        bell(m, d, t + i * 0.2, 1397, 1.15, i ? 0.3 : 0.24, METAL);
-      }
+    bell: function (m, d, t) {   // the stand's bell, on the tonic of the band's key: two strikes
+      var f = kn(m, 36);
+      shopbell(m, d, t, f, 0.24);
+      shopbell(m, d, t + Math.round((0.19 + 0.03 * rnd()) * f) / f, f, 0.29, 1);   // a whole number of the bell's waves later: the second strike adds to the ring, never against it
     },
-    pop: function (m, d, t, v) { tone(m, d, 'sine', 380 * v, t, 0.09, 0.3, { to: 820 * v, glide: 0.05 }); },
-    hm: function (m, d, t, v) { tone(m, d, 'sawtooth', 165 * v, t, 0.17, 0.5, { to: 132 * v, a: 0.03, flt: ['bandpass', 330, 2.5] }); },
-    grumble: function (m, d, t, v) {
-      tone(m, d, 'sawtooth', 125 * v, t, 0.18, 0.6, { to: 100 * v, a: 0.03, flt: ['bandpass', 380, 2.5], vib: [26, 7] });
-      tone(m, d, 'sawtooth', 105 * v, t + 0.17, 0.3, 0.6, { to: 78 * v, a: 0.03, flt: ['bandpass', 300, 2.5], vib: [26, 7] });
+    pop: function (m, d, t) {   // someone joins the line: a soft bloop onto a note of the bar's chord
+      var f = mtof(chordNote(m, m.key + 19 + Math.floor(rnd() * 13)));
+      tone(m, d, 'sine', f * 0.5, t, 0.09, 0.3, { to: f, glide: 0.05 });
     },
-    chirp: function (m, d, t, v) {
-      tone(m, d, 'sine', 1500 * v, t, 0.08, 0.16, { to: 2300 * v });
-      tone(m, d, 'sine', 1900 * v, t + 0.09, 0.11, 0.16, { to: 2900 * v });
+    hm: function (m, d, t, v, o) { var f = vox(o, v); hum(m, d, t, [[0, 0.17, f, f * 0.8, 'm']], 0.5); },   // walking on
+    grumble: function (m, d, t, v, o) {   // storming off: a soft "hmph", no growl
+      var f = vox(o, v) * 0.9;
+      hum(m, d, t, [[0, 0.1, f, f * 0.94, 'm'], [0.11, 0.16, f * 0.86, f * 0.68, 'u', 'm', 0.8]], 0.5);
+      hiss(m, d, 'bandpass', 900, t + 0.1, 0.09, 0.04, { q: 1, a: 0.02, noise: 'pink' });
     },
-    low: function (m, d, t, v) { tone(m, d, 'triangle', 330 * v, t, 0.24, 0.34, { to: 220 * v, a: 0.02, flt: ['lowpass', 900, 0.7] }); },
-    trombone: function (m, d, t) {
-      [[233, 0, 0.28], [220, 0.3, 0.28], [208, 0.6, 0.28], [196, 0.9, 0.95]].forEach(function (n, i) {
-        tone(m, d, 'sawtooth', n[0], t + n[1], n[2], 0.3, { to: n[0] * (i === 3 ? 0.82 : 0.97), a: 0.04, hold: n[2] * 0.5,
-          flt: ['lowpass', 1000, 1.2], vib: i === 3 ? [5.5, 5] : null });
-      });
+    chirp: function (m, d, t, v, o) { var f = vox(o, v) * 1.3; hum(m, d, t, [[0, 0.18, f, f * 1.45, 'o', 'e']], 0.5); },   // happy: "ooh!"
+    low: function (m, d, t, v, o) { var f = vox(o, v); hum(m, d, t, [[0, 0.26, f * 1.1, f * 0.74, 'o', 'u']], 0.5); },   // let down: "oh."
+    trombone: function (m, d, t) {   // sold out (the name is from the sad trombone it once was): the sign flips over, wood on wood,
+      [0, 0.07, 0.12].forEach(function (at, i) { hiss(m, d, 'bandpass', 1900 - 300 * i, t + at, 0.018, 0.4 / (1 + i * 1.5), { q: 3, a: 0.001 }); });   // swings and settles,
+      tone(m, d, 'sine', 430, t, 0.04, 0.3, { to: 290, a: 0.002 });
+      shopbell(m, d, t + 0.24, kn(m, 36), 0.2, 1);   // the shop bell,
+      pluck(m, d, kn(m, 31), t + 0.55, 0.2, 0.22);   // and "all gone", up a fourth to the tonic: proud, not sorry
+      pluck(m, d, kn(m, 36), t + 0.72, 0.7, 0.26);
     },
-    fanfare: function (m, d, t) {
-      [523, 698, 880].forEach(function (f, i) { brass(m, d, f, t + i * 0.11, 0.17, 0.2); });
-      [698, 880, 1047, 1397].forEach(function (f) { brass(m, d, f, t + 0.34, 0.95, 0.13); });
-      sparkle(m, d, t + 0.36, 6, 0.6);
+    fanfare: function (m, d, t) {   // the Lemon Theme's answer in the brass, and the chord it lands on
+      var u = 0.042, e = t + 24 * u;
+      line(m, d, 'sawtooth', t, ANSWER, u, 12, 0.2, BR);
+      line(m, d, 'triangle', t, ANSWER, u, 0, 0.16, { a: 0.012, hold: 0.5 });
+      [28, 31, 36].forEach(function (s, i) { brass(m, d, kn(m, s), e, 0.9, 0.11, i === 2); });
+      tone(m, d, 'triangle', kn(m, 0), e, 0.9, 0.2, { a: 0.01, hold: 0.4 });
+      sparkle(m, d, e + 0.03, 6, 0.6);
     },
-    win: function (m, d, t) {
-      [523, 698, 880, 1047].forEach(function (f, i) { brass(m, d, f, t + i * 0.12, 0.18, 0.2); });
-      brass(m, d, 1397, t + 0.48, 0.55, 0.22);
-      [[1.1, 0.36, [466, 587, 698, 932], 117], [1.5, 0.36, [523, 659, 784, 1047], 131], [1.9, 1.7, [698, 880, 1047, 1397, 1760], 87]].forEach(function (c) {   // IV, V, I
-        c[2].forEach(function (f) { brass(m, d, f, t + c[0], c[1], 0.11); });
-        tone(m, d, 'triangle', c[3], t + c[0], c[1], 0.2, { a: 0.01, hold: c[1] * 0.4 });
-        tone(m, d, 'sine', 150, t + c[0], 0.2, 0.25, { to: 52, glide: 0.1 });
-      });
-      hiss(m, d, 'highpass', 6000, t + 1.9, 1.3, 0.1, { a: 0.01 });
-      sparkle(m, d, t + 1.95, 14, 1.4);
+    win: function (m, d, t) {   // the whole Lemon Theme, call and answer, everyone playing
+      var u = 0.045, b = 16 * u, T = CALL.concat(ANSWER.map(function (n) { return [n[0], n[1] + 32, n[2]]; })),
+        C = [[0, [12, 16, 19], 0.5], [b, [17, 21, 24], 0.3], [b * 1.5, [16, 19, 24], 0.3], [b * 2, [12, 16, 19], 0.5], [b * 3, [16, 19, 24], 0.24], [b * 3.375, [14, 19, 23], 0.08], [b * 3.5, [12, 16, 19, 24, 28], 1.5]];
+      line(m, d, 'sawtooth', t, T, u, 12, 0.2, BR);
+      line(m, d, 'triangle', t, T, u, 0, 0.16, { a: 0.012, hold: 0.5 });
+      C.forEach(function (c, i) { c[1].forEach(function (s, j) { brass(m, d, kn(m, s), t + c[0], c[2], 0.09, i === 6 && j === 4); }); });
+      run(m, d, 'sine', t, C.map(function (c) { return [c[0], 150, 0.18, 1, 62]; }), 0.25);
+      hiss(m, d, 'highpass', 6000, t + b * 3.5, 1.3, 0.1, { a: 0.01 });
+      sparkle(m, d, t + b * 3.5 + 0.05, 14, 1.4);
     },
-    chaching: function (m, d, t) {
-      hiss(m, d, 'highpass', 3500, t, 0.06, 0.16);
-      tone(m, d, 'triangle', 190, t, 0.06, 0.3);
-      hiss(m, d, 'bandpass', 2500, t + 0.07, 0.05, 0.3, { q: 3 });
-      bell(m, d, t + 0.13, 2093, 0.7, 0.2);
-      bell(m, d, t + 0.13, 2794, 0.8, 0.16);
-      sparkle(m, d, t + 0.22, 6, 0.4);
+    chaching: function (m, d, t) {   // a wooden till: the drawer slides and stops, a small bell on the key's fifth, the coins settle
+      hiss(m, d, 'bandpass', 500, t, 0.11, 0.3, { to: 1400, q: 1.2, a: 0.03, noise: 'pink' });
+      tone(m, d, 'triangle', 190, t + 0.09, 0.06, 0.3, { to: 130 });
+      bell(m, d, t + 0.13, kn(m, 43), 0.8, 0.2);
+      bell(m, d, t + 0.16, 4200, 0.2, 0.04, DISC);
+      grain(m, d, t + 0.2, 0.3, 5, 0.07, { f: [3000, 7000], len: 0.012, bias: 1.5 });
+      sparkle(m, d, t + 0.24, 4, 0.3, 0.035);
     },
-    jingle: function (m, d, t) {
-      [523, 587, 698, 784, 880].forEach(function (f, i) { pluck(m, d, f, t + i * 0.09, 0.22, 0.22); });
-      pluck(m, d, 1047, t + 0.45, 0.6, 0.26);
-      sparkle(m, d, t + 0.5, 4, 0.4, 0.04);
+    jingle: function (m, d, t) {   // the day begins: the Lemon Theme's call, one bar on the kalimba, straight into the band
+      CALL.slice(0, 5).forEach(function (n, i) { pluck(m, d, kn(m, n[0] + 12), t + n[1] * 0.065, i === 4 ? 0.6 : 0.24, i === 4 ? 0.26 : 0.22); });
+      sparkle(m, d, t + 0.95, 4, 0.4, 0.04);
     },
-    chime: function (m, d, t) {
-      bell(m, d, t, 1047, 1.4, 0.22);
-      bell(m, d, t + 0.24, 880, 1.5, 0.22);
-      bell(m, d, t + 0.48, 698, 1.9, 0.26);
-      tone(m, d, 'sine', 174.6, t + 0.48, 1.6, 0.14, { a: 0.1 });
+    chime: function (m, d, t) {   // the day ends: the theme's last three notes, 3 2 1, on bells
+      bell(m, d, t, kn(m, 28), 1.2, 0.22);
+      bell(m, d, t + 0.36, kn(m, 26), 0.6, 0.2);
+      bell(m, d, t + 0.48, kn(m, 24), 1.9, 0.26);
+      tone(m, d, 'sine', kn(m, 12), t + 0.48, 1.6, 0.14, { a: 0.1 });
     },
-    thunder: function (m, d, t) {
-      hiss(m, d, 'bandpass', 1300, t, 0.2, 0.2, { q: 0.6 });
-      hiss(m, d, 'bandpass', 420, t + 0.05, 1.9, 0.4, { to: 170, q: 0.6, a: 0.05 });              // the roll a small speaker can still play
-      hiss(m, d, 'lowpass', 260, t + 0.03, 2.6, 2.2, { to: 70, a: 0.06 });
-      hiss(m, d, 'lowpass', 180, t + 0.5, 2.3, 1.6, { to: 60, a: 0.2 });
-      hiss(m, d, 'lowpass', 140, t + 1.1, 2.4, 1.2, { to: 50, a: 0.3 });
+    thunder: function (m, d, t) {   // a crack, the roll a small speaker can still play, and the rumble under it
+      hiss(m, d, 'bandpass', 1300, t, 0.22, 0.3, { q: 0.6 });
+      grain(m, d, t, 0.3, 7, 0.2, { f: [900, 2600], len: 0.03, noise: 'pink' });
+      hiss(m, d, 'bandpass', 620, t + 0.05, 1.9, 0.8, { to: 300, q: 0.7, a: 0.05, noise: 'pink' });
+      hiss(m, d, 'bandpass', 220, t + 0.03, 2.6, 0.9, { to: 120, q: 1, a: 0.06, noise: 'brown' });
+      hiss(m, d, 'bandpass', 180, t + 0.6 + 0.4 * rnd(), 2.3, 0.6, { to: 110, q: 1, a: 0.25, noise: 'brown' });
     },
-    spend: function (m, d, t, v) {
-      tone(m, d, 'sine', 784 * v, t, 0.08, 0.18);
-      tone(m, d, 'sine', 587 * v, t + 0.07, 0.14, 0.18);
+    spend: function (m, d, t, v) {   // money going out: two notes down, and the coin leaves the wood
+      run(m, d, 'sine', t, [[0, pn(m, 26, v), 0.07], [0.07, pn(m, 21, v), 0.14]], 0.18);
       hiss(m, d, 'highpass', 5000, t, 0.05, 0.04);
     },
-    blip: function (m, d, t, v, o) {
-      if (o.kind === 'bad') tone(m, d, 'sine', 520 * v, t, 0.14, 0.2, { to: 430 * v });
-      else tone(m, d, 'sine', 698 * v, t, 0.1, 0.2, { to: 880 * v });
-      if (o.kind === 'good') tone(m, d, 'sine', 1047 * v, t + 0.08, 0.14, 0.16);
+    blip: function (m, d, t, v, o) {   // a toast: one kalimba note; good news adds the third over it, bad news steps down
+      var bad = o.kind === 'bad';
+      pluck(m, d, kn(m, bad ? 28 : 24), t, (bad ? 0.1 : 0.14) * (0.85 + 0.3 * rnd()), 0.2);
+      if (bad || o.kind === 'good') pluck(m, d, kn(m, bad ? 26 : 28), t + 0.08, 0.16, 0.17);
     },
-    welcome: function (m, d, t, v) {                    // a new regular: warm two-note chime, a fourth up
-      bell(m, d, t, 784 * v, 0.9, 0.2);
-      bell(m, d, t + 0.14, 1047 * v, 1.3, 0.24);
-      tone(m, d, 'triangle', 392 * v, t, 0.5, 0.1, { a: 0.02 });
-      tone(m, d, 'triangle', 523 * v, t + 0.14, 0.8, 0.1, { a: 0.02 });
+    welcome: function (m, d, t) {   // a new regular: a warm two-note chime, a fourth up
+      bell(m, d, t, kn(m, 26), 0.9, 0.2);
+      bell(m, d, t + 0.14, kn(m, 31), 1.3, 0.24);
+      run(m, d, 'triangle', t, [[0, kn(m, 14), 0.14], [0.14, kn(m, 19), 0.8]], 0.1, { a: 0.02 });
     },
-    streak: function (m, d, t, v, o) {                  // rising arpeggio; the top note climbs with the streak
-      var n = clamp(Math.floor(o.streak) || 1, 1, 20), top = Math.min(11, 3 + n), i, j, f;
-      for (i = 0; i < 4; i++) {
-        j = top - 3 + i; f = mtof(KEY + 12 + 12 * Math.floor(j / 5) + PENTA[j % 5]) * v;
-        pluck(m, d, f, t + i * 0.065, i === 3 ? 0.6 : 0.2, i === 3 ? 0.24 : 0.18);
-      }
-      bell(m, d, t + 0.195, f * 2, 0.5, 0.06);
+    streak: function (m, d, t, v, o) {   // a rising arpeggio; the top note climbs with the streak
+      var n = clamp(Math.floor(o.streak) || 1, 1, 20), top = Math.min(11, 3 + n), i, f;
+      for (i = 0; i < 4; i++) { f = pstep(m, top + 2 + i); pluck(m, d, f, t + i * 0.065, i === 3 ? 0.6 : 0.2, i === 3 ? 0.24 : 0.18); }
+      bell(m, d, t + 0.195, f * 2, 0.5, 0.06, TING);
       if (n === 5 || n === 10 || n === 20) sparkle(m, d, t + 0.25, n >= 10 ? 8 : 5, 0.5);
     },
-    crack: function (m, d, t, v) {                      // a streak broke: short descending blip with a snap
-      tone(m, d, 'triangle', 660 * v, t, 0.09, 0.26, { to: 560 * v });
-      tone(m, d, 'triangle', 494 * v, t + 0.09, 0.22, 0.26, { to: 370 * v });
+    crack: function (m, d, t) {   // a streak broke: two kalimba notes falling a fourth, and a snap
+      run(m, d, 'triangle', t, [[0, kn(m, 28), 0.09, 1, kn(m, 27)], [0.09, kn(m, 23), 0.22, 1, kn(m, 21)]], 0.26);
       hiss(m, d, 'bandpass', 2600, t + 0.085, 0.04, 0.16, { q: 2.5 });
     },
-    shield: function (m, d, t, v) {                     // the Streak Shield saved it: bright ping
-      bell(m, d, t, 1760 * v, 0.8, 0.2, METAL);
-      tone(m, d, 'sine', 2637 * v, t + 0.04, 0.5, 0.07, { vib: [7, 14] });
+    shield: function (m, d, t) {   // the Streak Shield saved it: a bright ping
+      bell(m, d, t, kn(m, 40), 0.8, 0.2, METAL);
+      tone(m, d, 'sine', kn(m, 47), t + 0.04, 0.5, 0.07, { vib: [7, 14] });
       hiss(m, d, 'highpass', 6000, t, 0.25, 0.05, { a: 0.01 });
     },
-    farewell: function (m, d, t, v) {                   // a regular stopped coming: soft low tone
-      tone(m, d, 'sine', 247 * v, t, 0.9, 0.22, { to: 196 * v, a: 0.08 });
-      tone(m, d, 'triangle', 123.5 * v, t, 0.9, 0.08, { a: 0.1 });
+    farewell: function (m, d, t) {   // a regular stopped coming: two soft notes sinking, with the octave a phone can play
+      var L = [[0, kn(m, 16), 0.4, 1, kn(m, 15.6)], [0.4, kn(m, 12), 0.5]];
+      run(m, d, 'sine', t, L, 0.22, { a: 0.06, hold: 0.4 });
+      run(m, d, 'triangle', t, L.map(function (n) { return [n[0], n[1] * 2, n[2], 1, n[4] && n[4] * 2]; }), 0.07, { a: 0.08, hold: 0.3 });
     },
-    loyal: function (m, d, t, v) {                      // loyalty bonus: a brighter, sparklier coin than a sale
-      var f = 1175 * v;
-      tone(m, d, 'triangle', f, t, 0.07, 0.18);
-      tone(m, d, 'triangle', f * 1.498, t + 0.06, 0.35, 0.2);
-      tone(m, d, 'sine', f * 2.997, t + 0.06, 0.2, 0.05);
+    loyal: function (m, d, t, v) {   // a loyalty bonus: a brighter, sparklier coin than a sale
+      var n = pent(m, m.key + 33 + st(v));
+      tone(m, d, 'triangle', mtof(n), t, 0.07, 0.18);
+      pluck(m, d, mtof(chordNote(m, n + 7)), t + 0.06, 0.35, 0.22);
+      bell(m, d, t + 0.06, 4600, 0.14, 0.04, DISC);
       sparkle(m, d, t + 0.1, 4, 0.25, 0.04);
     },
-    powerup: function (m, d, t, v) {                    // a boost switched on: quick upward sweep
-      tone(m, d, 'square', 220 * v, t, 0.28, 0.1, { to: 1320 * v, glide: 0.24, flt: ['lowpass', 2400, 1] });
-      tone(m, d, 'sine', 440 * v, t, 0.3, 0.16, { to: 1760 * v, glide: 0.26 });
+    powerup: function (m, d, t) {   // a boost switched on: a quick sweep up three octaves to the third
+      var f = kn(m, 4);
+      tone(m, d, 'square', f, t, 0.28, 0.1, { to: f * 6, glide: 0.24, flt: ['lowpass', 2400, 1] });
+      tone(m, d, 'sine', f * 2, t, 0.3, 0.16, { to: f * 8, glide: 0.26 });
       hiss(m, d, 'bandpass', 600, t, 0.3, 0.1, { to: 5000, q: 1.5, a: 0.1 });
-      tone(m, d, 'sine', 1760 * v, t + 0.27, 0.25, 0.12);
+      tone(m, d, 'sine', f * 8, t + 0.27, 0.25, 0.12);
     },
     // Dex the Dealer setting up his stall
-    dexroll: function (m, d, t, v) {                    // wheels rumbling over the slabs, slowing down, and a little whistled tune
-      var i, at, f, W = [[0.3, 84, 0.11], [0.43, 81, 0.11], [0.56, 84, 0.11], [0.69, 89, 0.3]];
-      hiss(m, d, 'lowpass', 230, t, 1.35, 0.55, { to: 110, a: 0.15, hold: 0.6 });
+    dexroll: function (m, d, t, v) {   // wheels rumbling over the slabs, slowing down, and Dex whistling the town's tune (5 3 5 8)
+      var L = [], i, at;
+      hiss(m, d, 'bandpass', 190, t, 1.35, 0.6, { to: 120, q: 0.8, a: 0.15, hold: 0.6, noise: 'brown' });
       hiss(m, d, 'bandpass', 650, t, 1.2, 0.05, { q: 1.4, a: 0.15, hold: 0.5 });
-      for (i = 0, at = t + 0.08; i < 6; i++, at += 0.13 + i * 0.035) tone(m, d, 'triangle', (150 + rnd() * 30) * v, at, 0.06, 0.15 * (1 - i / 9), { to: 70, a: 0.003 });
-      for (i = 0; i < W.length; i++) { f = mtof(W[i][1]) * v; tone(m, d, 'sine', f, t + W[i][0], W[i][2], 0.1, { a: 0.025, hold: W[i][2] * 0.4, vib: [6, f * 0.012] }); }
+      for (i = 0, at = 0.08; i < 6; i++, at += 0.13 + i * 0.035) L.push([at, (150 + rnd() * 30) * v, 0.06, 1 - i / 9, 75]);
+      run(m, d, 'triangle', t, L, 0.15, { a: 0.003 });
+      run(m, d, 'sine', t, [[0.3, kn(m, 31), 0.12], [0.43, kn(m, 28), 0.12], [0.56, kn(m, 31), 0.12], [0.69, kn(m, 36), 0.3]], 0.1, { a: 0.025, hold: 0.4, vib: [6, 14] });
     },
-    brake: function (m, d, t, v, o) {                   // a heel on the wheel brake: clunk and a metal click
-      if (o.kind === 'car') {                           // a car pulling up: a short chirp from the tyres, then the body settles
+    brake: function (m, d, t, v, o) {   // a heel on the wheel brake: clunk and a metal click
+      if (o.kind === 'car') {   // a car pulling up: a short chirp from the tyres, then the body settles
         tone(m, d, 'sine', 980 * v, t, 0.16, 0.1, { to: 760 * v, a: 0.02, vib: [38, 30] });
-        tone(m, d, 'sine', 110 * v, t + 0.14, 0.16, 0.3, { to: 62, glide: 0.1, a: 0.006 });
+        tone(m, d, 'triangle', 130 * v, t + 0.14, 0.16, 0.3, { to: 75, glide: 0.1, a: 0.006 });
         return;
       }
-      tone(m, d, 'sine', 150 * v, t, 0.16, 0.45, { to: 55, glide: 0.1, a: 0.003 });
+      tone(m, d, 'triangle', 170 * v, t, 0.16, 0.45, { to: 70, glide: 0.1, a: 0.003 });
       hiss(m, d, 'bandpass', 1800 * v, t, 0.05, 0.3, { q: 4 });
-      tone(m, d, 'square', 2200 * v, t + 0.01, 0.02, 0.05, { a: 0.001 });
+      tone(m, d, 'sine', 2200 * v, t + 0.01, 0.02, 0.06, { a: 0.001 });
     },
-    latch: function (m, d, t, v) {                      // the clasp clacks open, the lid creaks up
-      hiss(m, d, 'bandpass', 2600 * v, t, 0.025, 0.45, { q: 5 });
-      hiss(m, d, 'bandpass', 3400 * v, t + 0.06, 0.02, 0.35, { q: 5 });
+    latch: function (m, d, t, v) {   // the clasp clacks open, the lid creaks up
+      run(m, d, 'triangle', t, [[0, 2600 * v, 0.025, 1, 2300 * v], [0.06, 3400 * v, 0.02, 0.8, 3000 * v]], 0.3, { a: 0.001 });
+      hiss(m, d, 'bandpass', 3000 * v, t, 0.012, 0.15, { q: 2, a: 0.001 });
       tone(m, d, 'sawtooth', 170 * v, t + 0.08, 0.34, 0.08, { to: 260 * v, a: 0.04, flt: ['bandpass', 700, 5], vib: [22, 14] });
     },
-    plink: function (m, d, t, v, o) {                   // a bottle pops up; each one a step higher
-      var f = mtof(KEY + 24 + [0, 2, 4, 7, 9, 12, 14][clamp(o.i | 0, 0, 6)]) * v;
+    plink: function (m, d, t, v, o) {   // a bottle pops up; each one a step higher
+      var f = pstep(m, 10 + clamp(o.i | 0, 0, 6));
       tone(m, d, 'sine', f * 0.5, t, 0.06, 0.16, { to: f, glide: 0.05 });
       pluck(m, d, f, t + 0.03, 0.22, 0.17);
-      tone(m, d, 'sine', f * 3, t + 0.03, 0.1, 0.03);
     },
-    neon: function (m, d, t, v) {                       // the pole goes up with a chain rattle, the sign thunks in, the neon buzzes on: ding
-      for (var i = 0; i < 7; i++) tone(m, d, 'sine', 2600 + rnd() * 2600, t + i * 0.035 + rnd() * 0.01, 0.025, 0.045, { a: 0.002 });
-      tone(m, d, 'sine', 130 * v, t + 0.3, 0.16, 0.38, { to: 70, glide: 0.1, a: 0.003 });
+    neon: function (m, d, t) {   // the pole goes up with a chain rattle, the sign thunks in, the neon buzzes on: ding
+      for (var i = 0, L = []; i < 7; i++) L.push([i * 0.035 + rnd() * 0.01, 2600 + rnd() * 2600, 0.025]);
+      run(m, d, 'sine', t, L, 0.045, { a: 0.002 });
+      tone(m, d, 'triangle', 140, t + 0.3, 0.16, 0.38, { to: 72, glide: 0.1, a: 0.003 });
       hiss(m, d, 'lowpass', 700, t + 0.3, 0.07, 0.25);
-      tone(m, d, 'sawtooth', 118, t + 0.6, 0.18, 0.06, { flt: ['bandpass', 1400, 3], a: 0.005, hold: 0.12 });
-      bell(m, d, t + 0.82, 1568 * v, 0.5, 0.14);
+      tone(m, d, 'sawtooth', kn(m, -7), t + 0.6, 0.18, 0.06, { flt: ['bandpass', 1400, 3], a: 0.005, hold: 0.12 });
+      bell(m, d, t + 0.82, cn(m, 38), 0.5, 0.14);
     },
-    tada: function (m, d, t, v) {                       // ta-da!
-      pluck(m, d, 698 * v, t, 0.14, 0.2);
-      pluck(m, d, 880 * v, t + 0.07, 0.14, 0.2);
-      [1047, 1397, 1760].forEach(function (f) { pluck(m, d, f * v, t + 0.16, 0.55, 0.14); });
-      brass(m, d, 698 * v, t + 0.16, 0.32, 0.08);
+    tada: function (m, d, t) {   // ta-da!
+      pluck(m, d, kn(m, 24), t, 0.14, 0.2);
+      pluck(m, d, kn(m, 28), t + 0.07, 0.14, 0.2);
+      [31, 36, 40].forEach(function (s) { pluck(m, d, kn(m, s), t + 0.16, 0.55, 0.14); });
+      brass(m, d, kn(m, 24), t + 0.16, 0.32, 0.08);
       sparkle(m, d, t + 0.22, 4, 0.3, 0.04);
     },
-    rolloff: function (m, d, t, v) {                    // packs away (the lid shuts), then the wheels rumble off into the distance
+    rolloff: function (m, d, t, v) {   // packs away (the lid shuts), then the wheels rumble off into the distance
+      var L = [], i, at;
       hiss(m, d, 'bandpass', 900, t + 0.05, 0.22, 0.1, { to: 2400, q: 1, a: 0.05 });
       hiss(m, d, 'bandpass', 2400 * v, t + 0.84, 0.03, 0.4, { q: 5 });
-      tone(m, d, 'sine', 120, t + 0.84, 0.12, 0.3, { to: 60, glide: 0.08 });
-      hiss(m, d, 'lowpass', 220, t + 1.02, 1.3, 0.5, { to: 90, a: 0.12 });
-      for (var i = 0, at = t + 1.08; i < 6; i++, at += Math.max(0.06, 0.2 - i * 0.03)) tone(m, d, 'triangle', (150 + rnd() * 30) * v, at, 0.06, 0.14 * (1 - i / 7), { to: 70, a: 0.003 });
+      tone(m, d, 'triangle', 130, t + 0.84, 0.12, 0.3, { to: 72, glide: 0.08 });
+      hiss(m, d, 'bandpass', 180, t + 1.02, 1.3, 0.55, { to: 110, q: 0.8, a: 0.12, noise: 'brown' });
+      for (i = 0, at = 1.08; i < 6; i++, at += Math.max(0.06, 0.2 - i * 0.03)) L.push([at, (150 + rnd() * 30) * v, 0.06, 1 - i / 7, 75]);
+      run(m, d, 'triangle', t, L, 0.14, { a: 0.003 });
     }
   };
   // food truck, customising, Mom's groceries
-  SFX.groceries = function (m, d, t, v) {               // "Mom got groceries!": a bouncy shopping-bag jingle that lands on a bright chord
-    [[72, 0], [76, 0.1], [79, 0.2], [84, 0.3], [79, 0.45], [84, 0.55]].forEach(function (n) { pluck(m, d, mtof(n[0] - 7) * v, t + n[1], 0.2, 0.2); });
-    [65, 69, 72, 77].forEach(function (n) { brass(m, d, mtof(n) * v, t + 0.7, 0.6, 0.08); });
-    bell(m, d, t + 0.7, mtof(89) * v, 0.6, 0.1);
+  SFX.groceries = function (m, d, t) {   // "Mom got groceries!": a bouncy shopping-bag jingle that lands on a bright chord
+    [[12, 0], [16, 0.1], [19, 0.2], [24, 0.3], [19, 0.45], [24, 0.55]].forEach(function (n) { pluck(m, d, kn(m, n[0]), t + n[1], 0.2, 0.2); });
+    [12, 16, 19, 24].forEach(function (s) { brass(m, d, kn(m, s), t + 0.7, 0.6, 0.08); });
+    bell(m, d, t + 0.7, kn(m, 36), 0.6, 0.1);
     sparkle(m, d, t + 0.75, 6, 0.5, 0.045);
   };
-  SFX.mom = function (m, d, t, v) {                     // a little car: beep beep
-    [0, 0.2].forEach(function (at) {
-      tone(m, d, 'square', 494 * v, t + at, 0.13, 0.09, { a: 0.008, hold: 0.07, flt: ['lowpass', 1800, 1] });
-      tone(m, d, 'square', 622 * v, t + at, 0.13, 0.07, { a: 0.008, hold: 0.07, flt: ['lowpass', 1800, 1] });
-    });
+  SFX.mom = function (m, d, t) {   // a little car: beep beep, a third on the band's chord
+    [16, 19].forEach(function (s, i) { run(m, d, 'square', t, [[0, kn(m, s), 0.13], [0.2, kn(m, s), 0.13]], i ? 0.07 : 0.09, { a: 0.008, hold: 0.55, flt: ['lowpass', 1800, 1] }); });
   };
-  SFX.horn = function (m, d, t, v) {                    // the truck: a deep two-tone honk
-    [[0, 0.16], [0.24, 0.42]].forEach(function (h) {
-      tone(m, d, 'sawtooth', 233 * v, t + h[0], h[1], 0.12, { a: 0.015, hold: h[1] * 0.6, flt: ['lowpass', 1100, 1.2] });
-      tone(m, d, 'sawtooth', 294 * v, t + h[0], h[1], 0.1, { a: 0.015, hold: h[1] * 0.6, flt: ['lowpass', 1100, 1.2] });
-    });
+  SFX.horn = function (m, d, t) {   // the truck: a two-tone honk on a soft reed (a square through a low-pass), a fourth apart
+    [7, 12].forEach(function (s, i) { run(m, d, 'square', t, [[0, kn(m, s), 0.16], [0.24, kn(m, s), 0.42]], i ? 0.1 : 0.12, { a: 0.03, hold: 0.6, flt: ['lowpass', 1100, 1.2] }); });
   };
-  SFX.travel = function (m, d, t, v) {                  // engine turns over, revs up, pulls away
-    tone(m, d, 'sawtooth', 55 * v, t, 1.2, 0.2, { to: 150 * v, glide: 0.55, a: 0.05, hold: 0.4, flt: ['lowpass', 600, 2] });
-    tone(m, d, 'square', 28 * v, t, 1.2, 0.12, { to: 75 * v, glide: 0.55, a: 0.05, hold: 0.4, flt: ['lowpass', 300, 1] });
-    hiss(m, d, 'lowpass', 300, t, 1.3, 0.3, { to: 140, a: 0.1, hold: 0.5 });
+  SFX.travel = function (m, d, t, v) {   // the engine catches and putt-putts away, quickening, with the octave a phone can play
+    for (var L = [], at = 0; at < 1.15; at += 1 / (14 + 14 * at)) L.push([at, 92 * v, 0.03, (0.7 + 0.3 * rnd()) * (1 - 0.4 * at), 72 * v]);
+    run(m, d, 'sawtooth', t, L, 0.3, { a: 0.002, flt: ['lowpass', 700, 1] });
+    run(m, d, 'square', t, L.map(function (n) { return [n[0], n[1] * 2, n[2], n[3], n[4] * 2]; }), 0.1, { a: 0.002, flt: ['lowpass', 1400, 1] });
+    hiss(m, d, 'bandpass', 300, t, 1.25, 0.2, { to: 520, q: 0.8, a: 0.1, hold: 0.5, noise: 'pink' });
   };
-  SFX.truckbuy = function (m, d, t, v) { SFX.fanfare(m, d, t, v); SFX.horn(m, d, t + 1.05, v); };
-  SFX.paint = function (m, d, t, v) {                   // two quick shakes of a spray can, then the spray
-    tone(m, d, 'triangle', 1900 * v, t, 0.03, 0.08, { a: 0.002 });
-    tone(m, d, 'triangle', 2300 * v, t + 0.08, 0.03, 0.08, { a: 0.002 });
+  SFX.truckbuy = function (m, d, t, v) { SFX.fanfare(m, d, t, v); SFX.horn(m, d, t + 1.5, v); };
+  SFX.paint = function (m, d, t, v) {   // two quick shakes of a spray can, then the spray
+    grain(m, d, t, 0.12, 4, 0.1, { f: [1800, 2600], len: 0.02, q: 6 });
     hiss(m, d, 'bandpass', 2600, t + 0.16, 0.42, 0.5, { to: 3400, q: 0.9, a: 0.04, hold: 0.2 });   // a soft "pssh", not a hiss
     tone(m, d, 'sine', 520 * v, t + 0.5, 0.08, 0.1, { to: 780 * v });
   };
-  SFX.equip = function (m, d, t, v) {                   // it snaps into place: pop and a bright pluck
+  SFX.equip = function (m, d, t, v) {   // it snaps into place: a pop and a bright pluck
     tone(m, d, 'sine', 300 * v, t, 0.1, 0.3, { to: 900 * v, glide: 0.06 });
-    pluck(m, d, 1047 * v, t + 0.05, 0.2, 0.14);
+    pluck(m, d, cn(m, 31), t + 0.05, 0.2, 0.14);
   };
-  SFX.rent = function (m, d, t, v) {                    // a soft coin going out: two falling tings
-    bell(m, d, t, 1568 * v, 0.25, 0.08, TING);
-    bell(m, d, t + 0.09, 1175 * v, 0.3, 0.06, TING);
+  SFX.rent = function (m, d, t, v) {   // a soft coin going out: two falling tings
+    bell(m, d, t, pn(m, 38, v), 0.25, 0.08, TING);
+    bell(m, d, t + 0.08 + 0.02 * rnd(), pn(m, 33, v), 0.3, 0.06, TING);
   };
-  /* The perfect squeeze: a juicy pop, a squirt and a chime that runs up the F pentatonic, a step higher for every
+  /* The perfect squeeze: a juicy pop, a squirt and a chime that runs up the key's pentatonic, a step higher for every
      perfect in a row. A good one is a soft pop; a miss a little dud. */
   SFX.perfect = function (m, d, t, v, o) {
-    var c = clamp(Math.floor(o.combo) || 0, 0, 9), base = KEY + 31 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21][c], i;
+    var c = clamp(Math.floor(o.combo) || 0, 0, 9), i;
     hiss(m, d, 'bandpass', 900 * v, t, 0.13, 0.75, { to: 3600 * v, q: 3, a: 0.004 });
     tone(m, d, 'sine', 260 * v, t, 0.12, 0.42, { to: 1150 * v, glide: 0.055 });
-    tone(m, d, 'triangle', 520 * v, t + 0.01, 0.07, 0.12, { to: 1600 * v });
-    for (i = 0; i < 4; i++) bell(m, d, t + 0.07 + i * 0.055, mtof(base + [0, 4, 7, 12][i]) * v, i === 3 ? 0.75 : 0.32, i === 3 ? 0.15 : 0.1);
+    for (i = 0; i < 4; i++) bell(m, d, t + 0.07 + i * 0.055, pstep(m, 13 + c + [0, 2, 3, 5][i]), i === 3 ? 0.75 : 0.32, i === 3 ? 0.15 : 0.1, i === 3 ? CHIME : TING);
     sparkle(m, d, t + 0.2, 3 + Math.min(c, 5), 0.35, 0.04);
   };
   SFX.nice = function (m, d, t, v) {
     tone(m, d, 'sine', 330 * v, t, 0.1, 0.3, { to: 760 * v, glide: 0.05 });
-    bell(m, d, t + 0.05, 1319 * v, 0.3, 0.08, TING);
+    bell(m, d, t + 0.05, cn(m, 36), 0.3, 0.08, TING);
   };
   SFX.nope = function (m, d, t, v) {
     tone(m, d, 'sine', 240 * v, t, 0.12, 0.22, { to: 150 * v, glide: 0.1 });
     hiss(m, d, 'lowpass', 700, t, 0.08, 0.12);
   };
-  SFX.franchise = function (m, d, t) {                  // a short brassy fanfare: ta-ta-ta-DAA, with a drum under the chord
-    [523, 698, 880].forEach(function (f, i) { brass(m, d, f, t + i * 0.1, 0.14, 0.22); });
-    [698, 880, 1047, 1397].forEach(function (f) { brass(m, d, f, t + 0.32, 1.05, 0.13); });
-    tone(m, d, 'triangle', 87, t + 0.32, 1, 0.24, { a: 0.01, hold: 0.4 });
-    tone(m, d, 'sine', 160, t + 0.32, 0.25, 0.3, { to: 50, glide: 0.12 });
+  SFX.franchise = function (m, d, t) {   // a short brassy fanfare: ta-ta-ta-DAA, with a drum under the chord
+    run(m, d, 'sawtooth', t, [19, 24, 28].map(function (s, i) { return [i * 0.1, kn(m, s), 0.13]; }), 0.24, BR);
+    [24, 28, 31, 36].forEach(function (s, i) { brass(m, d, kn(m, s), t + 0.32, 1.05, 0.12, i === 3); });
+    tone(m, d, 'triangle', kn(m, 0), t + 0.32, 1, 0.24, { a: 0.01, hold: 0.4 });
+    tone(m, d, 'sine', 160, t + 0.32, 0.25, 0.3, { to: 62, glide: 0.12 });
     hiss(m, d, 'highpass', 5500, t + 0.3, 0.9, 0.09, { a: 0.02 });
     sparkle(m, d, t + 0.4, 8, 0.8);
   };
-  SFX.perk = function (m, d, t, v) {                    // a cash-register sparkle: the drawer, the bell, a fizz of glints
-    hiss(m, d, 'highpass', 3800, t, 0.05, 0.14);
-    tone(m, d, 'triangle', 210 * v, t, 0.05, 0.25);
-    hiss(m, d, 'bandpass', 2600, t + 0.06, 0.05, 0.28, { q: 3 });
-    bell(m, d, t + 0.11, 2093 * v, 0.6, 0.18);
-    bell(m, d, t + 0.17, 2637 * v, 0.7, 0.15);
-    tone(m, d, 'sine', 1047 * v, t + 0.12, 0.3, 0.08, { to: 2093 * v, glide: 0.25 });
+  SFX.perk = function (m, d, t, v) {   // a Golden Zest perk: the till's drawer, two bells that sit higher with the perk's level, a fizz of glints
+    var n = pent(m, m.key + 43 + st(v) * 2.4);
+    hiss(m, d, 'bandpass', 600, t, 0.07, 0.2, { to: 1500, q: 1.2, a: 0.02, noise: 'pink' });
+    tone(m, d, 'triangle', 210, t + 0.05, 0.05, 0.25);
+    bell(m, d, t + 0.11, mtof(n), 0.6, 0.18);
+    bell(m, d, t + 0.17, mtof(pent(m, n + 4)), 0.7, 0.15);
     sparkle(m, d, t + 0.2, 7, 0.5, 0.045);
   };
-  SFX.chapter = function (m, d, t) {                    // a curtain of harp running up two octaves, then a bell chord with shimmer
-    [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24].forEach(function (s, i) { pluck(m, d, mtof(KEY + 12 + s), t + i * 0.045, 0.5, 0.13); });
-    [[KEY + 36, 0.2], [KEY + 40, 0.16], [KEY + 43, 0.14], [KEY + 48, 0.12]].forEach(function (b) { bell(m, d, t + 0.52, mtof(b[0]), 1.6, b[1]); });
-    tone(m, d, 'sine', mtof(KEY), t + 0.52, 1.6, 0.14, { a: 0.08 });
+  SFX.chapter = function (m, d, t) {   // a curtain of harp running up two octaves, then a bell chord with shimmer
+    for (var i = 0; i < 11; i++) pluck(m, d, pstep(m, 5 + i), t + i * 0.045, 0.5, 0.13);
+    [[36, 0.2], [40, 0.16], [43, 0.14], [48, 0.12]].forEach(function (b) { bell(m, d, t + 0.52, kn(m, b[0]), 1.6, b[1]); });
+    tone(m, d, 'sine', kn(m, 12), t + 0.52, 1.6, 0.14, { a: 0.08 });
     hiss(m, d, 'highpass', 6500, t + 0.45, 1.3, 0.08, { a: 0.1 });
     sparkle(m, d, t + 0.55, 12, 1.2);
   };
-  SFX.legend = function (m, d, t) {                     // the crowning fanfare: a bigger call, IV - V - I in the brass, bells ringing out
-    [523, 698, 880, 1047, 1397].forEach(function (f, i) { brass(m, d, f, t + i * 0.1, 0.16, 0.2); });
-    [[0.62, 0.34, [466, 587, 698, 932], 117], [0.98, 0.34, [523, 659, 784, 1047], 131], [1.34, 2, [698, 880, 1047, 1397, 1760], 87]].forEach(function (c) {
-      c[2].forEach(function (f) { brass(m, d, f, t + c[0], c[1], 0.11); });
-      tone(m, d, 'triangle', c[3], t + c[0], c[1], 0.22, { a: 0.01, hold: c[1] * 0.4 });
-      tone(m, d, 'sine', 160, t + c[0], 0.22, 0.3, { to: 50, glide: 0.1 });
+  SFX.legend = function (m, d, t) {   // the crowning fanfare: a call up the chord, IV - V - I in the brass, bells ringing out
+    var C = [[0.62, 0.34, [17, 21, 24, 29], 5], [0.98, 0.34, [19, 23, 26, 31], 7], [1.34, 2, [24, 28, 31, 36, 40], 0]];
+    run(m, d, 'sawtooth', t, [19, 24, 28, 31, 36].map(function (s, i) { return [i * 0.1, kn(m, s), 0.15]; }), 0.24, BR);
+    C.forEach(function (c, i) {
+      c[2].forEach(function (s, j) { brass(m, d, kn(m, s), t + c[0], c[1], 0.1, i === 2 && j === 4); });
+      tone(m, d, 'triangle', kn(m, c[3]), t + c[0], c[1], 0.22, { a: 0.01, hold: c[1] * 0.4 });
     });
-    [1397, 1760, 2093, 2794].forEach(function (f, i) { bell(m, d, t + 1.4 + i * 0.12, f, 1.4, 0.1, METAL); });
+    run(m, d, 'sine', t, C.map(function (c) { return [c[0], 160, 0.2, 1, 62]; }), 0.3);
+    [36, 40, 43, 48].forEach(function (s, i) { bell(m, d, t + 1.4 + i * 0.12, kn(m, s), 1.4, 0.1, METAL); });
     hiss(m, d, 'highpass', 6000, t + 1.34, 1.6, 0.11, { a: 0.02 });
     sparkle(m, d, t + 1.4, 18, 1.8);
   };
   /* The Golden Bell Parade */
-  SFX.whistle = function (m, d, t, v) {                 // a referee's pea whistle: a short blast, then a long one
-    [[0, 0.16], [0.24, 0.5]].forEach(function (b) {
-      tone(m, d, 'sine', 2650 * v, t + b[0], b[1], 0.13, { a: 0.012, hold: b[1] * 0.7, vib: [31, 150] });
-      tone(m, d, 'sine', 5300 * v, t + b[0], b[1], 0.015, { a: 0.012, hold: b[1] * 0.7, vib: [31, 300] });
-      hiss(m, d, 'bandpass', 2700 * v, t + b[0], b[1], 0.1, { q: 4, a: 0.01, hold: b[1] * 0.6 });
-    });
+  SFX.whistle = function (m, d, t) {   // a referee's pea whistle on the band's chord: a short blast, then a long one
+    var f = cn(m, 41), L = [[0, f, 0.16], [0.24, f, 0.5]];
+    run(m, d, 'sine', t, L, 0.13, { a: 0.012, hold: 0.7, vib: [31, f * 0.055] });
+    run(m, d, 'sine', t, [[0, f * 2, 0.16], [0.24, f * 2, 0.5]], 0.015, { a: 0.012, hold: 0.7, vib: [31, f * 0.11] });
+    L.forEach(function (b) { hiss(m, d, 'bandpass', f, t + b[0], b[2], 0.1, { q: 4, a: 0.01, hold: b[2] * 0.6 }); });
   };
-  function snare(m, d, t, g) { hiss(m, d, 'bandpass', 1900, t, 0.09, g, { q: 1.2 }); tone(m, d, 'triangle', 330, t, 0.04, g * 0.4, { to: 200 }); }
-  SFX.goldbell = function (m, d, t, v) {               // the bell turns gold: a shimmering run up to a bright double strike
-    [0, 4, 7, 12, 16].forEach(function (k, i) { bell(m, d, t + i * 0.07, mtof(KEY + 24 + k) * v, 0.6, 0.09); });
-    for (var i = 0; i < 2; i++) bell(m, d, t + 0.4 + i * 0.16, 1760 * v, 1.2, 0.2, METAL);
+  SFX.goldbell = function (m, d, t) {   // the bell turns gold: a shimmering run up the chord to a bright double strike, an octave on top
+    [0, 4, 7, 12, 16].forEach(function (k, i) { bell(m, d, t + i * 0.07, kn(m, 24 + k), 0.6, 0.09, TING); });
+    shopbell(m, d, t + 0.4, kn(m, 36), 0.2, 0, 1);
+    shopbell(m, d, t + 0.56, kn(m, 36), 0.2, 1, 1);
     sparkle(m, d, t + 0.3, 10, 0.9, 0.05);
   };
-  SFX.parade = function (m, d, t, v) {                 // the drum major's whistle, a drum roll, and the band strikes up
+  SFX.parade = function (m, d, t, v) {   // the drum major's whistle, a drum roll, and the band strikes up (the chord lands at 1.86 s: the march starts there)
     SFX.whistle(m, d, t, v);
-    for (var i = 0; i < 14; i++) snare(m, d, t + 0.62 + i * 0.045, 0.1 + i * 0.012);
-    [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42]].forEach(function (n) { brass(m, d, n[0] * v, t + 1.3 + n[1], 0.14, 0.2); });
-    [698, 880, 1047].forEach(function (f) { brass(m, d, f * v, t + 1.86, 0.9, 0.13); });
-    tone(m, d, 'sine', 150, t + 1.86, 0.3, 0.4, { to: 50, glide: 0.12 });
+    grain(m, d, t + 0.62, 0.3, 7, 0.14, { f: [1500, 2300], len: 0.04, q: 1.2 });
+    grain(m, d, t + 0.94, 0.3, 7, 0.26, { f: [1500, 2300], len: 0.04, q: 1.2 });
+    run(m, d, 'sawtooth', t + 1.3, [[0, kn(m, 19), 0.13], [0.14, kn(m, 19), 0.13], [0.28, kn(m, 19), 0.13], [0.42, kn(m, 24), 0.13]], 0.24, BR);
+    [24, 28, 31].forEach(function (s, i) { brass(m, d, kn(m, s), t + 1.86, 0.9, 0.12, i === 2); });
+    tone(m, d, 'sine', 150, t + 1.86, 0.3, 0.4, { to: 62, glide: 0.12 });
     sparkle(m, d, t + 1.9, 8, 0.7);
   };
-  SFX.cheer = function (m, d, t, v) {                  // a group got its cups: a happy crowd and a couple of whoops
-    for (var i = 0; i < 4; i++) hiss(m, d, 'bandpass', (900 + 500 * rnd()) * v, t + i * 0.05, 0.55, 0.16, { to: (1400 + 600 * rnd()) * v, q: 2.2, a: 0.06 });
-    tone(m, d, 'sine', 620 * v, t + 0.08, 0.3, 0.09, { to: 1240 * v, glide: 0.22, a: 0.02 });
-    tone(m, d, 'sine', 720 * v, t + 0.22, 0.34, 0.07, { to: 1500 * v, glide: 0.25, a: 0.02 });
-    SFX.coin(m, d, t + 0.05, v, NONE);
+  SFX.cheer = function (m, d, t, v) {   // a group got its cups: a few voices going "ey!", hands clapping, the coins
+    [1.9, 1, 1.35].forEach(function (k, i) { var f = (200 + 40 * rnd()) * k * v; hum(m, d, t + i * 0.05, [[0, 0.3 + 0.1 * rnd(), f, f * 1.3, 'a', 'e']], 0.3); });
+    grain(m, d, t + 0.05, 0.5, 8 + Math.floor(rnd() * 7), 0.12, { f: [1200, 2500], len: 0.02 });
+    SFX.coin(m, d, t + 0.05, 1, NONE);
   };
-  SFX.megaphone = function (m, d, t, v) {              // through the brass megaphone: "hey!" twice, bouncing down the street
-    [0, 0.26].forEach(function (o, i) {
-      tone(m, d, 'sawtooth', (i ? 330 : 294) * v, t + o, 0.2, 0.42, { to: (i ? 262 : 247) * v, a: 0.01, hold: 0.08, flt: ['bandpass', 1300, 2.6], vib: [28, 9] });
-      hiss(m, d, 'bandpass', 2400, t + o, 0.08, 0.12, { q: 2 });
-    });
-    bell(m, d, t + 0.5, 1397 * v, 0.7, 0.12, METAL);
+  SFX.megaphone = function (m, d, t, v) {   // through the brass megaphone: "hey!" twice, bouncing down the street, and the bell answers
+    var f = 290 * v;
+    hum(m, d, t, [[0, 0.2, f, f * 0.84, 'h'], [0.26, 0.2, f * 1.12, f * 0.9, 'h']], 0.5);
+    [0, 0.26].forEach(function (at) { hiss(m, d, 'bandpass', 2400, t + at, 0.06, 0.08, { q: 2 }); });
+    bell(m, d, t + 0.5, kn(m, 36), 0.7, 0.12, METAL);
   };
-  SFX.windchime = function (m, d, t, v) {              // the sweet wind chime: a tumble of glassy notes
-    for (var i = 0; i < 9; i++) bell(m, d, t + i * 0.09 + rnd() * 0.05, mtof(KEY + 31 + PENTA[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 2)) * v, 0.9, 0.07, TING);
+  SFX.windchime = function (m, d, t) {   // the sweet wind chime: a tumble of glassy notes from the key
+    for (var i = 0; i < 8; i++) bell(m, d, t + i * 0.1 + rnd() * 0.05, pstep(m, 12 + Math.floor(rnd() * 8)), 0.9, 0.07, TING);
     hiss(m, d, 'highpass', 7000, t, 0.9, 0.04, { a: 0.2 });
   };
-  SFX.rainbow = function (m, d, t, v) {                // the clouds part: a harp sweep two octaves up the scale
-    for (var i = 0; i < 15; i++) pluck(m, d, mtof(KEY + 12 + MAJOR[i % 7] + 12 * Math.floor(i / 7)) * v, t + i * 0.045, 0.5, 0.12);
-    bell(m, d, t + 0.7, 2093 * v, 1.2, 0.1);
+  SFX.rainbow = function (m, d, t) {   // the clouds part: a harp sweep two octaves up the scale
+    for (var i = 0; i < 15; i++) pluck(m, d, kn(m, 12 + MAJOR[i % 7] + 12 * Math.floor(i / 7)), t + i * 0.045, 0.5, 0.12);
+    bell(m, d, t + 0.7, kn(m, 43), 1.2, 0.1);
     hiss(m, d, 'highpass', 5000, t + 0.1, 1.2, 0.05, { a: 0.4 });
   };
-  SFX.friendly = function (m, d, t, v) {               // friends on their way: a warm major chord, then two heart pops
-    [0, 4, 7, 12].forEach(function (k, i) { pluck(m, d, mtof(KEY + 12 + k) * v, t + i * 0.06, 0.8, 0.14); });
-    tone(m, d, 'sine', 420 * v, t + 0.35, 0.09, 0.22, { to: 860 * v, glide: 0.05 });
-    tone(m, d, 'sine', 520 * v, t + 0.5, 0.09, 0.22, { to: 1060 * v, glide: 0.05 });
+  SFX.friendly = function (m, d, t, v) {   // friends on their way: a warm major chord, then two heart pops
+    [0, 4, 7, 12].forEach(function (k, i) { pluck(m, d, kn(m, 12 + k), t + i * 0.06, 0.8, 0.14); });
+    run(m, d, 'sine', t, [[0.35, 420 * v, 0.09, 1, 860 * v], [0.5, 520 * v, 0.09, 1, 1060 * v]], 0.22);
   };
-  SFX.golden = function (m, d, t, v) {                 // the golden clapper: a rich gold chord and a shower of glitter
-    [1047, 1319, 1568, 2093].forEach(function (f, i) { bell(m, d, t + i * 0.05, f * v, 1.5, 0.11); });
+  SFX.golden = function (m, d, t) {   // the golden clapper: the key's chord in gold and a shower of glitter
+    [31, 36, 40, 43].forEach(function (s, i) { bell(m, d, t + i * 0.05, kn(m, s), 1.5, 0.11); });
     hiss(m, d, 'highpass', 6000, t + 0.05, 1.3, 0.08, { a: 0.03 });
     sparkle(m, d, t + 0.1, 16, 1.3);
   };
-  SFX.ringend = function (m, d, t, v) { bell(m, d, t, 1319 * v, 0.5, 0.1, TING); bell(m, d, t + 0.13, 988 * v, 0.7, 0.1, TING); };
-  SFX.itemget = function (m, d, t, v, o) {             // a limited item: a little reveal, brighter for the rarer ones
-    var k = clamp(o.tier | 0, 0, 3);
-    [0, 4, 7, 12, 16].slice(0, 3 + Math.min(2, k)).forEach(function (n, i) { pluck(m, d, mtof(KEY + 24 + n + k * 2) * v, t + i * 0.07, 0.4, 0.16); });
-    bell(m, d, t + 0.36, mtof(KEY + 43 + k * 2) * v, 1, 0.12);
+  SFX.ringend = function (m, d, t) { bell(m, d, t, kn(m, 31), 0.5, 0.1, TING); bell(m, d, t + 0.13, kn(m, 28), 0.7, 0.1, TING); };   // a special ring wears off: two tings stepping down
+  SFX.itemget = function (m, d, t, v, o) {   // a limited item: a little reveal up the chord, longer and higher for the rarer ones
+    var k = clamp(o.tier | 0, 0, 3), A = [0, 4, 7, 12, 16, 19, 24], n = 3 + Math.min(2, k), i;
+    for (i = 0; i < n; i++) pluck(m, d, kn(m, 24 + A[i + Math.min(k, 2)]), t + i * 0.07, 0.4, 0.16);
+    bell(m, d, t + 0.36, kn(m, 36 + A[Math.min(k, 2)]), 1, 0.12);
     sparkle(m, d, t + 0.4, 4 + k * 3, 0.6);
   };
-  SFX.swap = function (m, d, t, v) { hiss(m, d, 'bandpass', 600 * v, t, 0.26, 0.4, { to: 2600 * v, q: 0.9, a: 0.1 }); SFX.pop(m, d, t + 0.24, v * 1.2); };
-  SFX.exchange = function (m, d, t, v) {               // the item flies into the bell, and it rings
-    hiss(m, d, 'bandpass', 500 * v, t, 0.4, 0.4, { to: 3000 * v, q: 0.9, a: 0.25 });
+  SFX.swap = function (m, d, t, v) { hiss(m, d, 'bandpass', 600 * v, t, 0.26, 0.4, { to: 2600 * v, q: 0.9, a: 0.1, noise: 'pink' }); SFX.pop(m, d, t + 0.24); };
+  SFX.exchange = function (m, d, t, v) {   // the item flies into the bell, and it rings
+    hiss(m, d, 'bandpass', 500 * v, t, 0.4, 0.4, { to: 3000 * v, q: 0.9, a: 0.25, noise: 'pink' });
     SFX.bell(m, d, t + 0.42);
     sparkle(m, d, t + 0.5, 5, 0.4);
   };
   /* The interface, the counter and the customers' moods */
-  SFX.tab = function (m, d, t, v) {                     // a tab or a chip: a soft wooden tock, rounder than a button's click
-    tone(m, d, 'sine', 520 * v, t, 0.06, 0.3, { to: 390 * v, a: 0.003 });
-    tone(m, d, 'triangle', 1040 * v, t, 0.03, 0.08, { a: 0.002 });
+  SFX.tab = function (m, d, t, v) {   // a tab or a chip: a card flicked over, softer than a button's tap
+    hiss(m, d, 'bandpass', 1700 * v, t, 0.035, 0.3, { to: 3800 * v, q: 1.4, a: 0.006, noise: 'pink' });
+    tone(m, d, 'sine', 560 * v, t + 0.012, 0.03, 0.14, { to: 430 * v, a: 0.002 });
   };
-  SFX.clink = function (m, d, t, v) {                   // the last coin of a reward drops into the cash pill
-    bell(m, d, t, 2093 * v, 0.3, 0.16, TING);
-    bell(m, d, t + 0.05, 2637 * v, 0.45, 0.14, TING);
+  SFX.clink = function (m, d, t, v) {   // the last coin of a reward drops into the cash pill
+    bell(m, d, t, pn(m, 43, v), 0.3, 0.16, TING);
+    bell(m, d, t + 0.05, pn(m, 47, v), 0.45, 0.14, TING);
     tone(m, d, 'sine', 300 * v, t, 0.05, 0.12, { to: 180 * v });
   };
-  SFX.ice = function (m, d, t, v, o) {                  // cubes dropping into the cup: a clink for each, up to three
-    for (var i = 0, n = clamp(o.n | 0 || 2, 1, 3); i < n; i++) bell(m, d, t + i * 0.055 + rnd() * 0.02, (2900 + 900 * rnd()) * v, 0.12, 0.09, TING);
+  SFX.ice = function (m, d, t, v, o) {   // cubes into the cup: a clink for each (up to three) and a rattle against the side
+    for (var i = 0, n = clamp(o.n | 0 || 2, 1, 3), L = []; i < n; i++) L.push([i * 0.055 + rnd() * 0.02, (2900 + 900 * rnd()) * v, 0.07, 0.85 + 0.15 * rnd()]);
+    run(m, d, 'sine', t, L, 0.11, { a: 0.002 });
+    grain(m, d, t, 0.05 * n + 0.04, n + 1, 0.05, { f: [2500, 6000], len: 0.01 });
     tone(m, d, 'sine', 420 * v, t + 0.02, 0.04, 0.08, { to: 300 * v });
   };
-  SFX.serve = function (m, d, t, v) {                   // the cup set down on the counter
+  SFX.serve = function (m, d, t, v) {   // the cup set down on the counter
     tone(m, d, 'sine', 210 * v, t, 0.07, 0.3, { to: 140 * v, a: 0.003 });
-    tone(m, d, 'triangle', 640 * v, t, 0.03, 0.07, { a: 0.002 });
+    tone(m, d, 'triangle', (600 + 90 * rnd()) * v, t, 0.03, 0.08, { a: 0.002 });
   };
-  SFX.yum = function (m, d, t, v) {                     // delighted: "mm-mm!", two hummed notes going up and a glint
-    tone(m, d, 'triangle', 392 * v, t, 0.13, 0.2, { to: 440 * v, a: 0.02, hold: 0.05, flt: ['lowpass', 1400, 0.7] });
-    tone(m, d, 'triangle', 523 * v, t + 0.15, 0.24, 0.22, { to: 660 * v, glide: 0.16, a: 0.02, hold: 0.08, flt: ['lowpass', 1600, 0.7] });
-    tone(m, d, 'sine', 2093 * v, t + 0.3, 0.14, 0.05);
+  SFX.yum = function (m, d, t, v, o) {   // delighted: "mm-mm!", two hummed notes going up, and a glint on the bar's chord
+    var f = vox(o, v);
+    hum(m, d, t, [[0, 0.13, f, f * 1.12, 'm'], [0.16, 0.26, f * 1.33, f * 1.7, 'm', 'a']], 0.5);
+    tone(m, d, 'sine', cn(m, 43), t + 0.32, 0.14, 0.02);
   };
-  SFX.sour = function (m, d, t, v) {                    // too sour: a pucker that squeaks up, then a shudder
-    tone(m, d, 'sine', 700 * v, t, 0.12, 0.2, { to: 1500 * v, glide: 0.1, a: 0.01 });
-    tone(m, d, 'triangle', 520 * v, t + 0.13, 0.22, 0.16, { to: 430 * v, a: 0.01, vib: [24, 40] });
+  SFX.sour = function (m, d, t, v, o) {   // too sour: a pucker that squeaks up, then a shudder
+    var f = vox(o, v);
+    hum(m, d, t, [[0, 0.12, f * 1.5, f * 2.4, 'e'], [0.13, 0.22, f * 1.3, f * 1.1, 'e', 'm', 0.9]], 0.5, [24, 0.05, 0.13]);
   };
-  SFX.pricey = function (m, d, t, v) {                  // too dear: a low whistle sliding down, "phew"
-    tone(m, d, 'sine', 1250 * v, t, 0.32, 0.16, { to: 620 * v, glide: 0.3, a: 0.03, hold: 0.06, vib: [6, 10] });
-    hiss(m, d, 'bandpass', 1500 * v, t, 0.3, 0.05, { to: 800 * v, q: 3, a: 0.03 });
+  SFX.pricey = function (m, d, t, v, o) {   // too dear: "ooh", sliding down on a breath
+    var f = vox(o, v);
+    hum(m, d, t, [[0, 0.32, f * 1.6, f * 0.9, 'u', 'o']], 0.5, [6, 0.012, 0.12]);
+    hiss(m, d, 'bandpass', 1500 * v, t, 0.3, 0.04, { to: 800 * v, q: 3, a: 0.03, noise: 'pink' });
   };
-  SFX.sigh = function (m, d, t, v) {                    // tired of waiting: two ticks of a clock and a breathy sigh
-    tone(m, d, 'sine', 1500 * v, t, 0.03, 0.12, { a: 0.002 });
-    tone(m, d, 'sine', 1150 * v, t + 0.13, 0.03, 0.12, { a: 0.002 });
-    hiss(m, d, 'bandpass', 900 * v, t + 0.26, 0.4, 0.14, { to: 450 * v, q: 1.6, a: 0.08 });
+  SFX.sigh = function (m, d, t, v, o) {   // tired of waiting: two ticks of a clock and a breathy sigh
+    var f = vox(o, v);
+    run(m, d, 'sine', t, [[0, 1500 * v, 0.03], [0.13, 1150 * v, 0.03]], 0.12, { a: 0.002 });
+    hiss(m, d, 'bandpass', 900 * v, t + 0.26, 0.4, 0.14, { to: 450 * v, q: 1.6, a: 0.08, noise: 'pink' });
+    hum(m, d, t + 0.26, [[0, 0.36, f * 1.2, f * 0.8, 'a', 'u']], 0.12);
   };
-  SFX.aww = function (m, d, t, v) {                     // nothing left for them: "aww", two soft notes falling
-    tone(m, d, 'triangle', 440 * v, t, 0.16, 0.22, { to: 415 * v, a: 0.03, hold: 0.06, flt: ['lowpass', 1200, 0.7] });
-    tone(m, d, 'triangle', 330 * v, t + 0.17, 0.3, 0.22, { to: 277 * v, a: 0.03, hold: 0.08, flt: ['lowpass', 1000, 0.7] });
+  SFX.aww = function (m, d, t, v, o) {   // nothing left for them: "aww", two soft notes falling
+    var f = vox(o, v);
+    hum(m, d, t, [[0, 0.16, f * 1.3, f * 1.22, 'a', 'o'], [0.17, 0.3, f, f * 0.84, 'o']], 0.5);
   };
-  SFX.hi = function (m, d, t, v) {                      // a regular walks in: a soft two-note hello
-    pluck(m, d, 784 * v, t, 0.14, 0.12);
-    pluck(m, d, 988 * v, t + 0.1, 0.24, 0.12);
+  SFX.hi = function (m, d, t, v, o) {   // a regular walks in: a soft two-note hello
+    var f = vox(o, v);
+    hum(m, d, t, [[0, 0.11, f * 1.3, f * 1.5, 'a'], [0.12, 0.22, f * 1.7, f * 1.55, 'a', 'e']], 0.5);
   };
-  SFX.news = function (m, d, t, v) {                    // something is going on in town: a little marimba "did you hear?"
-    [[77, 0], [81, 0.09], [84, 0.18], [81, 0.3], [89, 0.39]].forEach(function (n) { pluck(m, d, mtof(n[0]) * v, t + n[1], 0.2, 0.16); });
+  SFX.news = function (m, d, t) {   // something is going on in town: a little kalimba "did you hear?"
+    [[24, 0], [28, 0.09], [31, 0.18], [28, 0.3], [36, 0.39]].forEach(function (n) { pluck(m, d, kn(m, n[0]), t + n[1], 0.2, 0.16); });
   };
-  SFX.ready = function (m, d, t, v) {                   // something big is ready (the franchise offer): three bright steps and a glint
-    [0, 7, 12].forEach(function (k, i) { bell(m, d, t + i * 0.09, mtof(KEY + 24 + k) * v, 0.5, 0.14); });
+  SFX.ready = function (m, d, t) {   // something big is ready (the franchise offer): three bright steps and a glint
+    [0, 7, 12].forEach(function (k, i) { bell(m, d, t + i * 0.09, kn(m, 24 + k), 0.5, 0.14); });
     sparkle(m, d, t + 0.25, 5, 0.4, 0.04);
   };
-  SFX.meter = function (m, d, t, v) {                   // the squeeze meter pops up: get ready
-    tone(m, d, 'sine', 440 * v, t, 0.07, 0.16, { to: 660 * v });
-    tone(m, d, 'sine', 660 * v, t + 0.07, 0.09, 0.16, { to: 990 * v });
+  SFX.meter = function (m, d, t) {   // the squeeze meter pops up: get ready (two steps up, left hanging on the fifth)
+    run(m, d, 'sine', t, [[0, kn(m, 16), 0.07, 1, kn(m, 19)], [0.07, kn(m, 24), 0.08 + 0.03 * rnd(), 1, kn(m, 31)]], 0.16);
   };
-  SFX.gust = function (m, d, t, v) {                    // the weather turns: a gust through the trees
-    hiss(m, d, 'bandpass', 420 * v, t, 1.3, 0.3, { to: 900 * v, q: 0.8, a: 0.5 });
-    hiss(m, d, 'bandpass', 1400 * v, t + 0.2, 0.9, 0.05, { to: 2200 * v, q: 1.2, a: 0.4 });
+  SFX.gust = function (m, d, t, v) {   // the weather turns: a gust through the trees, a few leaves
+    hiss(m, d, 'bandpass', 420 * v, t, 1.3, 0.3, { to: 900 * v, q: 0.8, a: 0.5, noise: 'pink' });
+    hiss(m, d, 'bandpass', 1400 * v, t + 0.2, 0.9, 0.06, { to: 2200 * v, q: 1.2, a: 0.4, noise: 'pink' });
+    grain(m, d, t + 0.35, 0.7, 6, 0.03, { f: [2500, 5500], len: 0.025 });
   };
-  SFX.door = function (m, d, t, v) {                    // a car door shutting: a soft thump and the latch
-    tone(m, d, 'sine', 120 * v, t, 0.14, 0.5, { to: 58, glide: 0.09, a: 0.004 });
-    hiss(m, d, 'lowpass', 500, t, 0.07, 0.3);
+  SFX.door = function (m, d, t, v) {   // a car door shutting: a soft thump and the latch
+    tone(m, d, 'triangle', 150 * v, t, 0.14, 0.5, { to: 78, glide: 0.09, a: 0.004 });
+    hiss(m, d, 'bandpass', 420, t, 0.07, 0.3, { q: 0.8 });
     hiss(m, d, 'bandpass', 2200 * v, t + 0.015, 0.02, 0.1, { q: 4 });
   };
-  var LEVEL = { latch: 3, tada: 0.8, neon: 0.85, welcome: 0.7, farewell: 0.6, pour: 0.7, error: 0.6, bell: 0.6, ding: 0.85, trombone: 0.62, fanfare: 0.7, win: 0.7, chaching: 0.9, chime: 0.75, thunder: 0.75, grumble: 0.8, low: 0.75 };                                                                  // per-effect trim, tuned from the offline loudness table
-  var VAR = { plink: 0, tada: 0, neon: 0.02, streak: 0, welcome: 0.02, trombone: 0, fanfare: 0, win: 0, chaching: 0, jingle: 0, chime: 0, bell: 0, thunder: 0, coin: 0.02, tally: 0.02, pop: 0.14, hm: 0.16, grumble: 0.14 };   // random pitch spread (default 0.05)
-  var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25 };   // min seconds between repeats (default 0.04)
-  var ECHO = { tada: 1, neon: 1, welcome: 1, streak: 1, shield: 1, bell: 1, chime: 1, fanfare: 1, win: 1, ding: 1, chaching: 1, jingle: 1, tip: 1, ting: 1 };
-  var DUCK = { whistle: 0.6, tada: 0.6, fanfare: 1.3, win: 3.4, jingle: 0.9, chime: 1.1, trombone: 1.5, chaching: 0.5 };   // seconds the music steps back
-  LEVEL.groceries = 0.8; LEVEL.truckbuy = 0.7; LEVEL.travel = 0.6; LEVEL.paint = 0.45; LEVEL.horn = 0.85; LEVEL.rent = 1.6;   // paint is frequent and rent routine: kept under the coin
-  VAR.groceries = 0; VAR.truckbuy = 0; VAR.horn = 0.02; VAR.mom = 0.02;
-  GAP.paint = 0.25; GAP.equip = 0.08; GAP.rent = 0.2; GAP.mom = 1; GAP.horn = 0.6; GAP.travel = 1;
-  ECHO.groceries = 1; ECHO.horn = 1; ECHO.truckbuy = 1; ECHO.mom = 1;
-  DUCK.groceries = 1.4; DUCK.truckbuy = 2.4;
-  LEVEL.perfect = 1; LEVEL.nice = 0.9; LEVEL.franchise = 0.62; LEVEL.perk = 1.15; LEVEL.legend = 0.68; LEVEL.chapter = 0.75;   // from the offline loudness table: perfect just over a coin, the fanfares level with 'win'
-  VAR.perfect = 0; VAR.franchise = 0; VAR.legend = 0; VAR.chapter = 0; VAR.perk = 0.02;
-  GAP.perfect = 0.1; GAP.nice = 0.1; GAP.nope = 0.1; GAP.perk = 0.12; GAP.franchise = 1; GAP.legend = 2; GAP.chapter = 1;
-  ECHO.perfect = 1; ECHO.franchise = 1; ECHO.perk = 1; ECHO.legend = 1; ECHO.chapter = 1;
-  DUCK.franchise = 1.6; DUCK.legend = 3.6; DUCK.chapter = 2; DUCK.perk = 0.4;
-  LEVEL.parade = 0.7; LEVEL.goldbell = 0.85; LEVEL.cheer = 0.8; LEVEL.megaphone = 1.3; LEVEL.golden = 0.8; LEVEL.rainbow = 0.75; LEVEL.exchange = 0.7;
-  VAR.parade = 0; VAR.goldbell = 0; VAR.golden = 0; VAR.rainbow = 0; VAR.itemget = 0;
-  GAP.cheer = 0.3; GAP.ringend = 0.3; GAP.itemget = 0.2; GAP.swap = 0.2; GAP.goldbell = 1; GAP.parade = 2;
-  ECHO.goldbell = 1; ECHO.parade = 1; ECHO.megaphone = 1; ECHO.windchime = 1; ECHO.rainbow = 1; ECHO.golden = 1; ECHO.itemget = 1; ECHO.exchange = 1;
-  DUCK.parade = 2.4; DUCK.goldbell = 0.8; DUCK.golden = 0.8; DUCK.rainbow = 0.8;
-
-  LEVEL.click = 1.35; LEVEL.tab = 1.3; LEVEL.tick = 1.3; LEVEL.tally = 1.2; LEVEL.ice = 1.3; LEVEL.yum = 0.5; LEVEL.pricey = 0.7; LEVEL.sigh = 2.5; LEVEL.aww = 0.45; LEVEL.meter = 1.2;   // the interface a step under the street, the moods under the coin
-  GAP.tab = 0.05; GAP.clink = 0.12; GAP.ice = 0.12; GAP.serve = 0.06; GAP.yum = 0.5; GAP.sour = 0.5; GAP.pricey = 0.7; GAP.sigh = 0.9; GAP.aww = 0.7; GAP.hi = 1.2;
-  GAP.news = 1; GAP.ready = 1; GAP.meter = 0.3; GAP.gust = 3; GAP.door = 0.2; GAP.brake = 0.2;
-  VAR.clink = 0.03; VAR.news = 0; VAR.ready = 0; VAR.yum = 0.1; VAR.sour = 0.1; VAR.pricey = 0.12; VAR.sigh = 0.1; VAR.aww = 0.12; VAR.hi = 0.08;
-  ECHO.clink = 1; ECHO.news = 1; ECHO.ready = 1; ECHO.yum = 1; ECHO.hi = 1;
-  DUCK.ready = 0.6;
+  /* Per-effect tables. LEVEL: trim, set from the offline table (tools/audio-check.js) so every effect peaks inside its loudness tier.
+     VAR: random spread of the cue's pitch v (default 0.05); it moves the unpitched layers and the voices, never a note (those snap to the key).
+     GAP: least seconds between repeats (default 0.04). DUCK: seconds the music steps back; these are also the big cues the crowd rule lets through.
+     SEND: how much goes to the room. */
+  var LEVEL = { latch: 0.433, tada: 0.886, neon: 0.536, welcome: 0.395, farewell: 0.587, pour: 0.503, error: 0.119, bell: 0.364, ding: 0.564, trombone: 0.538, fanfare: 0.521, win: 0.454, chaching: 0.728, chime: 0.661, thunder: 0.458, grumble: 0.107, low: 0.084, groceries: 0.854, truckbuy: 0.521, travel: 0.295, paint: 0.199, horn: 0.595, rent: 1.02, perfect: 0.397, nice: 0.401, franchise: 0.474, perk: 0.682, legend: 0.471, chapter: 0.385, parade: 0.607, goldbell: 0.393, cheer: 0.16, megaphone: 0.13, golden: 0.439, rainbow: 0.698, exchange: 0.319, click: 0.263, tab: 0.557, tick: 0.39, tally: 0.287, ice: 0.977, yum: 0.0777, pricey: 0.0687, sigh: 0.34, aww: 0.0739, meter: 0.596, open: 0.245, close: 0.283, whoosh: 0.442, coin: 0.397, tip: 0.666, ting: 0.683, squeeze: 0.455, squish: 0.6, pop: 0.409, hm: 0.106, chirp: 0.117, jingle: 1.23, spend: 0.528, blip: 0.332, streak: 0.607, crack: 0.78, shield: 0.78, loyal: 0.57, powerup: 0.933, dexroll: 0.23, brake: 0.284, plink: 0.551, rolloff: 0.314, mom: 0.886, equip: 0.409, nope: 0.548, whistle: 0.834, windchime: 1.09, friendly: 0.686, ringend: 1.26, itemget: 0.875, swap: 0.294, clink: 0.391, serve: 0.386, sour: 0.11, hi: 0.0935, news: 1.02, ready: 0.811, gust: 0.888, door: 0.251 };
+  var VAR = { coin: 0.02, perk: 0.02, hm: 0.16, grumble: 0.14, chirp: 0.1, low: 0.1, yum: 0.1, sour: 0.1, pricey: 0.12, sigh: 0.1, aww: 0.12, hi: 0.08, cheer: 0.08 };
+  var GAP = { tick: 0.03, tally: 0.035, pop: 0.09, hm: 0.7, grumble: 0.35, chirp: 0.8, low: 0.8, coin: 0.06, tip: 0.07, ting: 0.1, squish: 0.07, blip: 0.2, whoosh: 0.15, pour: 0.12, spend: 0.15, thunder: 2, welcome: 0.3, streak: 0.15, crack: 0.25, shield: 0.3, farewell: 0.6, loyal: 0.08, powerup: 0.25,
+    paint: 0.25, equip: 0.08, rent: 0.2, mom: 1, horn: 0.6, travel: 1, perfect: 0.1, nice: 0.1, nope: 0.1, perk: 0.12, franchise: 1, legend: 2, chapter: 1, cheer: 0.3, ringend: 0.3, itemget: 0.2, swap: 0.2, goldbell: 1, parade: 2,
+    tab: 0.05, clink: 0.12, ice: 0.12, serve: 0.06, yum: 0.5, sour: 0.5, pricey: 0.7, sigh: 0.9, aww: 0.7, hi: 1.2, news: 1, ready: 1, meter: 0.3, gust: 3, door: 0.2, brake: 0.2 };
+  var DUCK = { whistle: 0.6, tada: 0.6, fanfare: 1.6, win: 3.4, jingle: 0.9, chime: 1.1, trombone: 1.5, chaching: 0.5, groceries: 1.4, truckbuy: 2.8, franchise: 1.6, legend: 3.6, chapter: 2, perk: 0.4, parade: 2.4, goldbell: 0.8, golden: 0.8, rainbow: 0.8, ready: 0.6 };
+  (function (S) { for (var a in S) S[a].split(' ').forEach(function (k) { SEND[k] = +a; }); })({
+    0: 'click tab tick', 0.03: 'error serve nope brake', 0.05: 'open close tally blip whoosh pour ice squeeze squish meter spend paint swap', 0.08: 'pop equip latch door nice',
+    0.1: 'coin rent hm grumble chirp low yum sour pricey sigh aww hi travel', 0.14: 'clink tip loyal chaching megaphone gust dexroll rolloff plink',
+    0.2: 'ting ding perfect streak crack shield farewell powerup neon tada mom horn whistle cheer friendly ringend news ready welcome itemget perk',
+    0.26: 'jingle chime fanfare win franchise legend chapter parade groceries truckbuy trombone', 0.32: 'bell goldbell golden exchange windchime rainbow thunder' });
 
   /** Build one effect at time t. Shared by play() and the offline tests.
    *  o.pan (-1..1, held inside +-0.45) or o.x (a world x: the screen's edges are +-0.35) places it; SEND[name] sends it to the room. */
   function fire(m, name, t, o, k) {
     var c = m.ctx, out = gn(c, (LEVEL[name] || 1) * (o.gain || 1) * (k || 1) * LV.fx), last = out, vr = VAR[name] == null ? 0.05 : VAR[name], s = SEND[name], p = o.pan, grp;
-    if (s == null) s = ECHO[name] ? 0.2 : 0.06;
+    if (s == null) s = 0.06;
     if (p == null && o.x != null && SS.view && SS.view.w) p = (SS.view.toX(o.x) / SS.view.w - 0.5) * 0.7;
     if (p) { last = pan(c, clamp(p, -0.45, 0.45)); out.connect(last); }
     last.connect(m.sfx);
@@ -1335,36 +1436,43 @@
   /* Bus -> sounds. Payloads can be empty (debug emits {}), so everything is read defensively. */
   function on(evt, fn) { if (SS.on) SS.on(evt, function (p) { fn(p || NONE); }); }
   function say(evt, name, o) { on(evt, function () { play(name, o); }); }
+  /** Options for a sound a customer makes: where they stand (the pan) and how high their voice sits (a child's, a teenager's, a grown-up's; the same person every time). */
+  function who(p, o) {
+    var c = p && p.c, k;
+    o = o || {};
+    if (c) { o.x = c.x; k = (c.seed % 97) / 97; o.vf = c.kind === 'kid' ? 330 + 110 * k : c.kind === 'teen' || c.kind === 'skater' ? 230 + 70 * k : 150 + 110 * k; }
+    return o;
+  }
   on('sale', function (p) {
     if (!mix) return;
     var now = ctx.currentTime;
     combo = now - lastSale < 1.4 ? Math.min(combo + 1, 7) : 0;
     lastSale = now;
-    play('serve');
-    play('coin', { pitch: Math.pow(2, CLIMB[combo] / 12), qty: p.qty, delay: 0.04 });   // the cup lands, then the coins
-    if (rings.chime || rings.golden) play('ting', { pitch: rings.golden ? 1.25 : 1, delay: 0.08 });   // a sweet or golden sale sparkles
+    play('serve', { x: p.x });
+    play('coin', { pitch: Math.pow(2, CLIMB[combo] / 12), qty: p.qty, delay: 0.04, x: p.x });   // the cup lands, then the coins
+    if (rings.chime || rings.golden) play('ting', { pitch: rings.golden ? 1.25 : 1, delay: 0.08, x: p.x });   // a sweet or golden sale sparkles
   });
-  on('tip:collect', function (p) { play('tip', { gain: p.auto ? 0.6 : 1 }); });
-  say('tip:drop', 'ting');
+  on('tip:collect', function (p) { var a = p.tip ? p.tip.amount : 0; play('tip', { gain: p.auto ? 0.6 : 1, n: a < 0.1 ? 1 : a < 0.25 ? 2 : a < 0.6 ? 3 : 4, x: p.tip && p.tip.x }); });   // a bigger tip, more notes
+  on('tip:drop', function (p) { play('ting', { x: p && p.tip && p.tip.x }); });
   on('pour', function (p) {
     var ice = SS.state && SS.state.recipe ? SS.state.recipe.ice | 0 : 0;
-    if (ice > 0) play('ice', { n: ice });
-    play('pour', { duration: (p.duration > 0 ? p.duration : 0.8) / speed(), delay: ice > 0 ? 0.1 : 0 });
+    if (ice > 0) play('ice', { n: ice, x: p.c && p.c.x });
+    play('pour', { duration: (p.duration > 0 ? p.duration : 0.8) / speed(), delay: ice > 0 ? 0.1 : 0, x: p.c && p.c.x });
   });
   say('brew:start', 'squeeze');
   say('brew:tap', 'squish');
   say('brew:done', 'ding');
   say('bell', 'bell');
-  say('customer:join', 'pop');
+  on('customer:join', function (p) { play('pop', who(p)); });
   var BALK = { pricey: 'pricey', wait: 'sigh', soldout: 'aww' };
-  on('customer:balk', function (p) { play(BALK[p.reason] || 'hm'); });
-  say('customer:quit', 'grumble');
+  on('customer:balk', function (p) { play(BALK[p.reason] || 'hm', who(p)); });
+  on('customer:quit', function (p) { play('grumble', who(p)); });
   on('review', function (p) {                           // delighted, happy, too sour, let down (lower the worse it was); a shrug is silent
-    if (p.mood > 0.7) play('yum');
-    else if (p.mood > 0.3) play('chirp', { gain: 0.6 + 0.4 * Math.min(1, p.mood) });
-    else if (p.mood < -0.2) play(p.kind === 'sour' ? 'sour' : 'low', { pitch: p.kind === 'sour' ? 1 : 1 + 0.25 * clamp(p.mood + 0.6, -0.4, 0.4) });
+    if (p.mood > 0.7) play('yum', who(p));
+    else if (p.mood > 0.3) play('chirp', who(p, { gain: 0.6 + 0.4 * Math.min(1, p.mood) }));
+    else if (p.mood < -0.2) play(p.kind === 'sour' ? 'sour' : 'low', who(p, { pitch: p.kind === 'sour' ? 1 : 1 + 0.25 * clamp(p.mood + 0.6, -0.4, 0.4) }));
   });
-  say('regular:visit', 'hi');
+  on('regular:visit', function (p) { play('hi', who(p)); });
   say('squeeze:start', 'meter');
   say('event:trigger', 'news', { delay: 0.15 });
   say('franchise:ready', 'ready');
@@ -1427,8 +1535,8 @@
   say('parade:ready', 'goldbell');
   on('parade:missed', function () { play('low'); });
   on('parade:start', function () { paradeOn = true; play('parade'); });
-  say('parade:group', 'chirp');
-  say('parade:serve', 'cheer');
+  on('parade:group', function (p) { play('chirp', who(p)); });
+  on('parade:serve', function (p) { play('cheer', { x: p && p.c && p.c.x }); });
   on('parade:end', function () { paradeOn = false; play('fanfare'); });
   var RING_SFX = { megaphone: 'megaphone', chime: 'windchime', rainbow: 'rainbow', friend: 'friendly', golden: 'golden' };
   on('ring:special', function (p) { rings[p.id] = true; if (RING_SFX[p.id]) play(RING_SFX[p.id], { delay: 0.35 }); });   // after the bell itself
