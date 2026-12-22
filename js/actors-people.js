@@ -673,13 +673,23 @@
      figure keeping its old light until its turn. The limit is 3 ms a frame.
      Only the crowd waits: a figure drawn by person() without o.cache (the truck's crew, Mom, a postcard, the gallery) is lit at once. */
   var POOL = [], MAT = null, RK = 1, CSSU = 1, SCR = null, SIDE = 1, NOW = false, bakeAt = -1, bakePx = 0;
-  AK.bakeBudget = 6;                                         // thousands of sprite pixels lit in one frame before the next sprite waits (see MEASURED above)
+  AK.waitAt = 0; AK.bakeBudget = 6;                                         // thousands of sprite pixels lit in one frame before the next sprite waits (see MEASURED above)
   /** a look is gone: its sprite canvases go back for reuse, or give their memory up at once (iOS Safari caps total canvas memory) */
   function freeLook(l) {
     for (var k in l.sp) { if (POOL.length < 48) POOL.push(l.sp[k].cv); else l.sp[k].cv.width = l.sp[k].cv.height = 0; }
     l.sp = null;
   }
   function zone(pts, soft, rim) { if (MAT) MAT.push({ pts: pts, soft: !!soft, rim: rim * RK }); }   // a material's own rim strength inside its outline (tracks and shade are painted here, by hand: see shadeOn)
+  /* The crowd's contact shadow: Paint.shadow's own violet, strength and lean, laid as one flat cut shape instead of a blit (seventy
+     blits a frame took the heaviest night over its drawImage limit). The stand, Dex and the props keep Paint.shadow.
+     shortcut: the strength and lean are copied from Paint.shadow, change both together; better, give Paint.shadow a flat mode. */
+  function ground(ctx, x, y, w, env) {
+    var L = SS.light(env ? env.dayT : 0.5), wet = env && env.weather ? (env.weather.wet || 0) : 0, a = (0.34 - 0.14 * L.night) * (1 - 0.6 * wet), lean = (1 - L.sun) * 0.35 * (1 - L.night);
+    var rx = w * (0.5 + lean * 0.3), ry = Math.max(2, w * 0.13);
+    if (a <= 0.01) return;
+    x += w * lean * 0.5; ctx.globalAlpha = a; ctx.beginPath(); ctx.ellipse(x - rx * 0.06, y, rx * 0.94, ry, 0, 0, TAU); ctx.ellipse(x + rx * 0.24, y + ry * 0.16, rx * 0.76, ry * 0.8, 0.06, 0, TAU);   // two overlapping ovals, filled once: not a perfect ellipse
+    ctx.fillStyle = PAL.coolShade; ctx.fill(); ctx.globalAlpha = 1;
+  }
   function room() {                                        // may another sprite be lit this frame? (always, where nothing counts frames)
     if (bakeAt !== AK.frameNo) { bakeAt = AK.frameNo; bakePx = 0; }
     return NOW || !AK.frameNo || bakePx < AK.bakeBudget;     // NOW: a figure outside the crowd
@@ -726,6 +736,7 @@
     }
     if (!e || e.z < AK.Z) e = sp[key] = bake(l, e, key, x0, y0, x1, y1, paint, k, a, b, room());
     else if ((!e.lit || e.q !== lk) && room()) e = sp[key] = bake(l, e, key, x0, y0, x1, y1, paint, k, a, b, true);
+    if (!e.lit || e.q !== lk) AK.waitAt = AK.frameNo;         // the last frame in which a sprite still waited for its light (a probe warms up until this stops moving)
     SIDE = e.flip ? -1 : 1;
     if (e.flip) { ctx.scale(-1, 1); ctx.drawImage(e.cv, -e.x1, e.y, e.w, e.h); ctx.scale(-1, 1); }
     else ctx.drawImage(e.cv, e.x, e.y, e.w, e.h);
@@ -1099,7 +1110,7 @@
     l.lift = (BRIM[l.hat] || 0) + (o.fhold === 'brolly' ? SS.lerp(0.1, 0.27, l.um) * H + 12 : 0); l.brolly = l.um > 0.5;
     l.far = SS.clamp((0.4 - c.lane) / 0.36, 0, 1);              // how far back of the line's lane it stands: its umbrella takes that much air
     w = 46 * l.s * s * (1 + 0.14 * (l.build || 0) / 3) * (1 - 0.5 * Math.min(1, o.hop / (0.12 * H)));
-    ART.shadow(ctx, x, y, w, env);
+    ground(ctx, x, y, w, env);
     ctx.save(); ctx.translate(x, y); ctx.scale(s * sg * Math.max(0.3, Math.abs(l.fc)), s);
     e = o.expr || moodExpr(mood); w = FACE[e]; q = l.fv || (l.fv = w.slice()); e = ACCENT[e]; dx = red ? 1 : 1 - Math.exp(-14 * dt);
     for (i = 0; i < 7; i++) q[i] += (w[i] - q[i]) * dx;      // the face eases from one expression to the next (its accent changes at once)
