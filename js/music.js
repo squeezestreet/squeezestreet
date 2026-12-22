@@ -657,7 +657,7 @@
       if (!warned) { warned = true; if (root.console) console.error('[SS.Music] scheduler', e); }
     }
   }
-  function grab() { var s = A.state(); if (s.mix && s.mus) { s.mus.next = Infinity; if (!timer) { timer = setInterval(tick, 80); tick(); } } }
+  function grab() { var s = A.state(); if (s.mix) { if (s.mus) s.mus.next = Infinity; if (!timer) { timer = setInterval(tick, 80); tick(); } } }   // (works too once the old sequencer is deleted from audio.js)
   if (root.document && root.document.addEventListener) {
     // audio.js makes its context on a gesture; look right after it has, and before its first tick can play a note
     ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(function (e) { root.document.addEventListener(e, function () { if (!timer) setTimeout(grab, 0); }, { capture: true, passive: true }); });
