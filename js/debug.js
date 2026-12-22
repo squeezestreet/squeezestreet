@@ -60,6 +60,8 @@
  *   showdown         tonight is the last night of the Showdown (week:7). samwin / samlose (or showdown:win / showdown:lose) also
  *                    fix who wins it; at the carnival samwin counts the whole week as played there, so he joins that night
  *   samjoin          Sam is your partner now (no rival stand, faster counter); sends 'sam:join'
+ *   own:40           his own trade today is 40 cups, spread over the day (after 'start'; own:0 = only people you turn away)
+ *                    no contest (nobody sold a cup all week): #debug=new,sam,score:0-0,showdown,stock,start,finish
  * e.g. index.html#debug=new,truck,city:neon,stock,start,groceries   or   #debug=new,ownall,look:stand.paint=squeezy
  *      #debug=new,franchise,franchise,zest:40,open:franchise   or   #debug=new,ch2,stock,start,perfect
  *      #debug=new,day:6,stock,start,pot:8,snatch:gull   or   #debug=new,day:6,stock,start,dog:Pip=2,snatch:fox=left@flee,pause
@@ -173,7 +175,8 @@
   }
 
   /* Sour Sam. Same shapes as sim.js: state.sam = { met, joined, wins, losses, trophy, ease, week: { n, days, you, sam, top } } (freshSam),
-     today.sam = { tier, price, yours, want, lastChange, queue, serving, cups, served, mood, shockT, stunts, trick, sale, shut } (rollSam). */
+     today.sam = { tier, price, yours, want, lastChange, queue, serving, cups, served, own, ownSold, stuntCups, mood, shockT, stunts, trick,
+     sale, shut } (rollSam). A stand put up here has no trade of its own (own 0); own:N gives it some. */
   var SAM_MOODS = ['sour', 'smug', 'sulking', 'shocked', 'happy'];
   function samState(st) {
     return st.sam || (st.sam = { met: false, joined: false, wins: 0, losses: 0, trophy: null, ease: 0, week: { n: 1, days: 0, you: 0, sam: 0, top: 0 } });
@@ -185,7 +188,7 @@
     if (st.phase !== 'day' || !td) return null;
     if (!td.sam) {
       td.sam = { tier: tier, price: Math.round(Math.max(Q.floor * T.fair, Math.min(Q.ceil * T.fair, st.price * Math.min(1, T.undercut + Q.ease.undercut * Z.ease))) * 20) / 20,
-        yours: st.price, want: null, lastChange: td.clock || 0, queue: [], serving: null, cups: 0, served: 0, mood: 'sour', shockT: 0, stunts: [], trick: null,
+        yours: st.price, want: null, lastChange: td.clock || 0, queue: [], serving: null, cups: 0, served: 0, own: 0, ownSold: 0, stuntCups: 0, mood: 'sour', shockT: 0, stunts: [], trick: null,
         sale: !!(st.event && st.event.id === 'rival'), shut: false };
     }
     return td.sam;
@@ -442,6 +445,11 @@
         break;
       case 'trick': samTrick(st, a); break;
       case 'samq': samQueue(st, a); break;
+      case 'own':
+        samOnStreet(st); i = samDay(st);
+        if (!i) { console.warn('[SS.Debug] own: open the stand first (start)'); break; }
+        i.own = Math.max(0, Math.floor(Number(a)) || 0);          // cups already sold stay sold; the rest of the day follows the new number
+        break;
       case 'samsale':
         samOnStreet(st);
         kv = SS.DATA.byId(SS.DATA.events, 'rival');

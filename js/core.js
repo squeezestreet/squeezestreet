@@ -970,19 +970,26 @@
    *
    * SNATCHERS (raccoon, gull, fox) come for the pot from day DATA.snatch.firstDay. Visits are fixed by (seed, day):
    *   today.snatch = null (before firstDay) | {
-   *     plan: [ { at, kind, side } ],     // at = sim seconds into the day the warning starts; side -1 from the left, +1 from the right; 0..2 rows
+   *     plan: [ { at, kind, side } ],     // at = sim seconds into the day the warning starts; side -1 from the left, +1 from the right;
+   *                                       // 0..2 rows. The scripted first visit also carries minPot (its own, smaller pot floor)
    *     done,                             // rows used up (started or dropped)
    *     cur: null | { id, kind, side, phase, t, p, x, loot, flies } }
    *   phase 'warn'  it shows itself at the edge (x = STAND_X + side * enter) for `warn` seconds
    *         'sneak' it comes for the pot: p 0..1, x toward STAND_X; at p 1 the grab is rolled (the dog's one job)
    *         'flee'  it has `loot` and runs back out (p 1..0); at p 0 the loot is gone for good
    *         'run'   it leaves empty-handed for `runOff` seconds (chased, or caught and the loot dropped); not tappable
-   *   t = REAL seconds in the phase (sim seconds / settings.speed, so the time to react is the same at 1x, 2x and 3x).
+   *   t = seconds in the phase. WHILE A SNATCHER IS ABOUT (today.snatch.cur, any phase) THE DAY RUNS AT 1x whatever
+   *   settings.speed says: Sim.update divides its dt by the speed. So the time to react, the moment of the grab and everything
+   *   that can happen meanwhile are the same at 1x, 2x and 3x, and game speed does not change how often a Snatcher gets away.
    *   One tap (Sim.tapSnatcher) stops it in 'warn', 'sneak' or 'flee'; in 'flee' the loot goes back into the pot, to the cent.
    *   A visit waits while the street is taken (a golden bell that is ready or its parade, Mom driving up, one of Sam's stunts, a
-   *   menu over the scene via Sim.setHold) or the pot is under minPot x price, and is dropped once the day is past `giveUp`.
-   *   A parade that turns ready sends a 'warn' / 'sneak' Snatcher away. Closing time resolves a running one in the player's
-   *   favour (loot in flight returns). The day's loss can never pass maxLoss of the day's tips. No Snatcher ever changes a customer.
+   *   menu over the scene via Sim.setHold) or the pot is under minPot x price, and is dropped once the day is past `giveUp` or
+   *   it could no longer get away before closing time (so none ever starts that cannot finish).
+   *   A parade that turns ready sends a 'warn' / 'sneak' Snatcher away. Closing time (the moment the clock runs out, even while
+   *   a line still holds the day open, and Close up early) settles a running one in the player's favour: loot in flight returns.
+   *   The day's loss can never pass maxLoss of the day's tips. No Snatcher ever changes a customer.
+   *   Sim.setHold freezes Snatchers and Sam's stunts but NOT the stand: a menu that covers the street must pause the day like
+   *   a modal does, or keeping it open is a free guard.
    *
    * THE LITTLE GUARD DOG is bought once in the Shop (DATA.dog.cost, from day firstDay), named by the player, and kept through
    *   every franchise. state.dog = null | { name, train: 0..5, days, saves }   (days = business days at your side, saves = Snatchers stopped)
@@ -998,7 +1005,7 @@
    *   'tips'             {pot, delta, reason}  the pot changed. reason 'tip' (+) | 'snatch' (-) | 'return' (+) | 'bank' (-, pot 0)
    *   'tips:bank'        {amount, stolen}      closing: the pot went into cash (a 'cash' with reason 'tip' follows when amount > 0;
    *                                            'cash' reason 'tip' is no longer sent per coin)
-   *   'snatcher:warn'    {id, kind, side, eta} one has shown up; it starts moving in eta real seconds
+   *   'snatcher:warn'    {id, kind, side, eta} one has shown up; it starts moving in eta seconds (real seconds at every speed)
    *   'snatcher:sneak'   {id, kind}
    *   'snatcher:grab'    {id, kind, loot, pot} it took `loot`; pot = what is left
    *   'snatcher:escape'  {id, kind, loot}      it got away with it
@@ -1017,8 +1024,11 @@
    *   snatcherInfo() -> null | { id, kind, phase, x, p, side, loot, flies, tappable }
    *   dogInfo() -> { owned, name, train, max, trick (id of the last trick learned, or null), chance (a Snatcher's success now; 1 with no dog),
    *                  days, saves, cost, canBuy, reason }
-   *   buyDog(name, {confirmed: true}) -> { ok, reason }    shop phases only; without the confirm nothing changes ('Please confirm first.')
-   *   nameDog(name) -> { ok, reason, name }                free; letters, digits, spaces, ' and -, 12 at most, case kept; empty = a default name
+   *   buyDog(name, {confirmed: true}) -> { ok, reason, name }   shop phases only; without the confirm nothing changes ('Please confirm
+   *                                                        first.'); never with the money for supplies and rent (the same guard as Dex's
+   *                                                        lessons: 'Keep $X for supplies and rent first.'); name = the name as kept
+   *   nameDog(name) -> { ok, reason, name }                free; letters and digits of any alphabet, spaces, ' and -, 12 at most, case
+   *                                                        kept; empty (or nothing usable, like an emoji) = a default name: show `name`
    *   trainDog({confirmed: true}) -> { ok, reason, level } Dex must be in town (morning or day), one lesson a visit; in the morning he never
    *                                                        takes the money for supplies and rent
    *   dealerInfo().training -> null (no dog) | { level, max, done, trick: {id, name} | null, next: {id, name, cost} | null, chance, chanceNext,
@@ -1038,14 +1048,16 @@
       gull: { weight: 30, speed: 95, share: [0.1, 0.18], flies: true },
       fox: { weight: 15, speed: 74, share: [0.35, 0.5], fromLoc: 1 }     // from Meadow Park on
     },
-    first: { day: 4, kind: 'raccoon', at: 0.62, side: -1 }               // first run only: a sure first meeting (at = grab time, like window)
+    // first run only: a sure first meeting (at = grab time, like window: its paw lands before the earliest golden bell;
+    // minPot = its own, smaller pot floor, so a slow first morning still gets the meeting)
+    first: { day: 4, kind: 'raccoon', at: 0.27, side: -1, minPot: 0.25 }
   };
   DATA.dog = {
-    firstDay: 4, cost: 75, nameMax: 12,
+    firstDay: 4, cost: 40, nameMax: 12,
     names: ['Biscuit', 'Pip', 'Waffles', 'Sunny', 'Mango', 'Pickle'],    // by seed, when the player leaves the name empty
     success: [0.9, 0.72, 0.54, 0.36, 0.18, 0],                           // a Snatcher's success by tricks learned 0..5 (the owner's ladder; no dog = 1)
-    train: [{ id: 'sit', name: 'Sit', cost: 15 }, { id: 'paw', name: 'Paw', cost: 25 }, { id: 'roll', name: 'Roll over', cost: 40 },
-      { id: 'stay', name: 'Stay', cost: 60 }, { id: 'grad', name: 'Graduation', cost: 85 }]
+    train: [{ id: 'sit', name: 'Sit', cost: 10 }, { id: 'paw', name: 'Paw', cost: 15 }, { id: 'roll', name: 'Roll over', cost: 20 },
+      { id: 'stay', name: 'Stay', cost: 30 }, { id: 'grad', name: 'Graduation', cost: 35 }]
   };
 
   /* ------------------------------------------------------------------ *
@@ -1053,7 +1065,11 @@
    * ------------------------------------------------------------------
    * WHO HE IS. From the morning of day DATA.sam.firstDay Sour Sam sets up his own stand at SS.W.SAM_X, on whatever spot you
    *   trade at (his tier = today's location index). An old save already past that day meets him on its next morning.
-   *   He lives off your mistakes: nobody is ever spawned for him. Three kinds of walker end up in his line:
+   *   HIS OWN TRADE: people who never looked at your stand buy from him through the day (no bodies are spawned for them: they
+   *   come from his side of the street). today.sam.own cups, fixed at opening: tier.par x the weather's traffic x (0.5 + 0.5 x
+   *   thirst) x a roll in DATA.sam.own, less ease.cap per ease step, none at easeMax. They arrive evenly with the clock and
+   *   stop when you close. It costs you nothing; it is what makes the Showdown a contest.
+   *   He also lives off your mistakes. Three kinds of walker end up in his line:
    *     'spill'   someone you turned away (too pricey, line too long, sold out) who can afford his price
    *     'choice'  someone who could buy from you, when he is clearly the better offer (never past a small cap, never while your
    *               bell is ringing)
@@ -1066,7 +1082,8 @@
    *   His line holds queueMax people (SS.W.SAM_SERVE_X + i * SAM_GAP on SAM_QUEUE_LANE); a full line turns the rest away.
    *   A place is theirs from the moment they turn to him (today.sam.queue, so they may still be walking over); someone still on
    *   the way from further off lets a nearer walker in ahead, so draw each customer at its own x, never by queue index.
-   *   He pours tier.cap customers in a full day at most. His customers leave no review, tip, regular or reputation change.
+   *   He pours tier.cap of these customers in a full day at most (his own trade is on top). His customers leave no review, tip,
+   *   regular or reputation change.
    *   When you close he closes: his line walks off, the day never waits for him.
    *
    * HIS PRICE follows yours: yours x tier.undercut, held between floor x tier.fair and ceil x tier.fair (so an overpriced stand
@@ -1076,22 +1093,26 @@
    *
    * STUNTS. Each location past the first teaches him one trick (tier.trick); a day has one stunt per unlocked trick, at most
    *   stunts.max, newest first, at times fixed by (seed, day). A stunt waits for a free street (no parade, Snatcher, Mom or menu)
-   *   and is dropped if it cannot start within stunts.late seconds.
+   *   and for your bell to stop ringing, and is dropped if it cannot start within stunts.late seconds. Every stunt is longer
+   *   than the rest of the bell's cooldown, so whoever rings the moment the bell is ready answers every stunt in time.
    *     mascot  choice cap x2 and +5 points      sale    his price x0.7
    *     sign    nearly everyone you turn away goes to him      jingle  people who were not thirsty for you may wander to him
    *   YOUR ANSWER: ring the bell. A running stunt ends at once ('sam:trick' by 'bell') and Sam is shocked. A golden bell that
-   *   turns ready ends it too (by 'parade').
+   *   turns ready ends it too (by 'parade'). A stunt nobody answers runs its full length (by 'time') and pays off: the crowd it
+   *   drew buys tier.stunt cups from him (less ease.cap per ease step, none at easeMax). The bell is worth ringing.
    *
    * THE 'rival' NEWS DAY becomes Sam's Big Sale while he is on the street: same id and same numbers for your customers; the
    *   event carries sam: true with DATA.sam.sale's title and text, today.sam.sale is true and he pours sale.trade times faster.
    *
    * THE STREET SHOWDOWN. Every `week` trading days (days your stand opened with Sam on the street; closing early counts)
-   *   the cups are compared: yours against his. You win on yours >= his with at least one cup sold (a tie is yours).
+   *   the cups are compared: yours against his (his line, his own trade and his stunts). You win on yours >= his (a tie is
+   *   yours). A week in which nobody sold a single cup is no contest (winner 'none'): no trophy, prize, win, loss or ease changes.
    *   The winner holds the trophy (state.sam.trophy). A win pays tier.prize of the last day's spot in cash ('cash' reason
-   *   'showdown'; it is in no DayResult profit, like a goal) and puts him back at full strength.
-   *   A LOSS GIVES AN EASIER REMATCH: state.sam.ease goes up one step (at most easeMax). Each step: his capacity -ease.cap,
-   *   his choice cap -ease.pull, his undercut +ease.undercut. At easeMax he also takes it easy: he only serves while he is
-   *   behind you, so any week in which you sell one cup is yours. Nobody can lose more than easeMax weeks in a row.
+   *   'showdown'; it is in no DayResult profit, like a goal) and brings him back one ease step.
+   *   A LOSS GIVES AN EASIER REMATCH: state.sam.ease goes up one step (at most easeMax). Each step: his capacity, his own trade
+   *   and his stunt cups -ease.cap, his choice cap -ease.pull, his undercut +ease.undercut. At easeMax he also takes it easy: no
+   *   trade of his own, no stunt cups, and he only serves while he is behind you, so any week in which you sell one cup is
+   *   yours. Nobody can lose more than easeMax weeks in a row.
    *   Sam never touches cash, stock, stars or regulars: he can never make a run unwinnable.
    *
    * HE JOINS. Win a Showdown whose `week` days were all at the last location and Sam becomes your partner (state.sam.joined):
@@ -1110,12 +1131,15 @@
    *     tier, price,                    // his list price right now (the sign shows samInfo().price: it includes a running sale)
    *     yours, want: null | { price, at }, lastChange,       // his answer to your price: what he will switch to, and when (clock)
    *     queue: [customerId], serving: null | { id, p },      // his line, index 0 at the counter; p = pour progress 0..1
-   *     cups, served,                   // cups and customers today
+   *     cups, served,                   // cups today (everything), and customers from your street served
+   *     own, ownSold, stuntCups,        // his own trade: the day's cups, how many of them are sold so far, and cups his stunts brought
+   *                                     // always: cups = cups poured for his line + ownSold + stuntCups
    *     mood, shockT,                   // shockT = seconds of 'shocked' left
    *     stunts: [ { at, id } ],         // still to come today (at = sim seconds)
    *     trick: null | { id, left },     // the stunt running now
    *     sale, shut }                    // sale = the 'rival' news day; shut = closing time, he has packed up
    *   DayResult.sam = null | { tier, price, cups, week: { n, day, you, sam }, final: null | { winner, you, sam, wins, losses, joined, prize } }
+   *     final.winner: 'you' | 'sam' | 'none' (no contest)
    *   Nothing of today.sam is saved (a reload goes back to that morning); week totals only change at closing.
    *
    * Bus events
@@ -1124,9 +1148,9 @@
    *   'sam:mood'      {mood}                   on change only, during the day
    *   'sam:trick'     {id, on, len?, by?}      a stunt starts (on true, len seconds) or ends (by 'time' | 'bell' | 'parade' | 'close')
    *   'sam:queue'     {c, why}                 a customer heads for HIS line. why 'spill' | 'choice' | 'jingle'
-   *   'sam:sale'      {c, qty, price}          he sold qty cups to c
+   *   'sam:sale'      {c, qty, price, own?}    he sold qty cups to c. Own trade and stunt cups: c is null and own is true
    *   'showdown:day'  {n, day, you, sam}       closing: day 1..week of Showdown n, totals so far (after the phase change)
-   *   'showdown:end'  {n, winner, you, sam, wins, losses, prize}   the week is settled
+   *   'showdown:end'  {n, winner, you, sam, wins, losses, prize}   the week is settled. winner 'you' | 'sam' | 'none'
    *   'sam:join'      {}                       Sam becomes your partner
    *   'cash' reasons added: 'showdown' (the prize).
    *
@@ -1151,13 +1175,16 @@
     shareMax: 0.25,                                // no choice chance ever passes this, stunt or not
     spill: { min: 0.15, base: 0.5, max: 0.9 },
     ease: { cap: 0.15, pull: 0.25, undercut: 0.03 },                     // per ease step
-    tiers: [                                       // by today's location index
-      { fair: 1.0, cap: 18, taste: 0.55, rep: 2.4, undercut: 0.95, pull: 0.06, prize: 10 },                     // Maple Street
-      { fair: 1.15, cap: 30, taste: 0.62, rep: 3.0, undercut: 0.92, pull: 0.08, prize: 20, trick: 'mascot' },   // Meadow Park
-      { fair: 1.6, cap: 40, taste: 0.7, rep: 3.5, undercut: 0.9, pull: 0.1, prize: 40, trick: 'sale' },         // Driftwood Beach
-      { fair: 2.6, cap: 46, taste: 0.78, rep: 4.0, undercut: 0.88, pull: 0.12, prize: 90, trick: 'sign' },      // Downtown Plaza
-      { fair: 2.4, cap: 70, taste: 0.86, rep: 4.5, undercut: 0.85, pull: 0.15, prize: 180, trick: 'jingle' }    // Starlight Carnival
+    // by today's location index. cap = customers from YOUR street he can pour in a day; par = cups of his own trade on a fair
+    // day (people who never looked at your stand); stunt = cups a stunt brings him when it runs its full length
+    tiers: [
+      { fair: 1.0, cap: 18, par: 24, stunt: 0, taste: 0.55, rep: 2.4, undercut: 0.95, pull: 0.06, prize: 10 },                     // Maple Street
+      { fair: 1.15, cap: 30, par: 36, stunt: 5, taste: 0.62, rep: 3.0, undercut: 0.92, pull: 0.08, prize: 20, trick: 'mascot' },   // Meadow Park
+      { fair: 1.6, cap: 40, par: 60, stunt: 5, taste: 0.7, rep: 3.5, undercut: 0.9, pull: 0.1, prize: 40, trick: 'sale' },         // Driftwood Beach
+      { fair: 2.6, cap: 46, par: 64, stunt: 5, taste: 0.78, rep: 4.0, undercut: 0.88, pull: 0.12, prize: 90, trick: 'sign' },      // Downtown Plaza
+      { fair: 2.4, cap: 70, par: 98, stunt: 8, taste: 0.86, rep: 4.5, undercut: 0.85, pull: 0.15, prize: 180, trick: 'jingle' }    // Starlight Carnival
     ],
+    own: [0.9, 1.1],                               // the day's luck on his own trade
     tricks: {
       mascot: { name: 'Dancing pickle', len: 10, pull: 2, add: 0.05 },
       sale: { name: 'Flash sale', len: 12, price: 0.7 },

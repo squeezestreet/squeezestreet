@@ -352,8 +352,11 @@
     return out;
   }
   /** A dog's name as typed: letters, digits, spaces, ' and - (case kept, unlike a stand's sign); empty -> a default by seed. */
+  var NAME_BAD = /[^A-Za-z0-9 '\-]/g;
+  try { NAME_BAD = new RegExp('[^\\p{L}\\p{M}\\p{N} \'\\-]', 'gu'); } catch (e) { /* an old browser: plain letters only */ }
+  /** Letters and digits of any alphabet, spaces, ' and -; nameMax characters; case kept. Empty: a default by seed. */
   function cleanDogName(v, seed) {
-    var Q = D.dog, s = typeof v === 'string' ? v.replace(/[^A-Za-z0-9 '\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, Q.nameMax).trim() : '';
+    var Q = D.dog, s = typeof v === 'string' ? Array.from(v.replace(NAME_BAD, '').replace(/\s+/g, ' ').trim()).slice(0, Q.nameMax).join('').trim() : '';
     return s || Q.names[Math.abs(seed | 0) % Q.names.length];
   }
   function cleanDog(raw, seed) {
@@ -380,7 +383,7 @@
     var w = raw.week && typeof raw.week === 'object' ? raw.week : {}, f = raw.final && typeof raw.final === 'object' ? raw.final : null;
     return { tier: cnt(raw.tier, D.sam.tiers.length - 1), price: r2(Math.max(0, fin(raw.price, 0))), cups: cnt(raw.cups, 1e6),
       week: { n: Math.max(1, cnt(w.n, 1e6)), day: Math.max(1, cnt(w.day, D.sam.week)), you: cnt(w.you, 1e7), sam: cnt(w.sam, 1e7) },
-      final: f ? { winner: f.winner === 'sam' ? 'sam' : 'you', you: cnt(f.you, 1e7), sam: cnt(f.sam, 1e7), wins: cnt(f.wins, 1e6), losses: cnt(f.losses, 1e6),
+      final: f ? { winner: f.winner === 'sam' || f.winner === 'none' ? f.winner : 'you', you: cnt(f.you, 1e7), sam: cnt(f.sam, 1e7), wins: cnt(f.wins, 1e6), losses: cnt(f.losses, 1e6),
         joined: f.joined === true, prize: r2(Math.max(0, fin(f.prize, 0))) } : null };
   }
   function samOf(st) { return st.sam || (st.sam = freshSam()); }             // hand-built states (debug tools) may lack it
@@ -1088,7 +1091,8 @@
 
   /* The perfect squeeze: a lemon slides on a meter while a batch mixes; the first tap of the batch is judged. */
   function squeezePos(st, td, s) {
-    // shortcut: paced by sim seconds / game speed, so the meter moves at the same real speed at 1x, 2x and 3x; a speed change mid-batch makes it jump once
+    // shortcut: paced by sim seconds / game speed, so the meter moves at the same real speed at 1x, 2x and 3x; a speed change mid-batch makes it jump once,
+    // and at 2x and 3x it moves slower while a Snatcher is about (the day runs at 1x then). Upgrade: a real-time clock of its own
     var u = Math.max(0, td.clock - s.t0) / ((st.settings && st.settings.speed) || 1) / D.squeeze.period % 1;
     return u < 0.5 ? u * 2 : 2 - u * 2;
   }
@@ -1428,7 +1432,7 @@
     function row(kind, grab, side) {
       plan.push({ at: Math.max(0, Math.round((grab * SS.DAY_LENGTH - Q.warn - Q.enter / Q.kinds[kind].speed) * 10) / 10), kind: kind, side: side });
     }
-    if (Q.first && st.day === Q.first.day && firstRun(st)) row(Q.first.kind, Q.first.at, Q.first.side);     // a sure first meeting
+    if (Q.first && st.day === Q.first.day && firstRun(st)) { row(Q.first.kind, Q.first.at, Q.first.side); plan[0].minPot = Q.first.minPot; }   // a sure first meeting, even over a small pot
     else {
       u = r(); wetRoll = r(); wet = Q.wet[st.weather.type];
       n = u < Q.visits[0] ? 0 : u < Q.visits[0] + Q.visits[1] || locIdx < 1 ? 1 : 2;
@@ -1444,12 +1448,13 @@
   function snatchStep(st, td, dt) {
     var S = td.snatch, Q = D.snatch;
     if (!S || hold) return;
-    var cur = S.cur, row = S.plan[S.done], sdt = dt / ((st.settings && st.settings.speed) || 1), K, edge;   // real seconds: the same time to react at 1x, 2x and 3x
+    var cur = S.cur, row = S.plan[S.done], K, edge;                      // dt is real seconds here: update() runs the day at 1x while a Snatcher is about
     if (!cur) {
       if (!row || td.clock < row.at) return;
-      if (rt.closing || td.t > Q.giveUp) { S.done++; return; }           // too late to get away before closing: it never comes
-      if (!stageFree(td) || td.tipPot + 1e-9 < Q.minPot * st.price || lootCap(td) < Q.minLoot) return;   // waits for a free street and a pot worth the trip
       K = Q.kinds[row.kind] ? row.kind : 'raccoon';
+      // too late to get away before closing: it never comes
+      if (rt.closing || td.t > Q.giveUp || td.clock + Q.warn + Q.enter / Q.kinds[K].speed * (1 + 1 / Q.flee) > SS.DAY_LENGTH) { S.done++; return; }
+      if (!stageFree(td) || td.tipPot + 1e-9 < fin(row.minPot, Q.minPot) * st.price || lootCap(td) < Q.minLoot) return;   // waits for a free street and a pot worth the trip
       S.done++;
       cur = S.cur = { id: rt.snId++, kind: K, side: row.side < 0 ? -1 : 1, phase: 'warn', t: 0, p: 0, x: 0, loot: 0, flies: !!Q.kinds[K].flies };
       cur.x = W.STAND_X + cur.side * Q.enter;
@@ -1457,15 +1462,15 @@
       return;
     }
     K = Q.kinds[cur.kind]; edge = W.STAND_X + cur.side * Q.enter;
-    cur.t += sdt;
+    cur.t += dt;
     if (cur.phase === 'warn') {
       if (cur.t >= Q.warn) { cur.phase = 'sneak'; cur.t = 0; emit('snatcher:sneak', { id: cur.id, kind: cur.kind }); }
     } else if (cur.phase === 'sneak') {
-      cur.p = Math.min(1, cur.p + sdt * K.speed / Q.enter);
+      cur.p = Math.min(1, cur.p + dt * K.speed / Q.enter);
       cur.x = lerp(edge, W.STAND_X, cur.p);
       if (cur.p >= 1) snatchGrab(st, td, cur, K);
     } else if (cur.phase === 'flee') {
-      cur.p = Math.max(0, cur.p - sdt * K.speed * Q.flee / Q.enter);
+      cur.p = Math.max(0, cur.p - dt * K.speed * Q.flee / Q.enter);
       cur.x = lerp(edge, W.STAND_X, cur.p);
       if (cur.p <= 0) {                                                  // got away: only now is it gone for good
         td.tipsStolen = r2(td.tipsStolen + cur.loot);
@@ -1474,7 +1479,7 @@
         toast('A ' + cur.kind + ' ran off with ' + money(cur.loot) + ' from the tip pot.', 'bad', 'coin');
       }
     } else {                                                             // 'run': leaving empty-handed
-      cur.x += cur.side * K.speed * Q.flee * sdt;
+      cur.x += cur.side * K.speed * Q.flee * dt;
       if (cur.t >= Q.runOff) S.cur = null;
     }
   }
@@ -1482,7 +1487,7 @@
   function snatchGrab(st, td, cur, K) {
     var Q = D.snatch, dog = st.dog, u = rt.snRng(), shareU = rt.snRng();   // both drawn every time, so a dog never shifts the next visit's rolls
     cur.t = 0;
-    if (u >= (dog ? D.dog.success[dog.train] : 1)) {
+    if (u >= (dog ? D.dog.success[dogLevel(dog)] : 1)) {
       dog.saves++;
       cur.phase = 'run';
       emit('snatcher:chased', { id: cur.id, kind: cur.kind, by: 'dog', phase: 'sneak' });
@@ -1534,9 +1539,10 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Sour Sam, the rival (DATA.sam; the contract is in core.js). He lives off your mistakes: nobody is spawned for him. People you
-   * turn away may try his stand ('spill'), a few who could buy from you pick him when he is clearly the better offer ('choice'),
-   * and his stunts bend those odds for a few seconds. He pours tier.cap customers a day at most, his line holds queueMax, and
+   * Sour Sam, the rival (DATA.sam; the contract is in core.js). He has a steady trade of his own (cups only: nobody is spawned
+   * for it) and he lives off your mistakes: people you turn away may try his stand ('spill'), a few who could buy from you pick
+   * him when he is clearly the better offer ('choice'), and his stunts bend those odds for a few seconds and pay him cups when
+   * nobody rings the bell. He pours tier.cap of your walkers a day at most, his line holds queueMax, and
    * every week of trading days the cups are compared (the Street Showdown). His rolls use their own streams (salts 95 and 97)
    * and nothing here runs before his first morning, so the days before it never move.
    * ------------------------------------------------------------------ */
@@ -1573,7 +1579,7 @@
   function samShock(st, td) { if (td.sam) { td.sam.shockT = D.sam.shock; samMoodCheck(st, td); } }
   /** Today's Sam: his opening price, and one stunt per trick he knows (newest first, at most stunts.max) at seeded times. */
   function rollSam(st, locIdx) {
-    var Q = D.sam, r, ids, us = [], stunts = [], i, n, span, S;
+    var Q = D.sam, wx = D.weather[st.weather.type] || D.weather.sunny, r, ids, us = [], stunts = [], i, n, span, S;
     if (!samOn(st)) return null;
     r = dayRng(st.seed, st.day, 95);
     ids = samTricks(locIdx).reverse().slice(0, Q.stunts.max);
@@ -1582,10 +1588,25 @@
     us.sort(function (a, b) { return a - b; });
     for (i = 0; i < n; i++) stunts.push({ at: Math.round((Q.stunts.window[0] + us[i] * span + i * Q.stunts.gap) * SS.DAY_LENGTH * 10) / 10, id: ids[i] });
     S = { tier: Math.min(locIdx, Q.tiers.length - 1), price: samPriceFor(st, locIdx, st.price), yours: st.price, want: null, lastChange: -Q.reactGap,
-      queue: [], serving: null, cups: 0, served: 0, mood: '', shockT: 0, stunts: stunts, trick: null,
+      queue: [], serving: null, cups: 0, served: 0, own: 0, ownSold: 0, stuntCups: 0, mood: '', shockT: 0, stunts: stunts, trick: null,
       sale: !!(st.event && st.event.id === 'rival'), shut: false };
+    S.own = Math.round(samOwn(st, Q.tiers[S.tier].par * wx.traffic * (0.5 + 0.5 * wx.thirst) * lerp(Q.own[0], Q.own[1], r())));   // drawn after the stunts, so their times never move
     S.mood = samMood(st, S, 0);
     return S;
+  }
+  /** His own trade: people who never looked at your stand. n = cups at full strength; each lost Showdown takes ease.cap off,
+   *  and while he takes it easy (ease at its top) there is none. */
+  function samOwn(st, n) {
+    var Q = D.sam, ease = samOf(st).ease;
+    return ease >= Q.easeMax ? 0 : n * (1 - Q.ease.cap * ease);
+  }
+  /** He sells n cups with no customer of yours in it, counted in S[key] ('ownSold' or 'stuntCups') before anyone hears of it. */
+  function samOwnSale(st, td, key, n) {
+    var S = td.sam;
+    if (!(n > 0)) return;
+    S.cups += n; S[key] += n;
+    emit('sam:sale', { c: null, qty: n, price: samEff(S), own: true });
+    samMoodCheck(st, td);
   }
   function endTrick(td, by) {
     var S = td.sam, id = S && S.trick ? S.trick.id : null;
@@ -1608,12 +1629,17 @@
       emit('sam:price', { price: S.price, from: from });
     }
     if (S.shockT > 0) S.shockT = Math.max(0, S.shockT - dt);
+    samOwnSale(st, td, 'ownSold', Math.floor(S.own * td.t + 1e-9) - S.ownSold);   // his own trade comes steadily through the day and stops when you close
     if (rt.closing) endTrick(td, 'close');
     else if (!hold) {
-      if (S.trick) { S.trick.left = Math.max(0, S.trick.left - dt); if (S.trick.left <= 0) endTrick(td, 'time'); }
+      if (S.trick) {
+        S.trick.left = Math.max(0, S.trick.left - dt);
+        // a stunt nobody answers pays off: ring the bell before it ends, or the crowd it drew buys from him
+        if (S.trick.left <= 0 && endTrick(td, 'time')) samOwnSale(st, td, 'stuntCups', Math.round(samOwn(st, Q.tiers[S.tier].stunt)));
+      }
       else if ((row = S.stunts[0]) && td.clock >= row.at) {
         if (td.clock > row.at + Q.stunts.late) S.stunts.shift();       // the street stayed busy: the stunt is off
-        else if (stageFree(td)) {
+        else if (stageFree(td) && !(td.bell.active > 0)) {             // nor while your bell is still ringing: it has the street's ear
           S.stunts.shift();
           S.trick = { id: row.id, left: Q.tricks[row.id].len };
           emit('sam:trick', { id: row.id, on: true, len: S.trick.left });
@@ -1720,20 +1746,21 @@
   }
   /** Closing: today's cups join the week; on the last trading day the Showdown is settled. -> DayResult.sam (null without a rival) */
   function samNight(st, td) {
-    var S = td.sam, Q = D.sam, Z = st.sam, wk, out, win, prize;
+    var S = td.sam, Q = D.sam, Z = st.sam, wk, out, win, none, prize;
     if (!S) return null;
     wk = Z.week;
     wk.you += td.sold; wk.sam += S.cups; wk.days++;
     if (rt.locIdx >= D.locations.length - 1) wk.top++;
     out = { tier: S.tier, price: S.price, cups: S.cups, week: { n: wk.n, day: wk.days, you: wk.you, sam: wk.sam }, final: null };
     if (wk.days < Q.week) return out;
-    win = wk.you >= wk.sam && wk.you > 0;                              // a tie is yours, but you have to sell a cup
+    none = !wk.you && !wk.sam;                                         // nobody sold a cup all week: no contest, nothing changes hands
+    win = !none && wk.you >= wk.sam;                                   // a tie is yours
     prize = win ? (Q.tiers[rt.locIdx] || Q.tiers[0]).prize : 0;
-    if (win) { Z.wins++; Z.ease = 0; } else { Z.losses++; Z.ease = Math.min(Q.easeMax, Z.ease + 1); }   // a lost Showdown gives an easier rematch
-    Z.trophy = win ? 'you' : 'sam';
+    if (win) { Z.wins++; Z.ease = Math.max(0, Z.ease - 1); Z.trophy = 'you'; }                                   // he comes back one step at a time
+    else if (!none) { Z.losses++; Z.ease = Math.min(Q.easeMax, Z.ease + 1); Z.trophy = 'sam'; }                  // a lost Showdown gives an easier rematch
     if (win && wk.top >= Q.week) Z.joined = true;                      // the whole week at the last spot: he gives in and joins you
     if (prize) st.cash = r2(st.cash + prize);
-    out.final = { winner: Z.trophy, you: wk.you, sam: wk.sam, wins: Z.wins, losses: Z.losses, joined: Z.joined, prize: prize };
+    out.final = { winner: none ? 'none' : win ? 'you' : 'sam', you: wk.you, sam: wk.sam, wins: Z.wins, losses: Z.losses, joined: Z.joined, prize: prize };
     Z.week = { n: wk.n + 1, days: 0, you: 0, sam: 0, top: 0 };
     return out;
   }
@@ -1780,6 +1807,7 @@
 
   function beginClose() {
     rt.closing = true; rt.closeT = 0;                 // no one new from here on; everyone already coming over is still served
+    chaseSnatcher(rt.today, 'close');                 // closing time settles a Snatcher in the player's favour, whether or not a line holds the day open
   }
   /** closeMax reached: whoever is still waiting walks off with a friendly goodbye (not a lost sale) */
   function closeUp(td) {
@@ -1796,6 +1824,9 @@
     if (!st || st.phase !== 'day' || !st.today || !rt || rt.today !== st.today || rt.busy) return;
     dt = Number(dt);
     if (!(dt > 0)) return;
+    // While a Snatcher is about the whole day runs at 1x, whatever the game speed: the visit, the time to react and everything that
+    // can happen meanwhile (the golden bell, closing time, the pot filling) are then the same at 1x, 2x and 3x.
+    if (st.today.snatch && st.today.snatch.cur) dt /= (st.settings && st.settings.speed) || 1;
     if (dt > 0.1) dt = 0.1;
     rt.busy = true;
     try { step(st, st.today, dt); } finally { if (rt) rt.busy = false; }
@@ -2504,7 +2535,7 @@
   }
   /** '' or why Dex will not take this much right now: not enough cash, or (in the morning) it would eat the money for supplies and rent */
   function dexCash(st, cost) {
-    var need = st.phase === 'prep' ? loanNeed(st) : 0, keep = st.phase === 'prep' ? need + rent() : 0;
+    var need = st.phase === 'prep' ? loanNeed(st) : 0, keep = st.phase === 'day' ? 0 : need + rent();   // during the day both are paid already; at night (the dog) tomorrow's rent is kept
     var what = need > 0 && rent() > 0 ? 'supplies and rent' : need > 0 ? 'supplies' : 'rent';
     if (st.cash + 1e-9 < cost) return 'You need ' + money(cost - st.cash) + ' more for that.';
     return st.cash - cost + 1e-9 < keep ? 'Keep ' + money(keep) + ' for ' + what + ' first. You would have ' + money(st.cash - cost) + ' left.' : '';
@@ -2580,12 +2611,14 @@
     if (st.dog) return 'You already have ' + st.dog.name + '.';
     if (!shopOpen(st)) return SHOP_CLOSED;
     if (st.day < Q.firstDay) return 'The little guard dog arrives on day ' + Q.firstDay + '.';
-    return st.cash + 1e-9 < Q.cost ? 'You need ' + money(Q.cost - st.cash) + ' more for the little guard dog.' : '';
+    return st.cash + 1e-9 < Q.cost ? 'You need ' + money(Q.cost - st.cash) + ' more for the little guard dog.' : dexCash(st, Q.cost);   // and never with the money for supplies and rent
   }
+  /** Tricks learned, 0..5, whatever a hand-built state holds. */
+  function dogLevel(d) { return cnt(d.train, D.dog.train.length); }
   function dogInfo() {
-    var st = SS.state, Q = D.dog, d = st && st.dog, why = st ? dogBuyReason(st) : 'Start a game first.';
-    return { owned: !!d, name: d ? d.name : '', train: d ? d.train : 0, max: Q.train.length, trick: d && d.train > 0 ? Q.train[d.train - 1].id : null,
-      chance: d ? Q.success[d.train] : 1, days: d ? d.days : 0, saves: d ? d.saves : 0, cost: Q.cost, canBuy: !why, reason: why };
+    var st = SS.state, Q = D.dog, d = st && st.dog, lv = d ? dogLevel(d) : 0, why = st ? dogBuyReason(st) : 'Start a game first.';
+    return { owned: !!d, name: d ? d.name : '', train: lv, max: Q.train.length, trick: lv > 0 ? Q.train[lv - 1].id : null,
+      chance: d ? Q.success[lv] : 1, days: d ? d.days : 0, saves: d ? d.saves : 0, cost: Q.cost, canBuy: !why, reason: why };
   }
   function buyDog(name, opts) {
     var st = SS.state, Q = D.dog;
@@ -2599,7 +2632,7 @@
     emit('cash', { amount: st.cash, delta: -Q.cost, reason: 'dog' });
     afterPrepSpend(st);
     persist(true);
-    return { ok: true, reason: '' };
+    return { ok: true, reason: '', name: st.dog.name };        // the name as kept (cleaned, or a default)
   }
   /** Free, any time a game is running. */
   function nameDog(name) {
@@ -2616,18 +2649,18 @@
     if (!d) return 'Adopt a dog first.';
     if (!dealerHere(st)) return dexAway(st);
     if (st.phase === 'day' && (!rt || rt.closing)) return 'The stand is closing, and Dex is packing up.';
-    if (d.train >= Q.train.length) return d.name + ' has graduated. Nothing left to teach.';
+    if (dogLevel(d) >= Q.train.length) return d.name + ' has graduated. Nothing left to teach.';
     if (st.dealer.trained) return 'One lesson a visit. Dex is back another day.';
     if (st.today && st.today.snatch && st.today.snatch.cur) return d.name + ' is busy right now.';
-    return dexCash(st, Q.train[d.train].cost);
+    return dexCash(st, Q.train[dogLevel(d)].cost);
   }
   /** Dex's card: progress, the chance a Snatcher has now and after the next lesson, the next price. null with no dog. */
   function trainingInfo(st) {
     var d = st && st.dog, Q = D.dog;
     if (!d) return null;
-    var nx = Q.train[d.train] || null, last = d.train > 0 ? Q.train[d.train - 1] : null, why = trainReason(st);
-    return { level: d.train, max: Q.train.length, done: !nx, trick: last ? { id: last.id, name: last.name } : null,
-      next: nx ? { id: nx.id, name: nx.name, cost: nx.cost } : null, chance: Q.success[d.train], chanceNext: Q.success[d.train + (nx ? 1 : 0)],
+    var lv = dogLevel(d), nx = Q.train[lv] || null, last = lv > 0 ? Q.train[lv - 1] : null, why = trainReason(st);
+    return { level: lv, max: Q.train.length, done: !nx, trick: last ? { id: last.id, name: last.name } : null,
+      next: nx ? { id: nx.id, name: nx.name, cost: nx.cost } : null, chance: Q.success[lv], chanceNext: Q.success[lv + (nx ? 1 : 0)],
       trainedToday: dealerHere(st) && st.dealer.trained === true, canTrain: !why, reason: why };
   }
   /** One lesson: the next trick, at its fixed price (not scaled by spot, not a boost, so not on the day's profit). */
@@ -2637,9 +2670,9 @@
     var why = trainReason(st), d = st.dog, Q = D.dog;
     if (why) return { ok: false, reason: why, level: d ? d.train : 0 };
     if (!confirmed(opts)) return { ok: false, reason: CONFIRM, level: d.train };
-    var step = Q.train[d.train];
+    var step = Q.train[dogLevel(d)];
     st.cash = r2(st.cash - step.cost);
-    d.train++;
+    d.train = dogLevel(d) + 1;
     st.dealer.trained = true;
     emit('dog:train', { level: d.train, trick: step.id, chance: Q.success[d.train] });
     if (d.train >= Q.train.length) emit('dog:graduate', { name: d.name });
