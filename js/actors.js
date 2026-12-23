@@ -48,19 +48,26 @@
     if (I && I.present) { x = Math.max(view.toX(W.SAM_X) + 11 * s, 52 * s + 4); sp.push([x - 64 * s, x + 64 * s]); }
     if (d) sp.push([Math.min(d.x - 34 * d.s, d.tx - 46 * d.s), Math.max(d.x + 30 * d.s, d.tx + 46 * d.s)]);
     L = Math.min.apply(null, sp.map(function (q) { return q[0]; })); Rt = Math.max.apply(null, sp.map(function (q) { return q[1]; }));
+    // Sour Sam's day: the line closes up (to two thirds of its spacing at most) so its tail stands clear of his SOUR! crate where
+    // it can; whoever leaves it eases back to his own place (l.qx = how far along the street he is drawn from where he is)
+    var td = SS.state && SS.state.today, span = I && I.present && td && td.queue ? Math.max(0, td.queue.length - 1) * W.QUEUE_GAP : 0;
+    var qf = span ? SS.clamp((W.SERVE_X - (view.camX + (x + 36 * s - view.cx) / view.scale)) / span, 0.66, 1) : 1;
     return src.map(function (c) {
-      var l = lookOf(c), px = view.toX(c.x), k = SS.smooth((px - L + R) / R) * SS.smooth((Rt + R - px) / R), t, v;
+      var l = lookOf(c), qd = W.SERVE_X - c.x, qx = qf < 1 && qd > 0 && !c.sam && (c.state === 'queue' || c.state === 'order' || c.state === 'approach') ? Math.min(qd, span) * (1 - qf) : 0;
+      var px = view.toX(c.x), k = SS.smooth((px - L + R) / R) * SS.smooth((Rt + R - px) / R), t, v;
       // a buyer leaving to the right and a customer coming to the line from the right go behind too, round the stand's left end:
       // in front they walked across the LEMONADE sign
-      l.pas = c.state === 'walk' ? !c._hover : c.state === 'leave' ? c.dir > 0 || l.vl == null || l.pas || k <= 0 : c.state === 'approach' && c.dir < 0 && px > sp[0][0];
+      // ... and so does one who eyes a long line as he comes from the right (_hover), till he is past the stand's left end
+      l.pas = c.state === 'walk' ? !c._hover || (c.dir < 0 && px > sp[0][0]) : c.state === 'leave' ? c.dir > 0 || l.vl == null || l.pas || k <= 0 : c.state === 'approach' && c.dir < 0 && px > sp[0][0];
       t = l.pas ? SS.lerp(c.lane, Math.min(c.lane, 0.06 + 0.14 * SS.hash((c.seed | 0) + 5)), k) : c.lane;
       // he turned to go while in front of a stall: he walks on in front of it, never back through it
       if (c.state === 'leave' && l.vl > W.STAND_LANE && t < l.vl && sp.some(function (q) { return px >= q[0] && px <= q[1]; })) t = l.vl;
       // made up his mind while behind a stall: he comes round its end, never through it
       if (!l.pas && l.vl < W.SAM_LANE && c.lane > W.STAND_LANE && sp.some(function (q) { return px >= q[0] && px <= q[1]; })) t = l.vl;
       l.vl = l.vl == null ? t : l.vl + (t - l.vl) * e;
-      if (Math.abs(l.vl - c.lane) < 0.002) return c;
-      v = Object.create(c); v.lane = l.vl; return v;
+      l.qx = (l.qx || 0) + (qx - (l.qx || 0)) * Math.min(1, (env.dt || 0) * 5);
+      if (Math.abs(l.vl - c.lane) < 0.002 && Math.abs(l.qx) < 0.3) return c;
+      v = Object.create(c); v.lane = l.vl; v.x = c.x + l.qx; return v;
     });
   }
   SS.Actors = {
