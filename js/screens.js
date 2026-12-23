@@ -1467,6 +1467,45 @@
     P.end();
     return c;
   }
+  /** the map's own little pictures in the island's gouache: a town's pin (30 x 34, its point at the bottom), the home stand and the
+   *  truck (32 x 32). Each is painted once and handed out as an <img class="ico">; the old drawn icon if paint is missing */
+  var pinUrl = {};
+  function pinArt(kind) {
+    var P = SS.Paint, A = SS.ART, u = pinUrl[kind], c, pts = [15, 31], i, a;
+    if (!u) {
+      if (!P || !P.begin || !A || !A.tones) return SS.icon(kind);
+      c = cerBake(kind === 'pin' ? 30 : 32, kind === 'pin' ? 34 : 32, 0, 0, function (b) {
+        var L = A.pal, WD = A.tones('wood'), red = L.coral, redD = A.mix(L.coral, L.coralDeep, 0.6);
+        function cut(q, col, seed, tr) { return P.paint(b, q, col, { seed: seed, ragPx: 0.5, amp: 0.25, tracks: tr == null ? 0.25 : tr }); }
+        function round(x, y, rx, ry, col, seed, turn, sh) { P.paint(b, P.blobPts(x, y, rx, ry, seed, 10, 0.04), col, { seed: seed, soft: true, ragPx: 0.5, amp: 0.2, tracks: 0.15, turn: turn || 0, shade: sh }); }
+        if (kind === 'pin') {
+          P.cast(b, P.blobPts(17.5, 31, 6.5, 1.8, 3, 8, 0.1), 0.6, { seed: 3, soft: true, rag: 0.8, amp: 0.3 });
+          for (i = 0; i <= 12; i++) { a = (130 + i * 23.33) * Math.PI / 180; pts.push(15 + Math.cos(a) * 10, 12.5 + Math.sin(a) * 10); }
+          P.paint(b, pts, red, { seed: 4, ragPx: 0.6, amp: 0.25, tracks: 0.3, turn: 0.42, shade: redD });
+          round(15, 12.5, 4, 4, L.paper, 5);
+          P.mark(b, 10.5, 7.5, 7, 1.6, -0.9, A.mix(red, L.paper, 0.5));
+        } else if (kind === 'stand') {
+          P.cast(b, P.blobPts(18, 29.5, 13, 2, 3, 8, 0.1), 0.6, { seed: 3, soft: true, rag: 0.8, amp: 0.3 });
+          P.dry(b, [6.5, 12, 6.5, 21], 1.8, WD[1], { seed: 4, den: 'full', amp: 0.2 }); P.dry(b, [25.5, 12, 25.5, 21], 1.8, WD[1], { seed: 5, den: 'full', amp: 0.2 });
+          cut([4.5, 29, 4.5, 19.5, 27.5, 19.5, 27.5, 29], WD[0], 6); cut([20, 29, 20, 19.5, 27.5, 19.5, 27.5, 29], WD[1], 7);
+          P.mark(b, 12, 21.2, 14, 1, 0, L.paper);
+          round(12, 17, 3, 2.7, L.lemon, 8, 0.4); round(18.5, 17.2, 2.7, 2.5, L.lemon, 9, 0.4);
+          cut([2.5, 13.5, 5.5, 4.5, 26.5, 4.5, 29.5, 13.5], L.paper, 10, 0.1);
+          [0, 2, 4].forEach(function (k) { cut([2.5 + k * 5.4, 13.5, 5.5 + k * 4.2, 4.5, 9.7 + k * 4.2, 4.5, 7.9 + k * 5.4, 13.5], k === 4 ? redD : red, 11 + k, 0.2); });
+        } else {
+          P.cast(b, P.blobPts(17, 26.5, 13.5, 2, 3, 8, 0.1), 0.6, { seed: 3, soft: true, rag: 0.8, amp: 0.3 });
+          cut([3, 23, 3, 9.5, 20, 9.5, 20, 23], L.lemon, 4); cut([20, 23, 20, 13, 25, 13, 29, 17.5, 29, 23], A.mix(L.lemon, L.lemonDeep, 0.45), 5);
+          cut([21.3, 14.5, 24.4, 14.5, 27, 17.6, 21.3, 17.6], L.sky, 6, 0);
+          cut([5.5, 19, 5.5, 13.5, 17, 13.5, 17, 19], L.paper, 7, 0); cut([5.5, 19, 5.5, 17, 17, 17, 17, 19], WD[0], 8, 0);
+          cut([2, 12.5, 2.6, 8, 21, 8, 21, 12.5], L.paper, 9, 0);
+          [0, 2, 4].forEach(function (k) { cut([2.3 + k * 3.8, 12.5, 2.8 + k * 3.8, 8, 6.6 + k * 3.8, 8, 6.1 + k * 3.8, 12.5], red, 10 + k, 0.1); });
+          [9, 23].forEach(function (x, k) { round(x, 23.5, 3.6, 3.6, L.umber, 15 + k); round(x, 23.5, 1.4, 1.4, L.stone, 17 + k); });
+        }
+      }, 3);
+      try { u = pinUrl[kind] = c.toDataURL('image/png'); } catch (e) { return SS.icon(kind); }
+    }
+    return '<img class="ico" alt="" draggable="false" src="' + u + '">';
+  }
   /** fit the map's canvas to its box and lay the baked island in it. On a map wide enough to read them, the town names are lettered
    *  by hand where the pins' labels sit, but for the towns in cv._show (',id,id,': the picked, current and destination towns, whose
    *  pins show their own label). cv._names says whether names were lettered. Returns true when it repainted */
@@ -1571,7 +1610,7 @@
       var st = SS.state;
       if (!call('truckUnlocked')) { refuse(card, why, 'Unlock ' + (loc ? loc.name : 'a bigger spot') + ' or sell ' + moneyShort(T.unlockLifetime) + ' in total first.'); return; }
       if (num(st.cash) + 1e-9 < cost) { refuse(card, why, 'You need ' + money(cost - num(st.cash)) + ' more.'); return; }
-      var ask = SS.UI && SS.UI.confirm ? SS.UI.confirm({ title: 'Buy the food truck?', text: 'It costs ' + money(cost) + '. You will have ' + money(num(st.cash) - cost) + ' left for the stand.', yes: 'Buy it', no: 'Not yet' }) : Promise.resolve(true);
+      var ask = SS.UI && SS.UI.confirm ? SS.UI.confirm({ title: 'Buy The Food Truck?', text: 'It costs ' + money(cost) + '. You will have ' + money(num(st.cash) - cost) + ' left for the stand.', yes: 'Buy it', no: 'Not yet' }) : Promise.resolve(true);
       Promise.resolve(ask).then(function (yes) {
         if (!yes) return;
         var r = call('buyTruck');
@@ -1612,12 +1651,12 @@
     var art = h('canvas', { class: 'camp-art', 'aria-hidden': 'true', style: 'position:absolute;inset:0;width:100%;height:100%;display:block' });
     map.prepend(art);
     var plan = map.querySelector('.camp-plan'), trips = map.querySelectorAll('.camp-trip');
-    var marker = h('span', { class: 'camp-marker', 'aria-hidden': 'true' }, h('span', { class: 'camp-marker-in', html: SS.icon('truck') }));
+    var marker = h('span', { class: 'camp-marker', 'aria-hidden': 'true' }, h('span', { class: 'camp-marker-in', html: pinArt('truck') }));
     var pins = {};
     D.cities.forEach(function (c) {
       var b = h('button', { class: 'camp-pin' + (c.id === 'home' ? ' is-home' : ''), type: 'button', style: 'left:' + (c.x * 100).toFixed(2) + '%;top:' + (c.y * 100).toFixed(2) + '%',
         onclick: function () { if (campSel !== c.id) { SS.sfx('click'); campSel = c.id; refresh(); } } },
-        h('span', { class: 'camp-pin-dot', html: SS.icon(c.id === 'home' ? 'stand' : 'pin') }), h('span', { class: 'camp-pin-l' }, c.name),
+        h('span', { class: 'camp-pin-dot', html: pinArt(c.id === 'home' ? 'stand' : 'pin') }), h('span', { class: 'camp-pin-l' }, c.name),
         h('span', { class: 'camp-pin-s', 'aria-hidden': 'true' }, initials(c.name)));   // the short tag a narrow map shows instead
       pins[c.id] = b; map.append(b);
     });
@@ -2207,12 +2246,12 @@
     return '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><defs>' +
       '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7cf"/><stop offset=".28" stop-color="#ffd94a"/><stop offset=".52" stop-color="#e9a400"/><stop offset=".7" stop-color="#ffe58a"/><stop offset="1" stop-color="#b97a00"/></linearGradient>' +
       '<linearGradient id="' + id + 'b" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe89a"/><stop offset=".45" stop-color="#f2b81c"/><stop offset="1" stop-color="#c98a00"/></linearGradient></defs>' +
-      '<polygon points="' + pts.join(' ') + '" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="3" stroke-linejoin="round"/>' +
+      '<polygon points="' + pts.join(' ') + '" fill="url(#' + id + 'a)" stroke="#8a5d10" stroke-width="3" stroke-linejoin="round"/>' +
       '<circle cx="50" cy="50" r="37.5" fill="url(#' + id + 'b)" stroke="#8a5a00" stroke-width="1.4"/>' +
       '<circle cx="50" cy="50" r="35" fill="none" stroke="#fff3b0" stroke-width=".9" stroke-dasharray="1.6 2.2" opacity=".9"/>' +
       rim(id + 't', 'M22 50a28 28 0 0 1 56 0', top) + rim(id + 'u', 'M15.5 50a34.5 34.5 0 0 0 69 0', bottom) +
-      '<circle cx="50" cy="50" r="22" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="2.6"/>' +
-      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="#1b1f3b">' + label + '</text>' +
+      '<circle cx="50" cy="50" r="22" fill="url(#' + id + 'a)" stroke="#8a5d10" stroke-width="2.6"/>' +
+      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="#5b3a2e">' + label + '</text>' +
       '<path d="M10.5 35.6Q17.2 17.2 35.6 10.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>' +   // on the outer ring, clear of the rim words
       '<path d="M37 36Q42 31 49 30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>';
   }
@@ -2223,7 +2262,7 @@
     if (!f.ready) { if (U && U.toast) U.toast(SS.state && SS.state.phase === 'day' ? 'Close up for the day first, then franchise.' : 'Reach Lemonade mogul in this town first.', 'info', 'franchise'); return false; }
     var seed = num(call('perkLevel', 'seed')) * num((D.byId(D.perks || [], 'seed') || {}).per);
     var ask = U && U.confirm ? U.confirm({
-      title: 'Franchise this stand?', icon: 'franchise', gold: true,
+      title: 'Franchise This Stand?', icon: 'franchise', gold: true,
       text: 'A franchisee takes over here for +' + int(f.zestNow) + ' Golden Zest, and Franchise #' + (num(f.number) + 1) + ' opens on day 1 in a fresh town with ' + moneyShort(D.startCash + seed) +
         '. You keep every look, your Zest and perks, Chapter 2 goals and career totals. Cash, stars, spots, upgrades, the truck and Chapter 1 goals start over.',
       yes: 'Franchise it', no: 'Not yet'
@@ -2402,9 +2441,8 @@
    * just drops the class); a small canvas draws Squeezy, the ribbon and the scissors on the same clock. */
   var cer = null;
   var CUT = 1.36;                                          // s: the snip
-  var TAILS = '<svg viewBox="0 0 100 70" aria-hidden="true"><g stroke="#1b1f3b" stroke-width="3" stroke-linejoin="round">' +
-    '<path d="M34 0 19 64l11-9 9 13 13-64z" fill="#ff4458"/><path d="M66 0l15 64-11-9-9 13-13-64z" fill="#e0304a"/></g>' +
-    '<path d="M36 6 26 50M64 6l10 44" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".45"/></svg>';
+  var TAILS = '<svg viewBox="0 0 100 70" aria-hidden="true"><path d="M34 0 19 64l11-9 9 13 13-64z" fill="#e9765c"/><path d="M66 0l15 64-11-9-9 13-13-64z" fill="#a63d2a"/>' +
+    '<path d="M36 6 26 50" stroke="#fbf4e6" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="12 5 6 8" opacity=".6"/></svg>';
   function ceremony(p) {
     var host = document.getElementById('ui');
     if (!host) return;
@@ -2423,7 +2461,7 @@
     var cert = h('div', { class: 'fc-cert' },
       h('span', { class: 'fc-seal' }, h('span', { class: 'fc-tails', html: TAILS }), h('span', { class: 'fc-seal-in', html: sealSvg(n, 'FRANCHISE', 'SQUEEZE ST') }),
         h('i', { class: 'fc-glint' }), h('i', { class: 'fc-ring' })),
-      h('span', { class: 'label fc-kicker' }, 'Grand opening'),
+      h('span', { class: 'label fc-kicker' }, 'Grand Opening'),
       h('h2', { class: 'display fc-title' }, 'Franchise #' + int(n)),
       h('p', { class: 'fc-zest' }, I('zest', 'fc-zest-ico'), zestN, h('span', { class: 'fc-zest-l' }, 'Golden Zest', h('small', { class: 'num' }, int(bal) + ' to spend'))),
       h('p', { class: 'fc-sub' }, 'A fresh town, ' + cash + ' in the till and ' + stars + ' stars. Everything you wear comes along.'));
@@ -2532,54 +2570,94 @@
     return n * (x -= 2.625 / d) * x + 0.984375;
   }
   function seg(t, a, b) { return SS.clamp((t - a) / (b - a), 0, 1); }
-  var INK = '#1b1f3b';
-  /** polished gold along a line; made once per canvas and reused every frame (the art contract: no gradients built per frame) */
-  function goldFill(g, x0, y0, x1, y1) {
-    var m = g._gold || (g._gold = {}), k = x0 + ',' + y0 + ',' + x1 + ',' + y1, gr = m[k];
-    if (gr) return gr;
-    gr = m[k] = g.createLinearGradient(x0, y0, x1, y1);
-    gr.addColorStop(0, '#fff7cf'); gr.addColorStop(0.3, '#ffd94a'); gr.addColorStop(0.55, '#e9a400'); gr.addColorStop(0.75, '#ffe58a'); gr.addColorStop(1, '#b97a00');
-    return gr;
+  /* THE CEREMONY IN GOUACHE: flat opaque paint, a violet shade, no outline. What stands still (floor, carpet, posts, podium) and
+   * what only turns (the bow, one scissor half) is baked once per canvas with SS.Paint at 3 px a unit; a frame only lays those
+   * down and strokes the ribbon. */
+  function cerPal() {
+    var A = SS.ART, L = A.pal, m = A.mix;
+    return { r0: L.coral, r1: m(L.coral, L.coralDeep, 0.5), r2: L.coralDeep, rl: m(L.coral, L.paper, 0.45), g0: L.gold, g1: m(L.gold, L.goldDeep, 0.45), gl: L.goldPale,
+      floor: m(L.grape, L.goldPale, 0.6), sh: 'rgba(70,52,96,.34)', paper: L.paper };
+  }
+  function cerBake(w, ht, ox, oy, fn, px) {
+    var c = document.createElement('canvas'), P = SS.Paint, Z = 3, b;
+    c.width = w * Z; c.height = ht * Z;
+    if (!P || !P.begin || !SS.ART || !c.getContext) return c;
+    b = c.getContext('2d'); b.setTransform(Z, 0, 0, Z, ox * Z, oy * Z); b.lineJoin = 'round'; b.lineCap = 'round';
+    P.begin(b, Z, 0, px || 2); fn(b, P, cerPal()); P.end();
+    return c;
+  }
+  /** the floor's pool of light, the carpet, the two posts and the podium with "#N" lettered on its front */
+  function stageArt(g, n) {
+    if (g._stage && g._stage._n === n) return g._stage;
+    var A = { x: 58, y: 206 }, B = { x: 342, y: 206 }, floor = 262;
+    g._stage = cerBake(400, 300, 0, 0, function (b, P, C) {
+      P.paint(b, P.blobPts(200, 260, 190, 38, 5, 28, 0.03), C.floor, { seed: 5, rag: 1, soft: true, tracks: 0.5, dir: 0.05, amp: 0.4 });
+      P.paint(b, [160, 236, 240, 236, 300, 300, 100, 300], C.r1, { seed: 7, rag: 1, tracks: 0.35, dir: 1.57, amp: 0.5 });
+      P.dry(b, [167, 240, 111, 300], 2.4, C.g0, { seed: 8, den: 'full', amp: 0.3 }); P.dry(b, [233, 240, 289, 300], 2.4, C.g0, { seed: 9, den: 'full', amp: 0.3 });
+      [A, B].forEach(function (p, k) {
+        P.cast(b, P.blobPts(p.x + 7, floor + 3, 22, 5.5, 11 + k, 10, 0.1), 0.5, { seed: 11 + k, soft: true, mul: true, rag: 1.5 });
+        P.paint(b, P.blobPts(p.x, floor - 2, 18, 6, 13 + k, 10, 0.05), C.g0, { seed: 13 + k, soft: true, ragPx: 0.7, tracks: 0.2, turn: 0.5, amp: 0.3 });
+        P.paint(b, [p.x - 5.5, floor - 3, p.x - 5.5, p.y + 5, p.x + 5.5, p.y + 5, p.x + 5.5, floor - 3], C.g0, { seed: 15 + k, ragPx: 0.7, tracks: 0.25, dir: 1.57, amp: 0.3 });
+        P.paint(b, [p.x + 1.5, floor - 3, p.x + 1.5, p.y + 5, p.x + 5.5, p.y + 5, p.x + 5.5, floor - 3], C.g1, { seed: 17 + k, ragPx: 0.5, tracks: 0, amp: 0.3 });
+        P.paint(b, P.blobPts(p.x, p.y, 11, 11, 19 + k, 12, 0.04), C.g0, { seed: 19 + k, soft: true, ragPx: 0.7, tracks: 0.2, turn: 0.5, shade: C.g1, amp: 0.3 });
+        P.mark(b, p.x - 3.5, p.y - 4, 8, 2.2, -0.7, C.gl); P.mark(b, p.x - 3, p.y + 40, 30, 1.2, 1.57, C.gl);
+      });
+      P.paint(b, [130, 254, 130, 213, 246, 213, 246, 254], C.r1, { seed: 23, ragPx: 0.8, tracks: 0.5, dir: 1.57, amp: 0.5 });
+      P.paint(b, [212, 254, 212, 213, 246, 213, 246, 254], C.r2, { seed: 24, ragPx: 0.6, tracks: 0.4, dir: 1.57, amp: 0.4 });
+      P.paint(b, [126, 216, 126.5, 205, 250, 205, 249.5, 216], C.r0, { seed: 25, ragPx: 0.8, tracks: 0.3, amp: 0.5 });
+      P.mark(b, 176, 208, 80, 1.4, 0.01, C.rl);
+      P.dry(b, [132, 220.5, 244, 220.5], 3, C.g0, { seed: 26, den: 'full', amp: 0.3 }); P.dry(b, [132, 249, 244, 249], 2.4, C.g0, { seed: 27, den: 'full', amp: 0.3 });
+      /* "#N" by hand: the lettering has no hash sign, so it is four strokes of the same brush */
+      var str = String(int(n || 1)), sz = 19, hw = sz * 0.62, x = 188 - (hw + sz * 0.2 + P.textW(str, sz)) / 2, y = 243;
+      [[C.r2, 1.3, 1.6], [C.gl, 0, 0]].forEach(function (q) {
+        [[0.3, 0, 0.14, 1], [0.76, 0, 0.6, 1], [0.04, 0.34, 0.98, 0.34], [0, 0.7, 0.92, 0.7]].forEach(function (l, k) {
+          P.dry(b, [x + l[0] * hw + q[1], y - sz + l[1] * sz + q[2], x + l[2] * hw + q[1], y - sz + l[3] * sz + q[2]], sz * 0.17, q[0], { seed: 30 + k, den: 'full', amp: 0.2 });
+        });
+      });
+      P.text(b, str, x + hw + sz * 0.2, y, { size: sz, fill: C.gl, block: C.r2, bold: 0.19, seed: 33 });
+    });
+    g._stage._n = n;
+    return g._stage;
+  }
+  /** the bow, its knot at (40, 34) of an 80 x 76 sprite */
+  function bowArt(g) {
+    return g._bow || (g._bow = cerBake(80, 76, 40, 34, function (b, P, C) {
+      [-1, 1].forEach(function (s, k) {
+        P.paint(b, [s * 3, 4, s * 14, 34, s * 8, 30, s * 5, 36, 0, 6], C.r2, { seed: 40 + k, ragPx: 0.7, tracks: 0.3, amp: 0.4 });
+        P.paint(b, [0, 0, s * 6, -13, s * 16, -19, s * 28, -16, s * 32, -4, s * 30, 9, s * 20, 15, s * 8, 10], k ? C.r1 : C.r0, { seed: 42 + k, ragPx: 0.7, tracks: 0.35, dir: s * 0.5, amp: 0.35 });
+        P.paint(b, [s * 8, 0, s * 14, -9, s * 23, -9, s * 25, -1, s * 20, 6, s * 13, 5], C.r2, { seed: 46 + k, soft: true, ragPx: 0.5, tracks: 0.2, amp: 0.25 });
+        P.mark(b, s * 19, -14.5, 13, 2, s * 0.2, C.rl);
+      });
+      P.paint(b, P.blobPts(0, 0, 8, 8, 44, 10, 0.05), C.r0, { seed: 44, soft: true, ragPx: 0.6, tracks: 0.2, turn: 0.5, shade: C.r2, amp: 0.3 });
+      P.mark(b, -2.5, -3, 6, 1.8, -0.6, C.rl);
+    }));
+  }
+  /** one half of the scissors (handle loop, shank, gold blade), its pivot at (64, 18) of a 164 x 44 sprite */
+  function bladeArt(g) {
+    return g._blade || (g._blade = cerBake(164, 44, 64, 18, function (b, P, C) {
+      P.dry(b, [-4, 0, -31, 3.5], 8.5, C.r0, { seed: 50, den: 'full', amp: 0.2 });
+      P.paint(b, P.blobPts(-44, 9, 19.5, 15.5, 51, 14, 0.03), C.r0, { seed: 51, soft: true, ragPx: 0.7, tracks: 0.3, turn: 0.35, shade: C.r2, amp: 0.3 });
+      b.save(); b.globalCompositeOperation = 'destination-out'; b.translate(-44, 9); b.rotate(-0.25); b.beginPath(); b.ellipse(0, 0, 10.5, 6.6, 0, 0, Math.PI * 2); b.fill(); b.restore();
+      P.mark(b, -50, -1.5, 16, 2, -0.15, C.rl);
+      P.paint(b, [-8, -7, 40, -7.6, 92, -1, 88, 3, 40, 5.6, -8, 6], C.g0, { seed: 52, ragPx: 0.6, tracks: 0.25, amp: 0.3 });
+      P.paint(b, [-8, 1.5, 40, 1.2, 90, 1, 88, 3, 40, 5.6, -8, 6], C.g1, { seed: 53, ragPx: 0.4, tracks: 0, amp: 0.2 });
+      P.mark(b, 40, -4.2, 68, 1.5, 0.03, C.gl);
+    }));
   }
   /** t: the ceremony clock (99 = the final pose); idle: a clock that keeps running for the little loops after it; n: the franchise number */
   function drawStage(g, t, idle, n) {
     var A = { x: 58, y: 206 }, B = { x: 342, y: 206 }, C = { x: 200, y: 246 }, uc = 0.7;   // ribbon: post tops, sag control, cut point (bezier t)
-    var floor = 262;
-    /* light pool and red carpet */
-    var pool = g._pool;
-    if (!pool) { pool = g._pool = g.createRadialGradient(200, 258, 10, 200, 258, 190); pool.addColorStop(0, 'rgba(255,226,122,.55)'); pool.addColorStop(1, 'rgba(255,226,122,0)'); }
-    g.fillStyle = pool; g.beginPath(); g.ellipse(200, 258, 190, 42, 0, 0, Math.PI * 2); g.fill();
+    var floor = 262, K = cerPal();
     g.lineJoin = 'round'; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(160, 236); g.lineTo(240, 236); g.lineTo(300, 300); g.lineTo(100, 300); g.closePath();
-    g.fillStyle = '#d8283a'; g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
-    g.strokeStyle = '#ffd94a'; g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(167, 240); g.lineTo(111, 300); g.moveTo(233, 240); g.lineTo(289, 300); g.stroke();
-    /* posts */
-    [A, B].forEach(function (p) {
-      g.fillStyle = 'rgba(27,31,59,.28)'; g.beginPath(); g.ellipse(p.x, floor + 3, 22, 6, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = goldFill(g, p.x - 16, 0, p.x + 16, 0); g.strokeStyle = INK; g.lineWidth = 3;
-      g.beginPath(); g.ellipse(p.x, floor - 2, 18, 6, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.beginPath(); g.rect(p.x - 6, p.y + 6, 12, floor - p.y - 8); g.fill(); g.stroke();
-      g.beginPath(); g.arc(p.x, p.y, 11, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x - 3, p.y - 3, 5, Math.PI * 1.05, Math.PI * 1.6); g.stroke();
-    });
-    /* Squeezy: anticipation squat, a stretchy hop on the snip, a squashy landing, then a happy bob */
-    /* the podium Squeezy stands on, "#N" on its front (the ribbon hides it until the snip) */
-    var pg = g._pod;
-    if (!pg) { pg = g._pod = g.createLinearGradient(0, 214, 0, 254); pg.addColorStop(0, '#e7395a'); pg.addColorStop(1, '#a3102a'); }
-    g.lineWidth = 3; g.strokeStyle = INK;
-    g.fillStyle = pg; g.beginPath(); g.roundRect ? g.roundRect(130, 213, 116, 41, 6) : g.rect(130, 213, 116, 41); g.fill(); g.stroke();
-    g.fillStyle = '#ff6b7f'; g.beginPath(); g.roundRect ? g.roundRect(126, 205, 124, 11, 5) : g.rect(126, 205, 124, 11); g.fill(); g.stroke();
-    g.fillStyle = goldFill(g, 130, 0, 246, 0); g.fillRect(132, 218, 112, 4); g.fillRect(132, 247, 112, 3);
-    g.font = '400 24px "Bagel Fat One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = 5; g.strokeText('#' + int(n || 1), 188, 235); g.fillStyle = goldFill(g, 170, 222, 206, 248); g.fillText('#' + int(n || 1), 188, 235);
+    g.drawImage(stageArt(g, n), 0, 0, 400, 300);
+    /* Squeezy: anticipation squat, a stretchy hop on the snip, a squashy landing, then a happy bob (he stands on the podium) */
     var S = 150, sx = 1, sy = 1, hop = 0, rot = 0, cx = 188, feet = 208;
     if (t < 1.06) { sy = 1 + 0.025 * Math.sin(t * 5); sx = 2 - sy; }
     else if (t < CUT) { var a = SS.ease.inOutCubic(seg(t, 1.06, CUT)); sy = 1 - 0.13 * a; sx = 1 + 0.09 * a; rot = -0.06 * a; }
     else if (t < 1.7) { var b = seg(t, CUT, 1.7); hop = 26 * Math.sin(b * Math.PI); sy = 0.87 + 0.3 * Math.sin(Math.min(1, b * 2.2) * Math.PI * 0.5) - 0.12 * b; sx = 2 - sy; rot = 0.08 * Math.sin(b * Math.PI); }
     else if (t < 2.15) { var c = seg(t, 1.7, 2.15); sy = 1 - 0.14 * Math.sin(c * Math.PI) * (1 - c); sx = 2 - sy; }
     else { var k = idle - 2.15; sy = 1 + 0.02 * Math.sin(k * 4.2); sx = 2 - sy; rot = 0.05 * Math.sin(k * 2.1); }
-    g.fillStyle = 'rgba(27,31,59,.3)'; g.beginPath(); g.ellipse(cx, feet + 2, 54 * (1 - hop / 90), 9 * (1 - hop / 90), 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = K.sh; g.beginPath(); g.ellipse(cx, feet + 2, 54 * (1 - hop / 90), 9 * (1 - hop / 90), 0, 0, Math.PI * 2); g.fill();
     /* he talks through the build-up, cheers as the ribbon falls and ends standing proud; a pose still loading keeps the last one */
     var M = SS.Mascot, pose = t < CUT ? 'talk' : t < 2.7 ? 'cheer' : 'proud';
     if (M && M.draw) {
@@ -2590,21 +2668,14 @@
     /* the ribbon: whole until the snip, then each half drops from its post and settles on the carpet */
     function q(p0, p1, p2, u) { var v = 1 - u; return { x: v * v * p0.x + 2 * v * u * p1.x + u * u * p2.x, y: v * v * p0.y + 2 * v * u * p1.y + u * u * p2.y }; }
     function lerpP(p, r, k) { return { x: SS.lerp(p.x, r.x, k), y: SS.lerp(p.y, r.y, k) }; }
-    function ribbon(p0, p1, p2) {
-      [[17, INK], [12, '#b5162f'], [8, '#ff4458']].forEach(function (w) { g.lineWidth = w[0]; g.strokeStyle = w[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(p0.x, p0.y); g.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y); g.stroke(); });
-      g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.moveTo(p0.x, p0.y - 3); g.quadraticCurveTo(p1.x, p1.y - 3, p2.x, p2.y - 3); g.stroke();
-    }
-    function bow(p, spin) {
-      g.save(); g.translate(p.x, p.y); g.rotate(spin);
-      g.lineWidth = 3; g.strokeStyle = INK;
-      [[-1, -0.35], [1, 0.35]].forEach(function (s) {
-        g.fillStyle = '#ff4458'; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(s[0] * 10, -26, s[0] * 34, -18, s[0] * 30, 0); g.bezierCurveTo(s[0] * 34, 16, s[0] * 10, 22, 0, 0); g.fill(); g.stroke();
-        g.fillStyle = '#b5162f'; g.beginPath(); g.moveTo(s[0] * 3, 4); g.lineTo(s[0] * 14, 34); g.lineTo(s[0] * 8, 30); g.lineTo(s[0] * 5, 36); g.lineTo(0, 6); g.closePath(); g.fill(); g.stroke();
+    function ribbon(p0, p1, p2) {                           // the shade below, the red over it, a broken pale touch along the top
+      [[12, K.r2, 2, 0], [10.5, K.r0, 0, 0], [1.8, K.rl, -3, 1]].forEach(function (w) {
+        g.lineWidth = w[0]; g.strokeStyle = w[1]; g.lineCap = 'butt'; g.setLineDash(w[3] ? [15, 6, 7, 9] : []);
+        g.beginPath(); g.moveTo(p0.x, p0.y + w[2]); g.quadraticCurveTo(p1.x, p1.y + w[2], p2.x, p2.y + w[2]); g.stroke();
       });
-      g.fillStyle = '#ff4458'; g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.beginPath(); g.arc(-2, -2, 3.5, Math.PI, Math.PI * 1.6); g.stroke();
-      g.restore();
+      g.setLineDash([]);
     }
+    function bow(p, spin) { g.save(); g.translate(p.x, p.y); g.rotate(spin); g.drawImage(bowArt(g), -40, -34, 80, 76); g.restore(); }
     var cut = q(A, C, B, uc);
     if (t < CUT) {
       ribbon(A, C, B);
@@ -2633,33 +2704,20 @@
     if (fs > 0 && fs < 1) {
       var r = 34 * Math.sin(fs * Math.PI);
       g.save(); g.translate(cut.x, cut.y); g.rotate(fs * 0.8);
-      g.fillStyle = '#fffbe0'; g.strokeStyle = INK; g.lineWidth = 2.5;
+      g.fillStyle = K.paper;
       g.beginPath();
       for (var i = 0; i < 8; i++) { var rr = i % 2 ? r * 0.28 : r, aa = i / 8 * Math.PI * 2; g.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr); }
-      g.closePath(); g.fill(); g.stroke(); g.restore();
+      g.closePath(); g.fill(); g.restore();
     }
   }
   /** scissors at their pivot, pointing along ang; open = half the angle between the blades */
   function scissors(g, x, y, ang, open) {
+    var K = cerPal(), art = bladeArt(g);
     g.save(); g.translate(x, y); g.rotate(ang);
-    g.lineJoin = 'round'; g.lineCap = 'round';
-    [1, -1].forEach(function (side) {
-      g.save(); g.scale(1, side); g.rotate(-open);
-      /* handle loop (an ink ring with a red ring inside) and the shank */
-      g.strokeStyle = INK; g.lineWidth = 15; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-30, 3); g.stroke();
-      g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = '#ff4458'; g.lineWidth = 8.5; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-30, 3); g.stroke();
-      g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, Math.PI * 1.1, Math.PI * 1.55); g.stroke();
-      /* the blade: polished gold with a bright edge */
-      g.fillStyle = goldFill(g, 0, -8, 0, 8); g.strokeStyle = INK; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(-8, -7); g.quadraticCurveTo(40, -8, 92, -1); g.lineTo(88, 3); g.quadraticCurveTo(40, 6, -8, 6); g.closePath(); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(6, -3.5); g.quadraticCurveTo(42, -4.5, 76, -1.5); g.stroke();
-      g.restore();
-    });
-    g.fillStyle = goldFill(g, -6, -6, 6, 6); g.strokeStyle = INK; g.lineWidth = 2.5;
-    g.beginPath(); g.arc(0, 0, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = INK; g.beginPath(); g.arc(0, 0, 2, 0, Math.PI * 2); g.fill();
+    [1, -1].forEach(function (side) { g.save(); g.scale(1, side); g.rotate(-open); g.drawImage(art, -64, -18, 164, 44); g.restore(); });
+    g.fillStyle = K.g1; g.beginPath(); g.arc(0.6, 0.8, 6.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = K.g0; g.beginPath(); g.arc(0, 0, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = K.gl; g.beginPath(); g.arc(-1.5, -1.8, 1.8, 0, Math.PI * 2); g.fill();
     g.restore();
   }
 
