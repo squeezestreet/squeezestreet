@@ -127,8 +127,9 @@
     hud.repStars = h('span', { class: 'hud-rep-full', html: SS.starsHTML(0) });
     hud.repOn = hud.repStars.querySelector('.stars-on');
     hud.repNum = h('b', { class: 'num' }, '0.0');
-    hud.rep = h('div', { class: 'hud-seg hud-rep', id: 'hud-rep', role: 'img', title: 'Your reputation' },
-      hud.repStars, h('span', { class: 'hud-rep-one', html: SS.icon('star') }), hud.repNum);
+    // #hud-rep is where js/fx.js lands a review's star: on the stars, never on the number beside them
+    hud.rep = h('div', { class: 'hud-seg hud-rep', role: 'img', title: 'Your reputation' },
+      h('span', { class: 'hud-rep-stars', id: 'hud-rep' }, hud.repStars, h('span', { class: 'hud-rep-one', html: SS.icon('star') })), hud.repNum);
     hud.cash = h('span', { class: 'hud-cash-num display num', id: 'hud-cash' }, SS.fmtMoney(0));
     hud.cashSeg = h('div', { class: 'hud-seg hud-cash', title: 'Cash' }, ico('coin'), h('span', { class: 'hud-sr' }, 'Cash '), hud.cash);
     hud.stats = h('div', { class: 'hud-bar hud-stats' }, hud.rep, hud.cashSeg);
@@ -1075,6 +1076,7 @@
   var PHONE = window.matchMedia ? window.matchMedia('(max-width: 520px), (max-height: 480px)') : { matches: false };
   var toasts = [], toastLive = null, bannerQ = [], bannerLive = null, bannerEl = null, bannerGen = 0, calmHeld = false;
 
+  function sameSay(a, b) { var n = function (v) { return String(v || '').replace(/^(Next|Empire): /, '').replace(/\.$/, '').toLowerCase(); }; return n(a) === n(b); }
   /** Who gets to talk. Runs every frame and whenever a message comes or goes; only touches the page when the answer changed. */
   function calm() {
     if (!R.banner || !bar.hint) return;
@@ -1099,6 +1101,9 @@
     if (one && news && kind !== 'par' && !(kind === 'hint' && dv.fm >= 2)) kind = '';
     if (bannerLive && (held || urgent)) benchBanner();
     coach.out = !!coach.el && !held && kind !== 'coach';      // (behind a card or a pause it is simply waiting, not outranked: it is back the moment they close)
+    // the goal pill steps back while a coach tip says the same thing ('Ring the bell to call people over')
+    var echo = kind === 'coach' && !!cs && !bar.goal.hidden && sameSay(cs.text, bar.goalText.textContent);
+    if (echo !== !!bar.echo) { bar.echo = echo; bar.goal.classList.toggle('is-echo', echo); }
     show(bar.hint, kind === 'hint');
     show(bar.par, kind === 'par');
     if (toastLive && (kind !== 'toast' || toastLive !== t)) dropToast(toastLive, now - toastLive.t0 < 1200);     // cut short before it could be read: it gets another turn
@@ -1645,14 +1650,13 @@
   function buildTitle() {
     // the mascot logo (js/logo.js): both cuts are in the page, css/ui.css shows the wide one on short screens and animates both
     var logo = h('h1', { class: 'title-logo display', 'aria-label': 'Squeeze Street' });
-    if (SS.LOGO) logo.innerHTML = SS.LOGO.stacked + SS.LOGO.horizontal; else logo.textContent = 'Squeeze Street';
-    logo.prepend(h('i', { class: 'title-rays', 'aria-hidden': 'true' }));     // a slow sunburst behind Squeezy lifts the logo off the street
-    logo.addEventListener('click', squeezeLogo);
+    if (SS.LOGO) logo.innerHTML = SS.LOGO.stacked + SS.LOGO.horizontal + (SS.LOGO.glint || ''); else logo.textContent = 'Squeeze Street';
     // the entrance plays once per showing: when it ends or is cut short (lg-grin is its last beat) css/ui.css drops it,
     // so a layout switch or turning Reduce motion off shows the logo at rest instead of replaying it
     var settle = function (e) { if (e.animationName === 'lg-grin') R.title.classList.add('lg-done'); };
     R.title.addEventListener('animationend', settle);
     R.title.addEventListener('animationcancel', settle);
+    document.addEventListener('visibilitychange', function () { R.title.classList.toggle('is-away', document.hidden); });   // his idle sway and glint rest with the tab
     ttl.actions = h('div', { class: 'title-actions' });
     ttl.snd = btn('btn btn--icon', null, toggleSound);
     R.title.replaceChildren(
@@ -1661,35 +1665,6 @@
       h('p', { class: 'title-tag' }, 'Squeeze one stand into a lemonade empire.'),
       ttl.badge = h('p', { class: 'title-badge', hidden: true }),
       ttl.actions);
-  }
-  /** tapping the lemon (decorative, so not a button): a squish, a wink, a leaf flick and a spray of juice.
-   *  Each targets an outer group that runs only the CSS entrance, never one running an idle loop (see css/ui.css),
-   *  so a tap waits until the entrance and the last squeeze are over: starting now would snap those groups back. */
-  var SQUISH = [{ transform: 'scale(1, 1)' }, { transform: 'scale(1.2, .78)', offset: 0.2 }, { transform: 'scale(.9, 1.12)', offset: 0.48 },
-    { transform: 'scale(1.05, .96)', offset: 0.74 }, { transform: 'scale(1, 1)' }];
-  var FLICK = [{ transform: 'rotate(0deg)' }, { transform: 'rotate(-16deg)', offset: 0.22 }, { transform: 'rotate(11deg)', offset: 0.5 }, { transform: 'rotate(-4deg)', offset: 0.76 }, { transform: 'rotate(0deg)' }];
-  var WINK = [{ transform: 'scale(1, 1)' }, { transform: 'scale(1, .06)', offset: 0.16 }, { transform: 'scale(1, .06)', offset: 0.62 }, { transform: 'scale(1, 1)' }];
-  var LID = [{ opacity: 0 }, { opacity: 0, offset: 0.1 }, { opacity: 1, offset: 0.16 }, { opacity: 1, offset: 0.62 }, { opacity: 0, offset: 0.7 }, { opacity: 0 }];   // the closed lid, in step with WINK
-  var BROW_DIP = [{ transform: 'translateY(0)' }, { transform: 'translateY(9px)', offset: 0.16 }, { transform: 'translateY(9px)', offset: 0.62 }, { transform: 'translateY(0)' }];
-  var GRIN = [{ transform: 'scale(1)' }, { transform: 'scale(1.16)', offset: 0.3 }, { transform: 'scale(1)' }];
-  function squeezeLogo(e) {
-    var mark = e.target && e.target.closest ? e.target.closest('.lg-mark') : null, svg = mark && mark.ownerSVGElement;
-    if (!svg) return;
-    var q = function (s) { return svg.querySelector(s); }, leaves = [].slice.call(svg.querySelectorAll('.lg-leaf'));
-    var eye = q('.lg-eye--r'), brow = q('.lg-brow--r'), grin = q('.lg-grin');
-    if ([mark, eye, brow, grin].concat(leaves).some(function (el) { return el && el.getAnimations && el.getAnimations().length; })) return;
-    SS.sfx('squish');
-    if (SS.reduced()) return;
-    anim(mark, SQUISH, 560);
-    leaves.forEach(function (el) { anim(el, FLICK, 760); });
-    anim(eye, WINK, 640);
-    anim(q('.lg-wink'), LID, 640);
-    anim(brow, BROW_DIP, 640);
-    anim(grin, GRIN, 560);
-    var FX = SS.FX, cv = document.getElementById('fx'), body = q('.lg-body');
-    if (!FX || !FX.burst || !cv || !body) return;
-    var r = body.getBoundingClientRect(), c = cv.getBoundingClientRect(), x = r.left + r.width / 2 - c.left, y = r.top + r.height * 0.4 - c.top;
-    try { FX.burst('drop', x, y, { count: 12, power: 1.2 }); FX.burst('slice', x, y, { count: 3 }); FX.burst('spark', x, y, { count: 6 }); } catch (err) { warn('FX.burst', err); }
   }
   function refreshTitle() {
     if (!ttl.actions) return;
