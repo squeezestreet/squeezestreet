@@ -105,6 +105,7 @@
 
 .hud-stats { position: relative; margin-left: auto; }
 .hud-rep { gap: 7px; }
+.hud-rep-stars { display: inline-flex; align-items: center; }
 .hud-rep-full { display: inline-flex; font-size: 1.05rem; }
 .hud-rep-one { display: none; }
 .hud-cash { gap: 7px; }
@@ -166,6 +167,7 @@
   .hud-menu-btn { display: inline-flex; }
   .hud-rep-full { display: none; }
   .hud-rep-one { display: inline-flex; }
+  .hud-rep-stars { margin-left: -20px; padding-left: 20px; }   /* a review's star lands on the left of the one star, so its ring stays off the number */
   .hud-wx-tag { display: none; }
   .hud-seg { padding: 0 10px; }
   .hud-clock { padding: 0 16px 0 10px; gap: 10px; }
@@ -175,6 +177,7 @@
 @media (min-width: 900px) and (max-width: 1199px) {
   #hud.has-deals .hud-btns, #hud.has-deals .hud-rep-full, #hud.has-deals .hud-wx-tag { display: none; }
   #hud.has-deals .hud-menu-btn, #hud.has-deals .hud-rep-one { display: inline-flex; }
+  #hud.has-deals .hud-rep-stars { margin-left: -20px; padding-left: 20px; }
   .hud-deals-face .ico { width: 30px; height: 30px; }
   .hud-deals-boost { width: 22px; height: 22px; margin-left: -10px; }
   .hud-deals-boost .ico { width: 15px; height: 15px; }
@@ -345,6 +348,7 @@
 #daybar .daybar-panel { padding-top: 15px; }   /* (the id: no layout below may take the room back. Every padding of the board is 1 px under the old one: the ring is that much wider than the old line was drawn, so no box moved) */
 .daybar-float { bottom: calc(100% + 20px); }
 .daybar-goal { position: absolute; left: 14px; top: 0; max-width: calc(100% - 28px); min-height: 24px; padding: 1px 10px 1px 5px; gap: 4px; font-size: var(--fs-xs); background: var(--paper); border-color: var(--ring); transform: translateY(-50%) rotate(-.6deg); pointer-events: none; animation: ss-fade-in var(--t-base) var(--ease-out) backwards; }
+.daybar-goal.is-echo { visibility: hidden; }   /* a coach tip is saying the same words (ui.js calm()) */
 .daybar-goal .ico { width: 1.4em; height: 1.4em; vertical-align: 0; }
 .daybar-goal-text { overflow: hidden; text-overflow: ellipsis; }
 /* the tip pot: tips wait here all day (a Snatcher takes from it, never from cash) and are poured into cash at closing.
@@ -650,13 +654,22 @@
 /* The logo is painted: js/logo.js bakes Squeezy over a paper sign board and a coral card into one canvas per cut (the
    wide one on short screens), in the street's own gouache. Nothing glows behind it and nothing turns. It drops in once per
    showing, like a sign being hung (lg-grin; when that ends ui.js adds #title.lg-done, which drops the entrance, so a layout
-   switch does not replay it). Tapping Squeezy is js/screens.js squeezeLogo(). Reduced motion: no animation (end of file). */
+   switch does not replay it). After that the whole sign sways a little on its pins and his lenses twinkle now and then: both
+   on the <h1>, never on the canvas (squeezeLogo() will not start while the canvas runs an animation), both stopped while the tab
+   is hidden. Tapping Squeezy is js/screens.js squeezeLogo(). Reduced motion: no animation (end of file). */
 .title-logo { position: relative; flex: 0 1 min(50vh, calc((100vw - 32px) * 392 / 460), 560px); min-height: 150px; width: 100%; margin: 0; }
-.title-rays { display: none; }
 .lg { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; transform-origin: 50% 0; animation: lg-grin .9s cubic-bezier(.3, .9, .4, 1) .15s backwards; }
 .lg--h { display: none; }
 #title.is-leaving .lg { pointer-events: none; }
 #title.lg-done :is(.lg, .title-tag, .title-badge), #title.lg-done .title-actions > * { animation: none; }
+.title-logo { container-type: size; transform-origin: 50% 0; --lw: min(100cqw, 100cqh * 460 / 392); --u: calc(var(--lw) / 460); }
+#title.lg-done .title-logo { animation: lg-sway 7s ease-in-out infinite; }
+@keyframes lg-sway { 0%, 100% { transform: rotate(-.7deg); } 50% { transform: rotate(.7deg); } }
+/* the twinkle: one pale dash on each lens (the second is the first's hard shadow), placed in the picture's own units */
+.lg-glint { position: absolute; left: calc(50% - 46 * var(--u)); top: calc(50% - 108 * var(--u)); width: calc(15 * var(--u)); height: calc(3.4 * var(--u)); border-radius: 50%; background: var(--paper); box-shadow: calc(58.7 * var(--u)) calc(7.3 * var(--u)) 0 var(--paper); rotate: -11deg;   /* (the offset turns with the dash) */ opacity: 0; pointer-events: none; }
+#title.lg-done .lg-glint { animation: lg-glint 5.6s ease-in-out 1.6s infinite; }
+@keyframes lg-glint { 0%, 86%, 100% { opacity: 0; transform: translateX(calc(-4 * var(--u))) scaleX(.3); } 91% { opacity: .95; transform: none; } 96% { opacity: 0; transform: translateX(calc(7 * var(--u))) scaleX(.5); } }
+#title.is-away :is(.title-logo, .lg-glint) { animation-play-state: paused; }
 @keyframes lg-grin {
   0% { opacity: 0; transform: translateY(-70%) rotate(-5deg); }
   18% { opacity: 1; }
@@ -686,6 +699,8 @@
   .title-logo { flex-basis: min(56vh, calc((100vw - 32px) * 230 / 660), 280px); min-height: 110px; }
   .lg--s { display: none; }
   .lg--h { display: block; }
+  .title-logo { --lw: min(100cqw, 100cqh * 660 / 230); --u: calc(var(--lw) / 660); }
+  .lg-glint { left: calc(50% + 183 * var(--u)); top: calc(50% - 7 * var(--u)); scale: .92; }
   .title-tag { padding: 4px 14px; font-size: var(--fs-sm); }
   .title-actions { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s3); width: auto; max-width: 100%; margin-top: 0; }
   .title-play { min-height: 56px; font-size: var(--fs-lg); }
@@ -914,5 +929,5 @@
 /* ====================================================================== *
  * Reduced motion: no loops, and nothing that would wait out an animation's delay (zeroed durations still hold their delays)
  * ====================================================================== */
-#game.reduced :is(.hud-delta, .lg, .lg *, .title-tag, .title-badge, .title-actions > *, .title-play::after, .title-rays::before, .title-rays::after, .win-hero, .win-stat, .win-ch2, .legend-twinkle, .sq, .sq::after, .res-sq, .banner-chip, .banner-badge, .banner-reward, .banner--goal::after, .toast-card-art, .daybar-par, .daybar-par .ico, .daybar-bell::before, .daybar-bell .ico, .daybar-ring, .hud-clock-sun::before, .coach-ring) { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { :is(.hud-delta, .lg, .lg *, .title-tag, .title-badge, .title-actions > *, .title-play::after, .title-rays::before, .title-rays::after, .win-hero, .win-stat, .win-ch2, .legend-twinkle, .sq, .sq::after, .res-sq, .banner-chip, .banner-badge, .banner-reward, .banner--goal::after, .toast-card-art, .daybar-par, .daybar-par .ico, .daybar-bell::before, .daybar-bell .ico, .daybar-ring, .hud-clock-sun::before, .coach-ring, .boot-mark, .boot-bar > i) { animation: none !important; } }
+#game.reduced :is(.hud-delta, .lg, .title-tag, .title-badge, .title-actions > *, .title-play::after, .title-logo, .lg-glint, .win-hero, .win-stat, .win-ch2, .legend-twinkle, .sq, .sq::after, .res-sq, .banner-chip, .banner-badge, .banner-reward, .banner--goal::after, .toast-card-art, .daybar-par, .daybar-par .ico, .daybar-bell::before, .daybar-bell .ico, .daybar-ring, .hud-clock-sun::before, .coach-ring) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { :is(.hud-delta, .lg, .title-tag, .title-badge, .title-actions > *, .title-play::after, .title-logo, .lg-glint, .win-hero, .win-stat, .win-ch2, .legend-twinkle, .sq, .sq::after, .res-sq, .banner-chip, .banner-badge, .banner-reward, .banner--goal::after, .toast-card-art, .daybar-par, .daybar-par .ico, .daybar-bell::before, .daybar-bell .ico, .daybar-ring, .hud-clock-sun::before, .coach-ring, .boot-mark, .boot-bar > i) { animation: none !important; } }

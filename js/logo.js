@@ -13,7 +13,7 @@
   var CUT = { s: [460, 392, 232, 104, 1, 34, 170, 392, 104, 64, 150, 284, 252, 76, 46], h: [660, 230, 556, 122, 0.92, 26, 24, 420, 108, 66, 150, 140, 250, 72, 44] };
 
   function squeezy(g, P, A, cx, cy, s) {
-    var PAL = A.pal, p = [], i, a, c, sn, k, x, y, rot = -0.3, w;
+    var PAL = A.pal, p = [], i, a, c, sn, k, x, y, rot = -0.3, w, pl = A.mix(PAL.plum, PAL.indigo, 0.5);   // his dark features are deep plum, never near-black (as js/mascot.js)
     g.save(); g.translate(cx, cy); g.scale(s, s);
     // the leaf quiff, behind the stem end (up and to the right)
     w = P.paint(g, [58, -44, 66, -78, 92, -100, 118, -98, 112, -70, 92, -48, 70, -36], PAL.leaf, { seed: 11, rag: 1, amp: 0.8, tracks: 0.3, dir: -0.9, soft: true });
@@ -32,13 +32,13 @@
       g.globalAlpha = 1;
     }, true);
     // sunglasses down the nose: two cut lenses, a bridge, one glint each
-    P.dry(g, [-58, -17, -8, -19, 6, -22, 60, -26], 4.6, PAL.ink, { seed: 16, den: 'full' });
-    P.paint(g, [-52, -19, -9, -20, -8, -4, -17, 9, -40, 10, -51, -3], PAL.ink, { seed: 17, rag: 0, amp: 0.4, tracks: 0, soft: true });
-    P.paint(g, [7, -23, 51, -26, 52, -9, 43, 4, 20, 6, 8, -6], PAL.ink, { seed: 18, rag: 0, amp: 0.4, tracks: 0, soft: true });
+    P.dry(g, [-58, -17, -8, -19, 6, -22, 60, -26], 4.6, pl, { seed: 16, den: 'full' });
+    P.paint(g, [-52, -19, -9, -20, -8, -4, -17, 9, -40, 10, -51, -3], pl, { seed: 17, rag: 0, amp: 0.4, tracks: 0, soft: true });
+    P.paint(g, [7, -23, 51, -26, 52, -9, 43, 4, 20, 6, 8, -6], pl, { seed: 18, rag: 0, amp: 0.4, tracks: 0, soft: true });
     P.dry(g, [-45, -13, -36, -15], 2.6, PAL.sky, { seed: 19, den: 'full' }); P.dry(g, [14, -17, 23, -19], 2.6, PAL.sky, { seed: 20, den: 'full' });
     // brows over the frames (the right one cocked), and the grin
-    P.dry(g, [-48, -31, -32, -36, -14, -32], 4, PAL.umber, { seed: 21, den: 'full' }); P.dry(g, [10, -39, 28, -47, 48, -42], 4, PAL.umber, { seed: 22, den: 'full' });
-    w = P.paint(g, [-30, 20, -4, 25, 30, 15, 27, 31, 12, 43, -8, 44, -24, 34], PAL.umber, { seed: 23, rag: 0, amp: 0.4, tracks: 0, soft: true });
+    P.dry(g, [-48, -31, -32, -36, -14, -32], 4, pl, { seed: 21, den: 'full' }); P.dry(g, [10, -39, 28, -47, 48, -42], 4, pl, { seed: 22, den: 'full' });
+    w = P.paint(g, [-30, 20, -4, 25, 30, 15, 27, 31, 12, 43, -8, 44, -24, 34], pl, { seed: 23, rag: 0, amp: 0.4, tracks: 0, soft: true });
     P.inside(g, w, function () {
       P.paint(g, [-30, 16, 32, 10, 30, 22, -4, 31, -28, 27], PAL.paper, { seed: 24, rag: 0, amp: 0.3, tracks: 0 });
       P.paint(g, [-10, 38, 4, 33, 18, 36, 14, 48, -8, 48], PAL.coral, { seed: 25, rag: 0, amp: 0.3, tracks: 0, soft: true });
@@ -78,6 +78,7 @@
   SS.LOGO = {
     stacked: '<canvas class="lg lg--s" data-cut="s" aria-hidden="true"></canvas>',
     horizontal: '<canvas class="lg lg--h" data-cut="h" aria-hidden="true"></canvas>',
+    glint: '<i class="lg-glint" aria-hidden="true"></i>',     // a twinkle on his lenses now and then (css/ui.css places it over the fitted picture)
     paint: function (el) {
       var cs = el && el.querySelectorAll ? el.querySelectorAll('canvas.lg') : [], i;
       for (i = 0; i < cs.length; i++) if (!cs[i].getAttribute('data-done') && bake(cs[i], cs[i].getAttribute('data-cut') === 'h' ? 'h' : 's')) cs[i].setAttribute('data-done', '1');
