@@ -6,7 +6,7 @@
  *
  * HOW A PERSON IS PAINTED (art bible 7, "Gouache in Lemon Light"). No outline anywhere. The head and the body are plain cut
  * shapes painted once per look into two small canvases (part()), then lit by Paint.lightSprite: a dry edge, brush tracks on cloth
- * and hair (never on skin), a sun-side rim per material (none on dark hair, none on lemon, none at night) and a cool far side.
+ * and hair (never on skin), a sun-side rim per material (none on dark hair, none on lemon, a thin lamp-side one at night) and a cool far side.
  * Limbs, hands, shoes, hair tails and what a hand holds are drawn live as soft single strokes in the same colours.
  * The light bucket (Paint.light(env).q) is in every sprite: when it changes, sprites are painted again a few a frame. */
 (function () {
@@ -165,14 +165,14 @@
 
   /* ---- light: one bucket for everybody. A sprite is toned by Paint.tone when it is baked; what is drawn live takes the same
      multiply through tq(), so an arm never glows beside its own sleeve at night. ---- */
-  var RIMK = [1, 1, 0.5, 0], toned = {}, HUSH = '#c2adad', STAGE = PAL.stone;   // HUSH: the band heads are read against · STAGE: the pavement
+  var RIMK = [1, 1, 0.5, 0.4], toned = {}, HUSH = '#c2adad', STAGE = PAL.stone;   // HUSH: the band heads are read against · STAGE: the pavement
   /* THE CROWD'S LIGHT. The stand and its crew take the kit's light for people (Paint.light().p) as it is. A customer after dark
      is a step dimmer than that, so the stand under its lamp is the brightest thing on the street and a face sits one step above
      the wall behind it, not three; and whoever walks behind the line's lane is a step dimmer again, so a crowd of seventy falls
      into two depths in grey. By day and at golden hour nothing changes (and nothing more is baked). LITE: 0 = a figure outside the
      crowd (the crew, Mom, a postcard), 1 = a customer, 2 = a customer on the back lanes. */
   var LITE = 0, DIM = [null, null, [{ mul: '#c6bde0', lift: PAL.indigo, liftA: 0, key: 'p2n' }, { mul: '#b3abd6', lift: PAL.indigo, liftA: 0, key: 'p2f' }],
-    [{ mul: '#948ec8', lift: PAL.indigo, liftA: 0.05, key: 'p3n' }, { mul: '#7f79b8', lift: PAL.indigo, liftA: 0.04, key: 'p3f' }]];
+    [{ mul: '#b9b1de', lift: PAL.indigo, liftA: 0, key: 'p3n' }, { mul: '#a39bd0', lift: PAL.indigo, liftA: 0, key: 'p3f' }]];   // night: a pale multiply and no lift, so light and shade keep their shapes a step above the walls
   function pl(L) { return LITE && DIM[L.q] ? DIM[L.q][LITE - 1] : L.p; }
   function tq(hex, L) {
     var p = pl(L), m = p.mul, k, v, a, b;
@@ -1226,38 +1226,14 @@
     figure(ctx, env, c, l, flavorCol, x, y, s);
   }
 
-  /* A passer-by in front of the stand must not hide it and must not turn into a ghost: it stays OPAQUE and is washed toward the
-     pavement's own tone (up to 45% where it covers the stand most), so it reads as pale cut paper in front of the sign, and the eye
-     stays on the stand. The figure is drawn whole on a scratch canvas of its own, washed there in one fill, and laid down at once.
-     Painting a scratch canvas and using it at once makes a software renderer draw it there and then (about half a millisecond a
-     figure), so at most two are repainted a frame, the stalest first; the others keep the pose they had a frame or two ago. */
-  var GHOSTS = []; AK.ghostN = 0; AK.ghostWas = 0; AK.ghostNow = 0;   // ghostN: repaints so far this frame; ghostWas / ghostNow: faded figures last frame / this one
-  function ghostOf(id) {
-    var i, g, old = null;
-    for (i = 0; i < GHOSTS.length; i++) { g = GHOSTS[i]; if (g.id === id) return g; if (!old || g.seen < old.seen) old = g; }
-    if (GHOSTS.length < 8) { g = { id: id, q: document.createElement('canvas').getContext('2d'), seen: 0, at: -99, k: 0, fx: 0, fy: 0, w: 0, h: 0 }; GHOSTS.push(g); return g; }
-    if (old.seen >= AK.frameNo - 1) return null;               // all eight are busy: this one is drawn solid
-    old.id = id; old.at = -99;
-    return old;
-  }
+  /* A passer-by in front of the stand is as solid as anyone. The stand's sign and price tag are laid again over the strip he
+     walks in (as Dex's sign reads over the walkers), so both are readable all day. The line's own lane is left alone. */
+  AK.ghostN = 0; AK.ghostWas = 0; AK.ghostNow = 0;           // actors.js still resets these every frame
   function drawFront(ctx, view, env, c, col) {
-    // by place, not state: the line's lane stays solid, and nobody blinks as they turn to the line or walk off with a drink
-    var a = 1 - 0.45 * SS.clamp((c.lane - W.QUEUE_LANE) / (W.PASS_LANES[1][0] - W.QUEUE_LANE), 0, 1) * (1 - SS.clamp((Math.abs(c.x - W.STAND_X) - 100) / 40, 0, 1));
-    var g = a > 0.97 || !ctx.getTransform ? null : ghostOf(c.id);
-    if (!g) { drawCustomer(ctx, view, env, c, col); return; }
-    var m = ctx.getTransform(), s = view.laneScale(c.lane), x = view.toX(c.x), y = view.laneY(c.lane), up = c.group ? 250 : 216;
-    var k = s * m.a, w = Math.ceil(156 * k), h = Math.ceil((up + 16) * s * m.d), cv = g.q.canvas, fresh = g.at < 0 || Math.abs(g.k - k) > 0.004 * k;
-    AK.ghostNow++; g.seen = AK.frameNo;
-    if (fresh || (AK.ghostN < 2 && env.dt > 0 && AK.frameNo - g.at >= Math.ceil(AK.ghostWas / 2))) {
-      if (cv.width < w || cv.height < h) { cv.width = Math.max(cv.width, w + 8); cv.height = Math.max(cv.height, h + 8); }   // it only ever grows
-      g.fx = Math.round(78 * k); g.fy = Math.round(up * s * m.d); g.w = w; g.h = h; g.k = k; g.at = AK.frameNo; AK.ghostN++;
-      g.q.setTransform(1, 0, 0, 1, 0, 0); g.q.clearRect(0, 0, w, h);
-      g.q.setTransform(m.a, 0, 0, m.d, g.fx - m.a * x, g.fy - m.d * y); drawCustomer(g.q, view, env, c, col);
-      g.q.setTransform(1, 0, 0, 1, 0, 0); g.q.globalCompositeOperation = 'source-atop'; g.q.globalAlpha = 1 - a; g.q.fillStyle = stageOf(P.light(env), STAGE); g.q.fillRect(0, 0, w, h);   // the wash: toward the pavement's own tone, by as much as it covers
-      g.q.globalAlpha = 1; g.q.globalCompositeOperation = 'source-over';
-    }
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(cv, 0, 0, g.w, g.h, Math.round(m.a * x + m.e) - g.fx, Math.round(m.d * y + m.f) - g.fy, g.w, g.h); ctx.restore();
+    drawCustomer(ctx, view, env, c, col);
+    if (c.lane < W.QUEUE_LANE + 0.05 || Math.abs(c.x - W.STAND_X) > 150 || !AK.signOver) return;
+    var s = view.laneScale(c.lane), x = view.toX(c.x);
+    ctx.save(); ctx.beginPath(); ctx.rect(x - 78 * s, 0, 156 * s, view.laneY(c.lane)); ctx.clip(); AK.signOver(ctx, view, env); ctx.restore();
   }
 
   /* Everything that floats over a head, drawn after all the bodies so nobody walks over it.

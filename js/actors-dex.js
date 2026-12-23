@@ -335,9 +335,9 @@
     PT.paint(q, [-34, -9.4, 33.6, -10.4, 34.4, 9.6, -33.6, 10.4], TB.coral, { seed: 64, rag: 0, amp: 0.5, under: TB.lemonPale, ue: 1.2, tracks: 0.3, dir: 0.05 });
     PT.text(q, 'SOLD OUT', 0, 4.9, { size: 9.4, fill: PAPER, block: TB.coralDeep, align: 'center', seed: 7 });
   }
-  /** DEX'S DEALS, about its middle: a deep grape board cut by hand, the name brushed on it in gold (on = lit; dim while the sign is still switching on) */
+  /** DEX'S DEALS, about its middle: a deep grape board cut by hand, the name brushed on it in gold (on = lit; dim while the sign is still switching on; after dark the letters are a paler gold, so they still read once the night tones the board) */
   function signArt(q, tight, on) {
-    var hw = tight ? 25 : 40, h2 = tight ? 15.5 : 11, fill = on ? DEX.gold : ART.mix(DEX.board, DEX.gold, 0.3), blk = on ? TB.indigo : 0, z = tight ? 9.6 : 9.2;
+    var hw = tight ? 25 : 40, h2 = tight ? 15.5 : 11, fill = on ? (AK.LQ === 'p3' ? TB.lemonPale : DEX.gold) : ART.mix(DEX.board, DEX.gold, 0.3), blk = on ? TB.indigo : 0, z = tight ? 9.6 : 9.2;
     PT.paint(q, [-hw, -h2 + 0.7, hw - 0.3, -h2 - 0.5, hw + 0.6, h2 - 0.6, -hw - 0.5, h2 + 0.6], DEX.board, { seed: 51, rag: 0, amp: 0.6, under: OCHRE, ue: 1.2, tracks: 0.35, dir: 0.04 });
     if (tight) {
       PT.text(q, 'DEX\'S', 0, -5.5 + z * 0.5, { size: z, fill: fill, block: blk, align: 'center', seed: 8, bold: 0.19 });
@@ -451,9 +451,9 @@
     if (tr) { ctx.save(); ctx.translate(dx, top - 7); ctx.rotate(A.sway); ctx.scale(1, A.fold); ctx.translate(-dx, 7 - top); }
     ctx.strokeStyle = lit(TB.pencil); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(dx - hw + 14, top - 7); ctx.lineTo(dx - hw + 14, top + 1); ctx.moveTo(dx + hw - 14, top - 7); ctx.lineTo(dx + hw - 14, top + 1); ctx.stroke();
     on = A.neon >= 1 || (A.neon > 0 && (A.neon * 5 | 0) % 2 === 1);   // the lettering buzzes on
-    ctx.save(); ctx.translate(dx, top + hh / 2); part(ctx, 'dxSign' + (tight ? 't' : 'w') + (on ? 1 : 0), -hw - 4, -hh / 2 - 4, hw + 4, hh / 2 + 4, signArt, tight, on); ctx.restore();
     night = PT.light(env).night;
-    if (night > 0.05 && A.bulbs > 1) PT.dab(ctx, TB.warmLight, dx, top + hh / 2, hw + 9, hh / 2 + 9, 0.26 * night);   // after dark the bulbs throw one soft pool
+    if (night > 0.05 && A.bulbs > 1) PT.dab(ctx, TB.warmLight, dx, top + hh / 2, hw + 9, hh / 2 + 9, 0.26 * night);   // after dark the bulbs throw one soft pool: behind the board, so the gold letters keep their dark ground
+    ctx.save(); ctx.translate(dx, top + hh / 2); part(ctx, 'dxSign' + (tight ? 't' : 'w') + (on ? 1 : 0), -hw - 4, -hh / 2 - 4, hw + 4, hh / 2 + 4, signArt, tight, on); ctx.restore();
     k = red ? 0 : Math.floor(t * 5); n = tight ? 5 : 8;
     if (A.bulbs >= 2 * n) {
       for (i = 0; i < n; i++) {                             // marquee bulbs chase along the edges
