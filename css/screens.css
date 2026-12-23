@@ -1395,3 +1395,5 @@
 /* the ceremony's curtains and pelmet in flat paint: three reds laid in hard folds, the plum shade at the hem */
 .fc-curtain { background: linear-gradient(180deg, rgba(70, 52, 96, 0) 55%, rgba(70, 52, 96, .32) 100%), repeating-linear-gradient(90deg, #8f3323 0 11px, var(--coral-deep) 11px 29px, #c4573f 29px 42px); }
 .fc-valance::before { background: linear-gradient(180deg, #8f3323 0 9px, var(--coral-deep) 9px); }
+/* no rent is not a price: a quiet green word instead of the coral tag (a priced card has "a day" after the figure) */
+.map-rent b:last-child { padding: 0; font-size: var(--fs-md); color: var(--good); background: none; box-shadow: none; transform: none; }
