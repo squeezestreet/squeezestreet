@@ -1383,3 +1383,15 @@
   --lemon: color-mix(in srgb, var(--indigo) var(--dk), #f5cd55); --lemon-pale: color-mix(in srgb, var(--indigo) var(--dk), #fbedbb); --leaf-pale: color-mix(in srgb, var(--indigo) var(--dk), #dce4c4); --off: color-mix(in srgb, var(--indigo) var(--dk), #e8dac4);
   --paper-bg: linear-gradient(color-mix(in srgb, var(--indigo) var(--dk), transparent), color-mix(in srgb, var(--indigo) var(--dk), transparent)), linear-gradient(rgba(251, 244, 230, .5), rgba(251, 244, 230, .5)), var(--paper-tex, none); }
 #game[data-light="3"] :is(#modal-root, #sheet) { --dk: 14%; }
+
+/* the island map is a painting on its paper: a mat of paper round it, no dark border; the truck rides a hand-cut paper disc;
+   town tags are paper slips with the one plum shadow */
+.camp-map { border-color: var(--paper); border-radius: 13px 16px 14px 17px / 16px 13px 17px 14px; box-shadow: 0 0 0 4px var(--paper), 4px 8px 0 3px var(--shade); }
+.camp-marker-in { background: var(--paper); border-color: transparent; border-radius: 47% 53% 50% 50% / 52% 48% 53% 47%; }
+.camp-pin-l, .camp-pin-s { border-color: transparent !important; border-radius: 7px 9px 8px 10px / 9px 7px 10px 8px !important; background: var(--paper); box-shadow: var(--drop-sm); }
+.camp-pin.is-sel .camp-pin-l { background: var(--lemon); }
+.camp-pin.is-dest .camp-pin-l { color: var(--paper); background: var(--coral-deep); }
+.camp-pin-dot img, .camp-marker-in img { -webkit-user-drag: none; user-select: none; }
+/* the ceremony's curtains and pelmet in flat paint: three reds laid in hard folds, the plum shade at the hem */
+.fc-curtain { background: linear-gradient(180deg, rgba(70, 52, 96, 0) 55%, rgba(70, 52, 96, .32) 100%), repeating-linear-gradient(90deg, #8f3323 0 11px, var(--coral-deep) 11px 29px, #c4573f 29px 42px); }
+.fc-valance::before { background: linear-gradient(180deg, #8f3323 0 9px, var(--coral-deep) 9px); }
