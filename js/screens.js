@@ -229,7 +229,7 @@
     // once this stand made Lemonade mogul: a gold way into Franchise HQ under the title (patchResults shows it)
     res.frT = h('span', { class: 'res-fr-t' });
     res.fr = h('section', { class: 'res-fr', hidden: true }, h('span', { class: 'res-fr-ico' }, I('franchise')),
-      h('div', { class: 'res-fr-text' }, h('b', { class: 'display' }, 'Ready to franchise'), res.frT),
+      h('div', { class: 'res-fr-text' }, h('b', { class: 'display' }, 'Ready to Franchise'), res.frT),
       h('button', { class: 'btn btn--gold res-fr-go', type: 'button', onclick: function () { SS.sfx('click'); open('franchise'); } }, 'Franchise'));
     step(res.fr, 0);
 
@@ -279,7 +279,7 @@
         h('span', { class: 'res-bar-col' }, h('b', { class: 'num res-bar-n' }, n > 0 ? int(n) : ''), h('i')),
         h('span', { class: 'res-bar-l' }, HOURS[i])));
     });
-    var hours = h('section', { class: 'res-sec res-hours' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Cups by the hour'),
+    var hours = h('section', { class: 'res-sec res-hours' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Cups by the Hour'),
       h('div', { class: 'well res-chart-box' }, chart, peak > 0 ? null : h('p', { class: 'res-empty' }, 'No cups sold today.')),
       peak > 0 ? h('p', { class: 'res-note' }, 'Your busiest hour was ' + HOURS[topAt] + ' with ' + int(peak) + ' ' + plural(peak, 'cup') + '.') : null);
     // hours, crowd, rep and regulars sit in the closed "Day details": they get set up with no wait and no sound
@@ -297,7 +297,7 @@
       if (s[2] > 0) bar.append(h('i', { class: 'res-seg res-seg--' + s[0], style: 'flex-grow:' + s[2] }));
       legend.append(h('li', null, h('i', { class: 'res-dot res-seg--' + s[0] }), h('span', null, s[1]), h('b', { class: 'num' }, int(s[2]))));
     });
-    var crowd = h('section', { class: 'res-sec res-crowd' }, h('h3', { class: 'display res-sec-title' }, I('people'), 'The crowd'),
+    var crowd = h('section', { class: 'res-sec res-crowd' }, h('h3', { class: 'display res-sec-title' }, I('people'), 'The Crowd'),
       h('p', { class: 'res-crowd-line' }, passed > 0
         ? [h('b', { class: 'num' }, int(passed)), ' ' + plural(passed, 'person', 'people') + ' walked by and ', h('b', { class: 'num' }, int(p.served)), ' bought a drink' +
           (lost > 0 ? '. You lost ' + int(lost) + ' who wanted one.' : '.')]
@@ -362,7 +362,7 @@
         h('div', { class: 'res-review-main' }, h('p', { class: 'res-review-text' }, '“' + (rv.text || '...') + '”'), h('span', { class: 'label res-review-who' }, kind ? kind.name : 'Customer')));
       reviewEls.push(el); cards.append(el);
     });
-    var reviewsHead = h('h3', { class: 'display res-sec-title' }, I('heart'), 'What people said');
+    var reviewsHead = h('h3', { class: 'display res-sec-title' }, I('heart'), 'What People Said');
     var advice = r.advice ? h('div', { class: 'res-advice' }, h('span', { class: 'res-advice-ico', html: SS.icon('sparkle') }),
       h('div', null, h('span', { class: 'label' }, 'Tip for tomorrow'), h('p', null, r.advice))) : null;
     var reviews = h('section', { class: 'res-sec res-reviews' }, reviewsHead,
@@ -1004,7 +1004,7 @@
     function tile(icon, n, label) { return h('div', { class: 'goal-stat' }, I(icon, 'goal-stat-ico'), h('div', { class: 'goal-stat-text' }, n, h('span', { class: 'label' }, label))); }
     var tiles = h('div', { class: 'regs-tiles' }, tile('regular', nN, 'Regulars'), tile('flame', bestN, 'Longest streak ever'), tile('coin', topN, 'Top loyalty bonus'));
     var empty = h('div', { class: 'well regs-empty' }, I('regular', 'regs-empty-ico'),
-      h('strong', { class: 'display regs-empty-title' }, 'No regulars yet'),
+      h('strong', { class: 'display regs-empty-title' }, 'No Regulars Yet'),
       h('p', null, 'Make someone really happy and they might come back tomorrow.'));
     var note = h('p', { class: 'regs-note' }, I('info'), h('span', null, 'Every happy visit in a row adds ' + Math.round(L.step * 100) + '% to what a regular pays, up to ' +
       SS.fmtMult(L.max) + '. One bad visit resets the streak. Two in a row and they stop coming.'));
@@ -1253,62 +1253,242 @@
     var c = arcCtl(a, b);
     return 'M' + (a.x * MAP_W).toFixed(1) + ' ' + (a.y * MAP_H).toFixed(1) + 'Q' + (c.x * MAP_W).toFixed(1) + ' ' + (c.y * MAP_H).toFixed(1) + ' ' + (b.x * MAP_W).toFixed(1) + ' ' + (b.y * MAP_H).toFixed(1);
   }
-  /** the country, drawn like the rest of the game (ink outlines, light from the upper left, one shade per form): shallows round a
-   *  sandy shore, a desert with cacti, snowy mountains, pines, a lake and its river, fields, and roads to each town's two nearest neighbours */
+  /** the map's live lines (the trip under way, the plan being looked at); the island itself is painted by mapArt() under them */
   function mapSvg() {
-    var A = SS.ART, P = A.pal, K = P.ink, roads = '', seen = {};
-    var sea = A.tint(P.sky, 0.38), shallow = A.tint(P.sky, 0.64), land = A.tint(P.leaf, 0.6), lit = A.tint(P.leaf, 0.74), sand = A.mix(P.lemonPale, P.wood, 0.16);
-    var rock = A.tint(P.inkSoft, 0.5), rockShade = A.tint(P.inkSoft, 0.22), dune = A.mix(P.lemonDeep, P.wood, 0.45);
+    var P = SS.ART.pal;
+    return '<svg class="camp-svg" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round" fill="none">' +
+      '<path class="camp-trip" d="" stroke="' + P.paper + '" stroke-width="6.5"/><path class="camp-trip camp-trip-in" d="" stroke="' + P.coral + '" stroke-width="3.5"/>' +
+      '<path class="camp-plan" d="" stroke="' + P.coralDeep + '" stroke-width="3" stroke-dasharray="8 7"/></svg>';
+  }
+  /** THE ISLAND, in gouache (baked once, 3 px a map unit): a sea with dry-brush swells, the shallows, a sand shore, the green country
+   *  with its desert, mountains, fields and lake, a dotted road from each town to its two nearest neighbours, and a small painted
+   *  landmark beside every town's pin. Light from the upper left, one violet shade, no outline. Town names are lettered by paintMap() */
+  var LANDP = [30, 40, 70, 23, 130, 20, 170, 14, 230, 15, 280, 20, 322, 26, 362, 40, 375, 62, 371, 82, 379, 114, 372, 150, 358, 190, 330, 222, 290, 238, 250, 245, 210, 240, 165, 247, 130, 249, 95, 240, 55, 229, 31, 206, 26, 180, 33, 150, 31, 126, 25, 104, 17, 72];
+  var campArt = null;
+  function mapArt() {
+    if (campArt) return campArt;
+    var c = campArt = document.createElement('canvas'), P = SS.Paint, A = SS.ART, Z = 3, g, i, j, w, x, y, l, seen = {};
+    c.width = MAP_W * Z; c.height = MAP_H * Z;
+    if (!P || !P.begin || !A || !A.tones || !c.getContext) return c;
+    var PAL = A.pal, mix = A.mix, SAP = A.tones('sap'), VIR = A.tones('viridian'), CR = A.tones('cream'), ST = A.tones('stone'), SI = A.tones('sienna'),
+      WD = A.tones('wood'), CB = A.tones('cobalt'), OC = A.tones('ochre'), RO = A.tones('rose'), CO = A.tones('coral'), SH = A.tones('shade');
+    var sea = mix(PAL.sky, CB[0], 0.3), seaDeep = mix(PAL.sky, PAL.skyDeep, 0.4), foam = A.pig.cerulean.c, grass = mix(SAP[0], VIR[0], 0.3), pineC = mix(VIR[1], VIR[2], 0.3);
+    var rock = mix(ST[0], WD[0], 0.3), brick = [mix(SI[0], PAL.coral, 0.4), mix(SI[1], PAL.coralDeep, 0.3), SI[2]], roadC = PAL.paper, roadSh = mix(WD[1], grass, 0.35);
+    function hh(n) { var v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); }
+    function grow(f, dx, dy) { return LANDP.map(function (v, k) { return k % 2 ? 130 + (v - 130) * f + (dy || 0) : 200 + (v - 200) * f + (dx || 0); }); }
+    function cut(pts, col, seed, tracks, dir) { return P.paint(g, pts, col, { seed: seed, ragPx: 0.7, amp: 0.4, tracks: tracks == null ? 0.25 : tracks, dir: dir || 0 }); }
+    function shad(pts, seed) { P.cast(g, pts, 0.5, { seed: seed, rag: 1.2, amp: 0.6, mul: true }); }
+    function big(x, y, k, fn) { g.save(); g.translate(x, y); g.scale(k, k); g.translate(-x, -y); fn(); g.restore(); }   // a landmark painted larger, standing on the same spot
+    function post(x0, y0, x1, y1, wd, col, seed) { P.dry(g, [x0, y0, x1, y1], wd, col, { seed: seed || 1, den: 'full', amp: 0.2 }); }
+    function house(x, y, w, ht, T, R, seed) {
+      var e = y - ht, m = x + w * 0.46, top = e - ht * 0.72;
+      shad([x + w * 0.5, y + 1.6, x + w, y - 1, x + w + ht * 0.7, y - 3, x + w + ht * 0.6, y + 1.8], seed);
+      cut([x, y, x + 0.5, e, x + w, e - 0.4, x + w - 0.3, y], T[0], seed);
+      cut([x + w * 0.66, y, x + w * 0.66, e, x + w, e - 0.4, x + w - 0.3, y], T[1], seed + 1);
+      cut([x + w * 0.2, y, x + w * 0.2, y - ht * 0.58, x + w * 0.42, y - ht * 0.58, x + w * 0.42, y], T[2], seed + 2, 0);
+      P.mark(g, x + w * 0.76, y - ht * 0.56, w * 0.2, ht * 0.2, 1.57, CB[0]);
+      cut([x - 1.8, e + 0.6, m, top, x + w + 1.8, e + 0.4], R[0], seed + 3, 0.4, 1);
+      cut([m, top, x + w + 1.8, e + 0.4, x + w * 0.62, e + 0.5], R[1], seed + 4, 0.4, 1);
+    }
+    function block(x, y, w, ht, T, seed, win) {
+      var r, k, rows = Math.max(1, Math.floor(ht / 4.2)), cols = Math.max(1, Math.floor(w / 3.4));
+      shad([x + w * 0.5, y + 1.4, x + w, y - 1, x + w + ht * 0.5, y - 3, x + w + ht * 0.45, y + 1.6], seed);
+      cut([x, y, x + 0.4, y - ht, x + w, y - ht + 0.4, x + w - 0.2, y], T[0], seed, 0.35, 1.5);
+      cut([x + w * 0.64, y, x + w * 0.64, y - ht + 0.2, x + w, y - ht + 0.4, x + w - 0.2, y], T[1], seed + 1, 0.35, 1.5);
+      for (r = 0; r < rows; r++) for (k = 0; k < cols; k++) if (hh(seed + r * 7 + k * 3) > 0.25)
+        P.mark(g, x + (k + 0.6) * w / (cols + 0.2), y - ht + 2.6 + r * 4.1 + (hh(seed + k) - 0.5), 2.1, 1.1, 1.57, win[(r + k) % win.length]);
+    }
+    function tree(x, y, seed, mid, lit, r) {
+      r = r || 5.6;
+      post(x, y, x + 0.4, y - r, 1.5, WD[1], seed);
+      P.paint(g, P.blobPts(x, y - r * 1.5, r, r * 0.92, seed, 9, 0.2), mid, { seed: seed, rag: 1, tracks: 0.3, turn: 0.4, soft: true, amp: 0.5 });
+      P.mark(g, x - r * 0.35, y - r * 1.85, r * 0.8, r * 0.3, -0.5, lit); P.mark(g, x - r * 0.05, y - r * 1.35, r * 0.6, r * 0.24, -0.3, lit);
+    }
+    function pine(x, y, seed, s) {
+      s = s || 1;
+      post(x, y, x, y - 3, 1.3, WD[1], seed);
+      cut([x - 5 * s, y - 2, x - 0.4, y - 17 * s, x + 5.5 * s, y - 2], pineC, seed, 0.4, 1.2);
+      P.mark(g, x - 1.7 * s, y - 8 * s, 8 * s, 1.5 * s, -1.2, VIR[0]);
+    }
+    function peak(x, y, s, seed) {
+      var a = x + 16 * s, t = y - 27 * s;
+      cut([x, y, a, t, x + 33 * s, y], rock, seed, 0.5, 1.1);
+      cut([a, t, x + 33 * s, y, x + 21 * s, y, x + 18 * s, y - 11 * s], ST[1], seed + 1, 0.6, 1.1);
+      cut([x + 9.5 * s, y - 16 * s, a, t, x + 22 * s, y - 17 * s, x + 19 * s, y - 19 * s, x + 16 * s, y - 14.5 * s, x + 13 * s, y - 18.5 * s], PAL.paper, seed + 2, 0);
+    }
+    function cactus(x, y, seed) {
+      post(x, y, x, y - 11, 2.6, VIR[1], seed); post(x - 4.5, y - 8, x - 4.5, y - 4.5, 2, VIR[1], seed + 1); post(x - 4.5, y - 4.5, x, y - 4.5, 2, VIR[1], seed + 2);
+      post(x + 4.5, y - 10, x + 4.5, y - 6.5, 2, VIR[1], seed + 3); post(x + 4.5, y - 6.5, x, y - 6.5, 2, VIR[1], seed + 4);
+      P.mark(g, x - 0.6, y - 6, 8, 0.8, 1.57, SAP[0]);
+    }
+    function palm(x, y, seed) {
+      P.dry(g, [x, y, x - 1.2, y - 7, x + 1.5, y - 13], 1.6, WD[0], { seed: seed, den: 'full', amp: 0.2 });
+      [[-7, 1, 2.9], [7, 1.5, 0.3], [-5, -5, 3.8], [5.5, -4.5, -0.75], [0.5, -7, -1.5]].forEach(function (f, k) { P.mark(g, x + 1.5 + f[0] * 0.55, y - 13 + f[1] * 0.55, 9, 2.4, f[2], k % 2 ? VIR[1] : mix(VIR[0], SAP[0], 0.4)); });
+    }
+    function tent(x, y, w, ht, col, seed) {
+      var p;
+      shad([x, y + 1.4, x + w / 2, y - 0.6, x + w / 2 + ht * 0.5, y - 2, x + w / 2 + ht * 0.4, y + 1.6], seed);
+      p = cut([x - w / 2, y, x - w / 2 + 0.6, y - ht * 0.42, x, y - ht, x + w / 2 - 0.6, y - ht * 0.42, x + w / 2, y], PAL.paper, seed, 0);
+      P.inside(g, p, function () {
+        for (var k = 0; k < 3; k++) cut([x, y - ht - 1, x - w * 0.62 + k * w * 0.42, y + 1, x - w * 0.42 + k * w * 0.42, y + 1], col, seed + k, 0);
+        P.cast(g, [x + w * 0.22, y + 1, x + w * 0.08, y - ht, x + w, y - ht, x + w, y + 1], 0.4, { seed: seed, rag: 1, amp: 0.4, mul: true });
+      });
+      post(x, y - ht, x, y - ht - 4, 0.8, WD[1], seed); P.mark(g, x + 2.2, y - ht - 3.2, 4.4, 1.5, 0.1, col);
+    }
+    function wheel(x, y, r) {
+      var ring = [], k, a;
+      post(x - r * 0.72, y + r + 2, x, y, 1.4, WD[1], 31); post(x + r * 0.72, y + r + 2, x, y, 1.4, WD[1], 32);
+      for (k = 0; k < 8; k++) { a = k * Math.PI / 4 + 0.2; post(x, y, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.7, PAL.paper, 40 + k); }
+      for (k = 0; k <= 20; k++) { a = k / 20 * Math.PI * 2; ring.push(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+      P.dry(g, ring, 1.7, PAL.coral, { seed: 39, den: 'full', amp: 0.3, dir: 0.4 });
+      for (k = 0; k < 8; k++) { a = k * Math.PI / 4 + 0.2; P.mark(g, x + Math.cos(a) * r, y + Math.sin(a) * r + 1, 3.2, 1.6, 0, [CB[1], PAL.mustard, RO[0], PAL.paper][k % 4]); }
+    }
+    function boat(x, y, seed) {
+      cut([x - 7, y - 4, x + 8, y - 4.4, x + 5.5, y, x - 5, y], PAL.coral, seed, 0.2);
+      cut([x - 0.5, y - 5, x - 0.2, y - 19, x + 7.5, y - 6], PAL.paper, seed + 1, 0); cut([x - 1.6, y - 5.5, x - 1.4, y - 15, x - 6, y - 6], CR[1], seed + 2, 0);
+      P.dry(g, [x - 10, y + 1.6, x - 2, y + 0.6, x + 9, y + 1.8], 1.2, PAL.paper, { seed: seed, den: 'dry' });
+    }
+    g = c.getContext('2d'); g.setTransform(Z, 0, 0, Z, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round';
+    P.begin(g, Z, 0, 2);
+    /* the sea: one flat blue, deeper water off three corners, swells dragged with a dry brush */
+    P.paint(g, [-8, -8, 408, -8, 408, 268, -8, 268], sea, { seed: 2, ragPx: 0, amp: 0, tracks: 0.7, dir: 0.1 });
+    P.scum(g, [-10, 150, 30, 190, 20, 270, -10, 270], seaDeep, { seed: 3, den: 'thin', dir: 0.2 });
+    P.scum(g, [300, -10, 410, -10, 410, 70, 380, 30], seaDeep, { seed: 4, den: 'thin', dir: 0.1 });
+    P.scum(g, [180, 246, 410, 212, 410, 270, 180, 270], seaDeep, { seed: 5, den: 'thin', dir: -0.1 });
+    for (i = 0; i < 80; i++) {
+      x = hh(i) * 420 - 10; y = hh(i + 60) * 270 - 5; l = 9 + hh(i + 120) * 13;
+      P.dry(g, [x, y, x + l * 0.5, y - 1.4 - hh(i + 9), x + l, y + 0.4], 1 + hh(i + 30) * 1.3, i % 4 ? foam : PAL.paper, { seed: 100 + i, den: i % 3 ? 'dry' : 'thin' });
+    }
+    /* shallows, the island's shade on the water, the sand, the green country */
+    P.paint(g, grow(1.075), mix(sea, foam, 0.6), { seed: 6, rag: 2, tracks: 0.3, soft: true, amp: 2 });
+    P.cast(g, grow(1.03, 3, 4.5), 0.4, { seed: 7, soft: true, mul: true });
+    P.paint(g, grow(1.035), mix(OC[0], PAL.paper, 0.35), { seed: 8, rag: 1, tracks: 0.2, soft: true, amp: 1.2 });
+    w = P.paint(g, LANDP, grass, { seed: 9, rag: 1, under: OC[0], ue: 1.2, tracks: 0.5, dir: 0.3, soft: true, amp: 1.4 });
+    P.inside(g, w, function () {
+      P.scum(g, P.blobPts(160, 118, 64, 34, 12, 12, 0.25), mix(SAP[0], PAL.lemonPale, 0.4), { seed: 12, den: 'dry', dir: 0.4 });
+      P.scum(g, P.blobPts(268, 78, 52, 24, 13, 12, 0.25), mix(SAP[0], PAL.lemonPale, 0.4), { seed: 13, den: 'dry', dir: 0.2 });
+      P.scum(g, [300, 240, 345, 205, 366, 150, 382, 110, 384, 250], VIR[0], { seed: 14, den: 'thin', dir: 1, a: 0.85 });
+      P.scum(g, P.blobPts(92, 106, 40, 22, 15, 11, 0.25), VIR[0], { seed: 15, den: 'dry', dir: 0.6 });
+      P.scum(g, P.blobPts(215, 205, 44, 20, 16, 11, 0.25), VIR[0], { seed: 16, den: 'thin', dir: 0.3, a: 0.7 });
+      P.paint(g, P.blobPts(92, 186, 56, 37, 17, 13, 0.2), OC[0], { seed: 17, rag: 2, tracks: 0.5, dir: 0.2, soft: true, under: SI[0] });
+      P.scum(g, P.blobPts(104, 196, 34, 16, 18, 10, 0.25), mix(OC[0], SI[0], 0.35), { seed: 18, den: 'thin', dir: 0.2 });
+      [[52, 192], [100, 210], [118, 180], [70, 206]].forEach(function (d, k) { P.dry(g, [d[0], d[1], d[0] + 8, d[1] - 3, d[0] + 17, d[1]], 1.3, mix(SI[0], OC[0], 0.3), { seed: 20 + k, den: 'dry' }); });
+    }, true);
+    /* fields south-east of home, the park's pond with its river to the sea, blossom trees on its bank */
+    [mix(OC[0], PAL.paper, 0.2), mix(SAP[0], PAL.paper, 0.15), OC[1], SAP[0]].forEach(function (col, k) {
+      cut([226 + k * 2.2, 172 + k * 5.6, 254 + k * 2.2, 165.5 + k * 5.6, 256.4 + k * 2.2, 170.6 + k * 5.6, 228.4 + k * 2.2, 177.2 + k * 5.6], col, 24 + k, 0.5, -0.23);
+    });
+    P.dry(g, [318, 150, 336, 154, 356, 150, 378, 143], 3.6, sea, { seed: 28, den: 'full', amp: 0.6 });
+    P.paint(g, P.blobPts(300, 150, 21, 11, 29, 11, 0.16), sea, { seed: 29, rag: 1, under: PAL.paper, ue: 1, tracks: 0.3, soft: true });
+    P.dry(g, [288, 147, 296, 145, 305, 147], 1.3, PAL.paper, { seed: 30, den: 'dry' }); P.dry(g, [298, 154, 307, 153, 314, 155], 1, foam, { seed: 31, den: 'dry' });
+    /* the roads: dabs of paper, each with its shade, from every town to its two nearest neighbours */
     D.cities.forEach(function (a) {
       D.cities.filter(function (b) { return b !== a; }).sort(function (p, q) { return Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y); })
         .slice(0, 2).forEach(function (b) {
-          var k = [a.id, b.id].sort().join('-');
-          if (!seen[k]) { seen[k] = 1; roads += '<path d="' + arcD(a, b) + '"/>'; }
+          var key = [a.id, b.id].sort().join('-'), n, k, p, q, ang, s;
+          if (seen[key]) return;
+          seen[key] = 1; n = Math.max(5, Math.round(Math.hypot((b.x - a.x) * MAP_W, (b.y - a.y) * MAP_H) / 6.4));
+          for (k = 2; k < n - 1; k++) {
+            p = arcPt(a, b, k / n); q = arcPt(a, b, (k + 0.3) / n); s = hh(k * 3 + n);
+            ang = Math.atan2((q.y - p.y) * MAP_H, (q.x - p.x) * MAP_W);
+            P.mark(g, p.x * MAP_W + 0.5, p.y * MAP_H + 0.8, 3.6 + s * 1.4, 1.6 + s * 0.5, ang, roadSh);
+            P.mark(g, p.x * MAP_W, p.y * MAP_H, 3.4 + s * 1.4, 1.4 + s * 0.5, ang, roadC);
+          }
         });
     });
-    function wave(x, y) { return '<path d="M' + x + ' ' + y + 'q5-5 10 0t10 0"/>'; }
-    function peak(x, y, s) {
-      var w = 16 * s;
-      return '<path d="M' + x + ' ' + y + 'l' + w + '-26l' + w + ' 26z" fill="' + rock + '" stroke="none"/><path d="M' + (x + w) + ' ' + (y - 26) + 'l' + w + ' 26h' + (-w * 0.7) + 'z" fill="' + rockShade + '" stroke="none"/>' +
-        '<path d="M' + (x + 10 * s) + ' ' + (y - 16) + 'l' + 6 * s + '-10l' + 6 * s + ' 10l-3 2-3-2-3 2z" fill="#fff" stroke-width="2"/><path d="M' + x + ' ' + y + 'l' + w + '-26l' + w + ' 26z"/>';
+    /* the high country round Pinecrest: three peaks, a cabin, pines */
+    peak(66, 82, 0.95, 50); peak(92, 72, 1.2, 53); peak(170, 70, 0.9, 56);
+    [[60, 98, 0.8], [74, 104, 1], [112, 100, 0.9], [122, 108, 0.75], [184, 84, 0.85], [196, 78, 0.7]].forEach(function (d, k) { pine(d[0], d[1], 60 + k, d[2]); });
+    big(160, 83, 1.3, function () { house(153, 83, 13, 7, WD, [pineC, VIR[2]], 70); pine(172, 86, 75, 0.95); });
+    /* Neon Bay: towers */
+    big(66, 57, 1.3, function () {
+    block(57, 55, 8, 19, [mix(CB[0], PAL.grape, 0.35), mix(CB[1], PAL.grape, 0.4), CB[2]], 80, [PAL.warmLight, RO[0], PAL.paper]);
+    block(66, 56, 9, 25, [mix(SH[0], PAL.berry, 0.2), SH[1], SH[2]], 84, [PAL.warmLight, PAL.paper, RO[0]]);
+    block(76, 57, 7, 13, [RO[0], RO[1], RO[2]], 88, [PAL.paper, PAL.warmLight]);
+    });
+    /* Capitol Heights: the dome on its columns, a brick shop beside it */
+    big(314, 46, 1.15, function () {
+    shad([312, 46.5, 324, 44, 331, 41, 330, 46.6], 90);
+    cut([300, 45, 300.4, 36, 323, 36.3, 323, 45], ST[0], 90, 0.2); cut([316, 45, 316, 36.2, 323, 36.3, 323, 45], ST[1], 91, 0.2);
+    for (i = 0; i < 5; i++) post(302.4 + i * 3.1, 44.4, 302.4 + i * 3.1, 37.6, 0.9, i > 3 ? ST[2] : ST[1], 92 + i);
+    cut([298.6, 36.6, 324.4, 36.8, 323.6, 34.4, 299.4, 34.2], PAL.paper, 97, 0);
+    cut([304, 34.4, 305, 29.6, 308.4, 26.8, 312, 26.2, 315.6, 27, 318.4, 29.8, 319.2, 34.5], CB[0], 98, 0.3, 1); cut([312.6, 26.3, 315.6, 27, 318.4, 29.8, 319.2, 34.5, 314.6, 34.5], CB[1], 99, 0.3, 1);
+    post(311.8, 26.4, 311.8, 21.6, 0.7, WD[1], 99); P.mark(g, 314, 22.6, 4.2, 1.5, 0.1, PAL.coral);
+    block(327, 46, 9, 10, brick, 102, [PAL.paper, CB[0]]);
+    });
+    /* Harbor City: brick warehouses, a pier, a crane */
+    big(328, 87.6, 1.3, function () { block(316, 87, 11, 14, brick, 106, [PAL.paper, CB[0]]); block(328, 87.6, 10, 9.5, [CR[0], CR[1], CR[2]], 110, [CB[1], SI[0]]); });
+    cut([371, 96.5, 395, 99, 395, 102.4, 371, 100], WD[0], 112, 0.5, 0.1);
+    for (i = 0; i < 4; i++) post(378 + i * 5.4, 101.6 + i * 0.3, 378 + i * 5.4, 105.6 + i * 0.3, 1.1, WD[2], 113 + i);
+    post(388, 98, 388, 84, 1.3, PAL.coral, 117); post(381.6, 86.4, 395, 84.6, 1.2, PAL.coral, 118); post(383, 86.4, 383, 91, 0.6, WD[2], 119);
+    boat(386, 58, 120);
+    /* Maple Falls: a house under two maples */
+    big(220, 107, 1.3, function () {
+    tree(206, 105, 124, mix(PAL.coral, PAL.mustard, 0.35), PAL.mustard, 5.2); house(213, 106, 13, 8, CR, [SI[0], SI[1]], 126); tree(231, 108, 131, PAL.coral, mix(PAL.coral, PAL.mustard, 0.6), 4.6);
+    });
+    /* home: Maple Street, two houses and a street tree */
+    big(236, 153, 1.3, function () {
+    house(219, 153, 13, 8.5, CR, [mix(SI[0], PAL.coral, 0.5), SI[1]], 134); house(235, 151, 12, 9.5, CB, [SI[0], SI[1]], 140);
+    tree(253, 152, 146, mix(SAP[0], VIR[0], 0.6), SAP[0], 6);
+    });
+    /* the park by the pond: blossom, and green trees through the middle country */
+    tree(281, 147, 148, RO[0], mix(RO[0], PAL.paper, 0.5), 5.2); tree(322, 146, 150, mix(RO[0], PAL.berry, 0.3), mix(RO[0], PAL.paper, 0.5), 4.6); tree(290, 166, 152, RO[0], PAL.paper, 4.2);
+    [[176, 122], [152, 150], [262, 128], [228, 72], [240, 78], [142, 196], [272, 212], [196, 186]].forEach(function (d, k) { tree(d[0], d[1], 154 + k * 2, mix(SAP[0], VIR[0], 0.55 + 0.3 * hh(k)), SAP[0], 4.6 + hh(k + 5) * 1.6); });
+    /* Dustwater Springs: a mesa, a water tower, cacti */
+    big(58, 172, 1.3, function () {
+    shad([62, 173.6, 72, 171, 82, 168.6, 80, 173.8], 170);
+    cut([46, 172, 50, 160.6, 66, 159.6, 71.4, 172], SI[0], 170, 0.5, 0.05); cut([61, 172, 60, 160, 66, 159.6, 71.4, 172], SI[1], 171, 0.5, 0.05);
+    P.dry(g, [48.4, 166, 55, 165.4, 60, 166.2], 0.8, mix(SI[0], PAL.paper, 0.4), { seed: 172, den: 'dry' });
+    });
+    big(108, 171, 1.3, function () {
+    post(105, 171, 106, 162, 0.9, WD[2], 173); post(112, 171, 111, 162, 0.9, WD[2], 174);
+    cut([102.6, 162.4, 103, 154.6, 114, 154.4, 114.2, 162.4], WD[0], 175, 0.4, 1.57); cut([110, 162.4, 110, 154.5, 114, 154.4, 114.2, 162.4], WD[1], 176, 0.4, 1.57);
+    cut([101.6, 155, 108.4, 150.6, 115.2, 155], SI[1], 177, 0.2);
+    });
+    cactus(60, 212, 178); cactus(124, 203, 183); cactus(134, 168, 188);
+    /* Bloomfield Fair: the wheel and striped tents */
+    big(190, 220, 1.25, function () { wheel(190, 204, 10.5); tent(207, 220, 15, 13, PAL.coral, 192); tent(140, 219, 13, 11, CB[1], 196); tent(176, 221, 9, 8, PAL.mustard, 200); });
+    /* Sunport Beach: the lighthouse, the boardwalk out over the water, palms */
+    cut([348, 194.4, 387, 198.4, 387, 201.6, 348, 198], WD[0], 204, 0.5, 0.1);
+    for (i = 0; i < 5; i++) { post(361 + i * 5.6, 200.2 + i * 0.5, 361 + i * 5.6, 204.4 + i * 0.5, 1.1, WD[2], 205 + i); P.line(g, [355 + i * 6.6, 195.4 + i * 0.66, 354.8 + i * 6.6, 198.6 + i * 0.66], WD[1], 0.9, 0.7, 210 + i); }
+    big(344, 194, 1.2, function () {
+    shad([344, 195.4, 348, 193, 362, 187.4, 361, 191.6], 215);
+    cut([339.6, 194, 341.2, 173, 346.6, 173, 348.2, 194], CR[0], 216, 0.15); cut([344.6, 194, 344.6, 173, 346.6, 173, 348.2, 194], CR[1], 217, 0.15);
+    cut([340.1, 188, 348, 188, 347.6, 183.4, 340.5, 183.4], PAL.coral, 218, 0); cut([340.9, 178.6, 347.1, 178.6, 346.8, 175, 341.1, 175], PAL.coral, 219, 0);
+    cut([341.2, 173.2, 346.8, 173.2, 346.6, 168.8, 341.4, 168.8], PAL.warmLight, 220, 0); cut([340, 169.2, 344, 164.6, 348, 169.2], PAL.coralDeep, 221, 0);
+    });
+    palm(300, 200, 222); palm(336, 216, 226);
+    /* two boats and the compass */
+    boat(22, 240, 230);
+    P.paint(g, P.blobPts(376, 238, 11.5, 11.5, 234, 12, 0.06), PAL.paper, { seed: 234, rag: 0, under: OC[0], ue: 1, tracks: 0.1, soft: true, amp: 0.4 });
+    cut([376, 229.4, 379.4, 238, 372.6, 238], PAL.coral, 235, 0); cut([376, 246.6, 379.4, 238, 372.6, 238], PAL.inkFaint, 236, 0);
+    P.text(g, 'N', 376, 224.6, { size: 8, fill: PAL.ink, block: 0, align: 'center', seed: 4 });
+    P.tooth(g, 0.5, true);
+    P.end();
+    return c;
+  }
+  /** fit the map's canvas to its box and lay the baked island in it. On a map wide enough to read them, the town names are lettered
+   *  by hand where the pins' labels sit, but for the towns in cv._show (',id,id,': the picked, current and destination towns, whose
+   *  pins show their own label). cv._names says whether names were lettered. Returns true when it repainted */
+  function paintMap(cv) {
+    var w = cv.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1), P = SS.Paint, g, k, s;
+    if (!w || (cv._w === w && cv._d === dpr && cv._k === cv._show)) return false;
+    cv._w = w; cv._d = dpr; cv._k = cv._show; cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr * MAP_H / MAP_W);
+    g = cv.getContext('2d'); k = cv.width / MAP_W; s = w / MAP_W;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(mapArt(), 0, 0, cv.width, cv.height);
+    cv._names = w >= 430 && !!(P && P.text);
+    if (cv._names) {
+      g.setTransform(k, 0, 0, k, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round';
+      P.begin(g, k, 0, dpr);
+      D.cities.forEach(function (c, i) {
+        if (String(cv._show).indexOf(',' + c.id + ',') >= 0) return;   // this pin shows its own label
+        var size = 10.5 / s, tw = P.textW(c.name, size), x = SS.clamp(c.x * MAP_W, tw / 2 + 9 / s, MAP_W - tw / 2 - 9 / s), y = c.y * MAP_H + ((c.id === 'home' ? 14 : 4) + 17) / s;
+        P.dry(g, [x - tw / 2 - 2 / s, y - size * 0.36, x, y - size * 0.44, x + tw / 2 + 2 / s, y - size * 0.32], size * 1.35, SS.ART.pal.paper, { seed: 300 + i, den: 'full', a: 0.85 });
+        P.text(g, c.name, x, y, { size: size, fill: SS.ART.pal.ink, block: 0, bold: 0.2, align: 'center', seed: 310 + i });
+      });
+      P.end();
     }
-    function tree(x, y) { return '<path d="M' + x + ' ' + y + 'v-4" stroke-width="3"/><circle cx="' + x + '" cy="' + (y - 9) + '" r="6.5" fill="' + P.leaf + '"/><path d="M' + (x - 3.5) + ' ' + (y - 10) + 'a4 4 0 0 1 3.5-3" stroke="#fff" stroke-width="2" opacity=".6"/>'; }
-    function pine(x, y) { return '<path d="M' + x + ' ' + y + 'v-4" stroke-width="3"/><path d="M' + (x - 7) + ' ' + (y - 3) + 'l7-11 7 11z" fill="' + P.leafDeep + '"/><path d="M' + (x - 5) + ' ' + (y - 10) + 'l5-9 5 9z" fill="' + P.leafDeep + '"/>'; }
-    function cased(d, c, w) { return '<path d="' + d + '" stroke-width="' + (w + 3) + '"/><path d="' + d + '" stroke="' + c + '" stroke-width="' + w + '"/>'; }
-    function cactus(x, y) { return cased('M' + x + ' ' + y + 'v-13M' + (x - 6) + ' ' + (y - 10) + 'v4h6M' + (x + 6) + ' ' + (y - 12) + 'v4h-6', P.leaf, 3); }
-    function palm(x, y) { return cased('M' + x + ' ' + y + 'q-2-8 2-14', P.wood, 2.5) + cased('M' + (x + 2) + ' ' + (y - 14) + 'q-8-6-12 1M' + (x + 2) + ' ' + (y - 14) + 'q8-6 12 1M' + (x + 2) + ' ' + (y - 14) + 'q-2-8-8-9M' + (x + 2) + ' ' + (y - 14) + 'q3-8 9-8', P.leafDeep, 2.5); }
-    function tent(x, y) {
-      return '<path d="M' + (x - 9) + ' ' + y + 'l2-9 7-7 7 7 2 9z" fill="' + P.coral + '"/><path d="M' + (x - 2.5) + ' ' + y + 'l2.5-16 2.5 16z" fill="#fff" stroke="none"/>' +
-        '<path d="M' + (x - 9) + ' ' + y + 'l2-9 7-7 7 7 2 9z"/><path d="M' + x + ' ' + (y - 16) + 'v-6"/><path d="M' + x + ' ' + (y - 22) + 'l6 2-6 2z" fill="' + P.lemon + '" stroke-width="1.5"/>';
-    }
-    function farm(x, y) {
-      return '<path d="M' + x + ' ' + y + 'l26-6 6 14-26 6z" fill="' + P.lemonPale + '"/><path d="M' + (x + 2) + ' ' + (y + 4.7) + 'l26-6 2 4.6-26 6z" fill="' + A.tint(P.leaf, 0.35) + '" stroke="none"/><path d="M' + x + ' ' + y + 'l26-6 6 14-26 6z"/>';
-    }
-    return '<svg class="camp-svg" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" aria-hidden="true" stroke="' + K + '" stroke-linecap="round" stroke-linejoin="round" fill="none">' +
-      '<defs><clipPath id="camp-land"><path d="' + LAND + '"/></clipPath></defs>' +
-      '<rect x="-4" y="-4" width="408" height="268" fill="' + sea + '" stroke="none"/>' +
-      '<path d="' + LAND + '" stroke="' + shallow + '" stroke-width="16"/>' +
-      '<g stroke="#fff" stroke-width="2.5" opacity=".75">' + wave(372, 14) + wave(6, 226) + wave(368, 244) + wave(4, 132) + wave(196, 254) + wave(60, 8) + '</g>' +
-      '<path d="' + LAND + '" transform="translate(0 6)" fill="' + K + '" opacity=".16" stroke="none"/>' +
-      '<path d="' + LAND + '" fill="' + land + '" stroke="none"/>' +
-      '<g clip-path="url(#camp-land)" stroke="none"><path d="' + LAND + '" transform="translate(-5 -6)" fill="' + lit + '"/>' +
-      '<path d="' + LAND + '" fill="none" stroke="' + sand + '" stroke-width="9"/>' +
-      '<ellipse cx="92" cy="184" rx="52" ry="35" fill="' + sand + '"/></g>' +
-      '<path d="' + LAND + '" stroke-width="3"/>' +
-      '<g stroke="' + dune + '" stroke-width="2.5"><path d="M56 188q8-5 16 0M100 206q8-5 16 0M108 168q8-5 16 0"/></g>' +
-      '<g stroke-width="2">' + farm(236, 160) + '</g>' +
-      '<g stroke-width="2.5">' + peak(92, 72, 1) + peak(150, 66, 1) + peak(176, 74, 0.8) + '</g>' +
-      '<g stroke-width="2">' + pine(64, 90) + pine(76, 96) + pine(192, 92) + tree(276, 128) + tree(289, 120) + tree(264, 138) + tree(214, 82) + tree(226, 76) + tree(152, 134) + tree(240, 200) +
-      cactus(62, 210) + cactus(134, 166) + palm(344, 186) + tent(206, 208) + '</g>' +
-      '<path d="M320 152Q350 162 372 152" stroke-width="7"/><path d="M320 152Q350 162 372 152" stroke="' + sea + '" stroke-width="3"/>' +
-      '<ellipse cx="300" cy="150" rx="22" ry="12" fill="' + sea + '" stroke-width="2.5"/><path d="M288 147q4-3 8 0" stroke="#fff" stroke-width="2" opacity=".8"/>' +
-      '<g class="camp-roads" stroke="' + A.alpha(K, 0.32) + '" stroke-width="6">' + roads + '</g><g class="camp-roads" stroke="' + P.lemonPale + '" stroke-width="3">' + roads + '</g>' +
-      '<path class="camp-trip" d="" stroke="' + K + '" stroke-width="7"/><path class="camp-trip camp-trip-in" d="" stroke="' + P.coral + '" stroke-width="3.5"/>' +
-      '<path class="camp-plan" d="" stroke="' + K + '" stroke-width="3" stroke-dasharray="8 7"/>' +
-      '<g stroke-width="2"><path d="M14 240h18l-3 6H17z" fill="' + P.coral + '"/><path d="M23 238v-15l9 13z" fill="#fff"/></g>' +
-      '<g transform="translate(378 212)" stroke-width="2.5"><circle r="12" fill="#fff"/><path d="M0-9l4 9h-8z" fill="' + P.coral + '"/><path d="M0 9l4-9h-8z" fill="' + P.inkFaint + '"/>' +
-      '<path d="M-3 -19v-6l6 6v-6" stroke-width="2"/></g>' +
-      '</svg>';
+    return true;
   }
 
   /** size the canvas backing store to its CSS box (only when that changes) and return a cleared, dpr-scaled context */
@@ -1376,7 +1556,7 @@
       h('div', { class: 'camp-show-art' }, cv),
       h('div', { class: 'camp-show-main' },
         h('span', { class: 'label' }, 'For sale'),
-        h('h3', { class: 'display camp-show-title' }, 'A food truck of your own'),
+        h('h3', { class: 'display camp-show-title' }, 'A Food Truck of Your Own'),
         h('p', { class: 'camp-show-p' }, 'A second business on wheels. Drive it from town to town, sell where people are thirsty, and pay each town\'s rent on the days you trade.'),
         h('ul', { class: 'camp-show-facts' },
           h('li', null, I('cup'), 'Sells up to ' + int(T.capacity || 0) + ' cups a day with your recipe and flavor'),
@@ -1429,6 +1609,8 @@
 
     /* map */
     var map = h('div', { class: 'camp-map', role: 'group', 'aria-label': 'Map of the country. Pick a town to see what trading there is like.', html: mapSvg() });
+    var art = h('canvas', { class: 'camp-art', 'aria-hidden': 'true', style: 'position:absolute;inset:0;width:100%;height:100%;display:block' });
+    map.prepend(art);
     var plan = map.querySelector('.camp-plan'), trips = map.querySelectorAll('.camp-trip');
     var marker = h('span', { class: 'camp-marker', 'aria-hidden': 'true' }, h('span', { class: 'camp-marker-in', html: SS.icon('truck') }));
     var pins = {};
@@ -1455,8 +1637,8 @@
     /* campaign book */
     var totals = h('dl', { class: 'camp-totals' }), stamps = h('ul', { class: 'camp-stamps' });
     var book = h('section', { class: 'camp-book' },
-      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Campaign so far'), totals),
-      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('pin'), 'Towns visited'), stamps));
+      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Campaign So Far'), totals),
+      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('pin'), 'Towns Visited'), stamps));
 
     function go(id) {
       var r = call('truckGo', id);
@@ -1483,9 +1665,12 @@
       note.hidden = !nt; txt(note.lastChild, nt);
 
       /* pins and lines */
+      art._show = ',' + [campSel, away ? '' : at.id, dest || ''].join(',') + ',';
+      paintMap(art);
       D.cities.forEach(function (c) {
         var b = pins[c.id], visited = (tr.visited || []).indexOf(c.id) >= 0;
         cls(b, 'is-sel', c.id === campSel); cls(b, 'is-here', !away && c.id === at.id); cls(b, 'is-dest', c.id === dest); cls(b, 'is-visited', visited);
+        b.children[1].style.display = art._names && art._show.indexOf(',' + c.id + ',') < 0 ? 'none' : '';   // its name is lettered on the map
         b.setAttribute('aria-pressed', String(c.id === campSel));
         b.setAttribute('aria-label', c.name + (!away && c.id === at.id ? ', the truck is here' : c.id === dest ? ', the truck is heading here' : '') +
           (c.rent > 0 ? ', rent ' + moneyShort(c.rent) + ' a day' : '') + (visited && c.id !== 'home' ? ', visited' : ''));
@@ -1586,6 +1771,7 @@
       frame: function (t) {
         var st = SS.state, tr = truckOf(st);
         if (!tr) return;
+        if (paintMap(art)) refresh(st);
         var sel = cityOf(campSel) || cityOf('home');
         paintPostcard(cv, sel.id, t, sel.id === 'home' ? null : cityWx(sel.id, num(st.day)));
         var s = truckSpot(st, tr), k = (s.x * 100).toFixed(2) + '|' + (s.y * 100).toFixed(2) + '|' + s.flip + '|' + s.parked;
@@ -1626,7 +1812,7 @@
       var T = D.truck || {};
       return { el: h('section', { class: 'panel prep-truck prep-truck--sale' },
         h('span', { class: 'prep-truck-ico', html: SS.icon('truck') }),
-        h('div', { class: 'prep-truck-main' }, h('span', { class: 'label' }, 'For sale'), h('strong', { class: 'prep-truck-title' }, 'A food truck of your own'),
+        h('div', { class: 'prep-truck-main' }, h('span', { class: 'label' }, 'For sale'), h('strong', { class: 'prep-truck-title' }, 'A Food Truck of Your Own'),
           h('p', { class: 'prep-truck-line' }, 'Take your lemonade on a road trip for ' + moneyShort(num(T.cost)) + '.')),
         mapBtn('Take a look')) };
     }
@@ -1874,7 +2060,7 @@
       var S = sim(), T = D.truck, loc = D.byId(D.locations, T.unlockLocation);
       var can = S && S.truckUnlocked ? !!safe('truckUnlocked', S.truckUnlocked) : false;
       return h('div', { class: 'panel cus-teaser' }, squeezy('wow'),
-        h('h3', { class: 'display cus-teaser-title' }, 'Your own food truck'),
+        h('h3', { class: 'display cus-teaser-title' }, 'Your Own Food Truck'),
         h('p', null, 'Paint it, wrap it, string up lights and crown it with a giant lemon. Then take it on the road.'),
         h('p', { class: 'cus-hint' }, can ? 'It is ready to buy for ' + moneyShort(T.cost) + '.' : 'Unlocks when you open at ' + (loc ? loc.name : 'Downtown') + ' or reach ' + moneyShort(T.unlockLifetime) + ' in sales.'),
         MODALS.campaign ? h('button', { class: 'btn btn--go', type: 'button', onclick: function () { SS.sfx('click'); open('campaign'); } }, I('truck'), can ? 'Get the truck' : 'See the truck') : null);
@@ -2165,7 +2351,7 @@
       cls(hand, 'is-ready', ready);
       go.hidden = !ready;
       if (ready) {
-        txt(handT, 'Ready to franchise');
+        txt(handT, 'Ready to Franchise');
         txt(handP, 'This stand made Lemonade mogul. Hand it to a franchisee and open Franchise #' + int(n + 1) + ' in a fresh town.');
         txt(goT, 'Franchise for +' + int(f.zestNow) + '\u00a0Zest');   // a narrow button wraps before the amount, never before "Zest"
         var z = num(f.zestNow), lo = Math.pow(z / K, 2) * P, hi = num(f.nextAt) || Math.pow((z + 1) / K, 2) * P;
@@ -2174,7 +2360,7 @@
         progM.style.setProperty('--v', SS.clamp((L - lo) / Math.max(1, hi - lo), 0, 1).toFixed(3));
       } else {
         var pr = call('milestoneProgress', 'mogul') || { value: L, target: 10000, pct: 0 };
-        txt(handT, mogul && st.phase === 'day' ? 'Close up first' : !canFranchise() ? 'Coming soon' : 'On the way to mogul');
+        txt(handT, mogul && st.phase === 'day' ? 'Close Up First' : !canFranchise() ? 'Coming Soon' : 'On the Way to Mogul');
         txt(handP, mogul && st.phase === 'day' ? 'You can franchise once today\'s stand is closed.'
           : 'Reach Lemonade mogul (' + moneyShort(num(pr.target) || 10000) + ' in sales in this town) to hand the stand to a franchisee for Golden Zest.');
         txt(progL, 'Sales this run');
@@ -2635,14 +2821,14 @@
    * ------------------------------------------------------------------ */
   var MODALS = {
     shop: { title: 'Shop', icon: 'shop', build: buildShop },
-    map: { title: 'Town map', icon: 'map', build: buildMap },
+    map: { title: 'Town Map', icon: 'map', build: buildMap },
     goals: { title: 'Goals', icon: 'trophy', build: buildGoals },
     dealer: { title: 'Dex\'s Deals', icon: 'dealer', build: buildDealer },
-    campaign: { title: 'Food truck', icon: 'truck', build: buildCampaign },
+    campaign: { title: 'Food Truck', icon: 'truck', build: buildCampaign },
     custom: { title: 'Customise', icon: 'brush', build: buildCustom },
     franchise: { title: 'Franchise HQ', icon: 'franchise', build: buildFranchise },
-    greet: { title: 'Welcome back!', icon: 'gift', build: buildGreet, narrow: true },
-    carwash: { title: 'Odd job', icon: 'drop', build: buildCarWash, narrow: true },
+    greet: { title: 'Welcome Back!', icon: 'gift', build: buildGreet, narrow: true },
+    carwash: { title: 'Odd Job', icon: 'drop', build: buildCarWash, narrow: true },
     legal: { title: 'Privacy & Terms', icon: 'info', build: buildLegal, any: true }   // any: works on the title screen too, with no game loaded
   };
   /** used only when ui.js is not there: a plain panel in #modal-root */
