@@ -584,7 +584,7 @@
   }
   function cleanName(s) { for (var o = '', i = 0, ch; i < s.length; i++) { ch = s.charAt(i); if (ch === ' ' || P.GLYPHS.indexOf(ch) >= 0) o += ch; } return o.trim(); }
   /** BAKE. everything on the truck that never moves: the body and its wrap, the cab, the hatch, the slate, the name */
-  function paintTruck(g, L, boardOut) {
+  function paintTruck(g, L, boardOut, roof) {
     var col = L.gold ? PAL.gold : L.paint, dk = L.gold ? GOLD_SH : P.shaded(col, 1.15), lt = L.gold ? PAL.goldPale : P.tinted(col, 0.36), acc = L.accent, i, x, w, nm, fs, tw;
     quad(g, -160, -224, 32, 13, ST[1], 11, 1.2); quad(g, -160, -224, 31, 3.6, ST[0], 12, 0.6);       // roof vent
     rect(g, -154, -218.4, 20, 1.3, METAL_LO); rect(g, -154, -215, 19, 1.3, METAL_LO);
@@ -625,9 +625,10 @@
     if (!boardOut) paintBoard(g, -170, -166, 58, 62);
     nm = cleanName(L.name || '');
     if (nm) {                                                                                    // the name, lettered by brush over a loose swash and fitted to the panel
-      tw = P.textW(nm, 1); fs = clamp(246 / tw, 12, 23); tw = Math.min(250, tw * fs);
-      P.dry(g, [-46 - tw / 2 - 6, -79, -46, -82.5, -46 + tw / 2 + 7, -78.4], fs * 1.12, PAL.lemonPale, { seed: 71, den: 'full', a: lum(col) > 0.7 ? 0.8 : 1 });
-      P.text(g, nm, -46, -81 + fs * 0.46, { size: fs, fill: PAL.ink, block: lum(acc) > 0.85 || lum(acc) < 0.3 ? PAL.lemonDeep : acc, seed: 7, align: 'center' });
+      // roof: parked behind the stand (a narrow view) the panel is behind the line and Sour Sam, so the name goes on the strip over the hatch
+      tw = P.textW(nm, 1); fs = clamp((roof ? 214 : 246) / tw, 12, roof ? 19 : 23); tw = Math.min(roof ? 218 : 250, tw * fs); x = roof ? -106 : 0;
+      P.dry(g, [-46 - tw / 2 - 6, -79 + x, -46, -82.5 + x, -46 + tw / 2 + 7, -78.4 + x], fs * 1.12, PAL.lemonPale, { seed: 71, den: 'full', a: lum(col) > 0.7 ? 0.8 : 1 });
+      P.text(g, nm, -46, -81 + x + fs * 0.46, { size: fs, fill: PAL.ink, block: lum(acc) > 0.85 || lum(acc) < 0.3 ? PAL.lemonDeep : acc, seed: 7, align: 'center' });
     }
     if (L.lights === 'bulbs') {                                                                  // a string of glass bulbs along the roof, dark by day
       for (w = [], x = -174; x <= 104; x += 8) w.push(x, bulbY(x));
@@ -644,7 +645,7 @@
     var price = opts.price != null ? opts.price : (SS.state && SS.state.truck && SS.state.truck.price) || (DATA.truck && DATA.truck.priceStart) || 2;
     var pEase = SS.ease.inOutCubic(open), boardOut = L.wrap === 'squeezy', lamps = !!opts.driver || drive > 0, lit = night > 0.05, i, ga = ctx.globalAlpha;
     var pitch = red ? 0 : clamp(opts.pitch || 0, -0.05, 0.05), buzz = drive > 0 && !red ? Math.sin(t * 19) * 0.8 * drive : 0;   // the engine shakes it a little
-    var env = opts.env || (night > 0.5 ? NIGHTLIGHT : DAYLIGHT), y1 = WIN.y1, key = [L.paint, L.gold, L.accent, L.wrap, L.name, L.lights, boardOut].join('|');
+    var env = opts.env || (night > 0.5 ? NIGHTLIGHT : DAYLIGHT), y1 = WIN.y1, key = [L.paint, L.gold, L.accent, L.wrap, L.name, L.lights, boardOut, !!opts.roof].join('|');
     ctx.save();
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     SC = scaleOf(ctx); LP = P.light(env).p;
@@ -664,7 +665,7 @@
     }
     ctx.save();
     ctx.translate(0, buzz + Math.abs(pitch) * 60); ctx.rotate(pitch);                             // the body rides on its springs; the wheels stay on the road
-    spr(ctx, 'truck' + key, -198, -234, 396, 232, function (g) { paintTruck(g, L, boardOut); });
+    spr(ctx, 'truck' + key, -198, -234, 396, 232, function (g) { paintTruck(g, L, boardOut, !!opts.roof); });
     if (L.wrap === 'squeezy' && SS.Mascot && SS.Mascot.draw) { ctx.save(); ctx.beginPath(); ctx.rect(-182, -206, 114, 140); ctx.rect(WIN.x0 - 6, WIN.y0 - 6, 170, 73); ctx.clip('evenodd'); SS.Mascot.draw(ctx, -136, -136, 108, { rot: -0.08 }); ctx.restore(); }
     if (L.gold || L.wrap === 'gold') {
       if (!red) { ctx.save(); poly(ctx, BODY); ctx.clip(); sweep(ctx, t, red, L.gold ? 3.6 : 2.8, -180, 182, -212, -36, L.gold ? 0 : 1.1); ctx.restore(); }
@@ -855,10 +856,10 @@
     if (!view || !isFinite(view.x1)) return x;
     // all of it stays in the picture, name and all: it closes up to the counter (or to Dex). Where even that is too tight
     // (a portrait phone) it parks up the pavement BEHIND the stand instead, drawn before it (drawBack) so it covers neither the
-    // stand, its sign, the customers nor Sour Sam: the cab peeks out at the stand's left end and the tail, with the start of
-    // the name where it must, may leave the picture
+    // stand, its sign, the customers nor Sour Sam. Its name is lettered on the roof strip there (paintTruck roof) and all of it
+    // stays in the picture, short of the stand's awning: the cab goes behind the stand and the tail may leave the picture
     right = view.x1 - 6 / view.scale; tk.left = right - min < 2 * half;
-    if (tk.left) return W.STAND_X - 116 + TUCK - half * BACK_K;
+    if (tk.left) return Math.min(Math.max(W.STAND_X - 116 + TUCK - half * BACK_K, view.x0 + 8 / view.scale + 164 * TRUCK_K * BACK_K), W.STAND_X - 120 - 72 * TRUCK_K * BACK_K);
     return Math.max(min + half, Math.min(x, right - half));
   }
   /** suspension: the body pitches against the way the speed changes (squat pulling away, nose down braking), then
@@ -899,7 +900,7 @@
     var st = SS.state, look = st && st.custom && st.custom.truck;
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
     drawTruck(ctx, look, { open: 0, driving: going, wheel: tk.wheel, night: L.night, warm: L.warm, wet: env.weather ? env.weather.wet : 0, t: env.t, reduced: env.reduced,
-      driver: tk.mode !== PARKED, vendor: false, pitch: tk.sus.p, honk: tk.mode === LEAVE ? (tk.t - 0.35) / 0.5 : 0, env: env });
+      driver: tk.mode !== PARKED, vendor: false, pitch: tk.sus.p, honk: tk.mode === LEAVE ? (tk.t - 0.35) / 0.5 : 0, env: env, roof: back });
     ctx.restore();
   }
   SS.on('truck:depart', function (p) {
