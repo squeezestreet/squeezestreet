@@ -641,117 +641,40 @@
 .coach-bubble.is-act .coach-text { margin: 0; }
 
 /* ====================================================================== *
- * Title screen: the logo over a slow sunburst, the living street behind it, and one clear way in
+ * Title screen: the painted logo over the living street, and one clear way in
  * ====================================================================== */
-#title { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); padding-top: 64px; padding-bottom: 28px; overflow: hidden auto; text-align: center; background: linear-gradient(180deg, rgba(19, 26, 58, 0) 58%, rgba(19, 26, 58, .34) 100%); transition: opacity var(--t-base) var(--ease-in), transform var(--t-base) var(--ease-in); }
+#title { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); padding-top: 64px; padding-bottom: 28px; overflow: hidden auto; text-align: center; transition: opacity var(--t-base) var(--ease-in), transform var(--t-base) var(--ease-in); }
 #title.is-leaving { pointer-events: none; opacity: 0; transform: scale(1.05); }
 .title-corner { position: absolute; top: var(--hud-top); right: var(--gutter-r); display: flex; gap: var(--s2); }
 
-/* The mascot logo: inline SVG from js/logo.js (both cuts; the wide one on short screens). Every animated group is wrapped
-   so its pivot is its own origin (transform-origin stays 0 0), and each group runs ONE transform animation: a second
-   motion lives on a nested group with the same pivot (lg-bob > lg-tilt, lg-leaf > lg-sway, lg-eye > lg-peek > lg-blink,
-   lg-brow > lg-browp, lg-shades > lg-shadesp, lg-ch > lg-chw), because Chrome stops repainting an SVG group that runs
-   two transform animations at once. Entrance, once per showing: the lemon drops in wearing its shades and squashes,
-   the leaf flicks, the shine draws on, the letters pop in one by one, then the shades slide down the nose, the eyes
-   rise over them, the brow pops and a glint crosses the lenses. Idle loops have unrelated lengths so no two parts move
-   in step. Once the entrance ends ui.js adds #title.lg-done, which drops it (a layout switch would otherwise replay it).
-   Tapping the lemon is ui.js squeezeLogo() (it animates the outer groups, and waits until their entrance is over).
-   Blinks and the tap wink squash an eye down behind the lens rim, so a closed-eye line shows while it is shut (lg-lid here,
-   lg-wink from ui.js).
-   Reduced motion: no animation at all (end of file). */
-.title-logo { position: relative; isolation: isolate; flex: 0 1 min(54vh, calc((100vw - 32px) * 828 / 790), 640px); min-height: 150px; width: 100%; margin: 0; }
-/* the sunburst: a box the shape of the drawing, so the glow and the turning rays sit right behind Squeezy in either cut */
-.title-rays { position: absolute; z-index: -1; top: 0; left: 50%; height: 100%; aspect-ratio: 790 / 828; transform: translateX(-50%); pointer-events: none; --rx: 50%; --ry: 31%; --rw: 132%; }
-.title-rays::before, .title-rays::after { content: ''; position: absolute; left: var(--rx); top: var(--ry); width: var(--rw); aspect-ratio: 1; margin: calc(var(--rw) / -2) 0 0 calc(var(--rw) / -2); border-radius: 50%; }
-.title-rays::before { background: radial-gradient(circle, rgba(255, 250, 220, .9) 0, rgba(255, 244, 184, .5) 30%, rgba(255, 244, 184, 0) 62%); animation: ss-fade-in .5s ease-out .45s backwards; }
-.title-rays::after { background: repeating-conic-gradient(rgba(255, 255, 255, .5) 0 9deg, rgba(255, 255, 255, 0) 9deg 18deg); -webkit-mask: radial-gradient(circle, #000 0 30%, transparent 68%); mask: radial-gradient(circle, #000 0 30%, transparent 68%); animation: ss-fade-in .6s ease-out .55s backwards, ss-spin 70s linear infinite; }
-.lg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.lg--h { display: none; --lg-hop: translateY(-20px) scale(.98, 1.02); }   /* a lower landing bounce: short screens have no room above the leaf */
-.lg-mark { pointer-events: visiblePainted; cursor: pointer; animation: lg-drop .95s .1s backwards; }
-#title.is-leaving .lg-mark { pointer-events: none; }
-.lg-bob { animation: lg-bob 3.2s ease-in-out 2.3s infinite; }
-.lg-tilt { animation: lg-tilt 4.7s ease-in-out 2.3s infinite; }
-.lg-leaf { animation: lg-flick 1.4s .1s backwards; }
-.lg-sway { animation: lg-sway 2.9s ease-in-out 2.5s infinite; }
-.lg-shine { stroke-dasharray: 1 2; animation: lg-shine .45s ease-out .62s backwards; }
-.lg-shades { animation: lg-shades .4s cubic-bezier(.25, 1.3, .5, 1) 1.1s backwards; }
-.lg-shadesp { animation: lg-peek-shades 5.3s ease-in-out 4.4s infinite; }
-.lg-eye { animation: lg-eye-open .42s cubic-bezier(.3, 1.5, .55, 1) 1.22s backwards; }
-.lg-peek { animation: lg-peek-eye 5.3s ease-in-out 4.4s infinite; }
-.lg-blink { animation: lg-blink 7.3s 3.2s infinite; }
-.lg-lid { animation: lg-lid 7.3s 3.2s infinite; }
-.lg-pupil { animation: lg-peek-pupil 5.3s ease-in-out 4.4s infinite; }
-.lg-brow--r { animation: lg-brow-pop .5s cubic-bezier(.3, 1.7, .5, 1) 1.42s backwards; }
-.lg-brow--r .lg-browp { animation: lg-peek-brow 5.3s ease-in-out 4.4s infinite; }
-.lg-brow--l .lg-browp { animation: lg-peek-brow-l 5.3s ease-in-out 4.4s infinite; }
-.lg-grin { animation: lg-grin .5s cubic-bezier(.3, 1.7, .5, 1) 1.48s backwards; }
-.lg-sweep { animation: lg-sweep 7.7s ease-in-out 1.75s infinite; }       /* the first pass is the entrance's last beat */
-.lg-twinkle { animation: lg-twinkle 7.7s ease-out 1.75s infinite; }
-.lg-ch { animation: lg-pop .62s calc(.5s + var(--i) * 40ms) backwards; }
-.lg-chw { animation: lg-wave 3.6s ease-in-out calc(var(--i) * -260ms) infinite; }
-#title.lg-done :is(.lg-mark, .lg-leaf, .lg-shine, .lg-shades, .lg-eye, .lg-brow--r, .lg-grin, .lg-ch, .title-tag, .title-badge), #title.lg-done .title-actions > *, #title.lg-done .title-rays::before { animation: none; }
-#title.lg-done .title-rays::after { animation: ss-spin 70s linear infinite; }
-
-@keyframes lg-drop {
-  0% { opacity: 0; transform: translateY(-720px) scale(.84, 1.18); animation-timing-function: cubic-bezier(.55, 0, .9, .45); }
-  10% { opacity: 1; }
-  40% { opacity: 1; transform: translateY(0) scale(.88, 1.14); animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
-  52% { transform: translateY(0) scale(1.24, .74); animation-timing-function: cubic-bezier(.3, 0, .5, 1); }
-  68% { transform: var(--lg-hop, translateY(-64px) scale(.95, 1.07)); animation-timing-function: cubic-bezier(.5, 0, .9, .5); }
-  82% { transform: translateY(0) scale(1.1, .9); animation-timing-function: ease-out; }
-  92% { transform: translateY(0) scale(.98, 1.02); }
+/* The logo is painted: js/logo.js bakes Squeezy over a paper sign board and a coral card into one canvas per cut (the
+   wide one on short screens), in the street's own gouache. Nothing glows behind it and nothing turns. It drops in once per
+   showing, like a sign being hung (lg-grin; when that ends ui.js adds #title.lg-done, which drops the entrance, so a layout
+   switch does not replay it). Tapping Squeezy is js/screens.js squeezeLogo(). Reduced motion: no animation (end of file). */
+.title-logo { position: relative; flex: 0 1 min(50vh, calc((100vw - 32px) * 392 / 460), 560px); min-height: 150px; width: 100%; margin: 0; }
+.title-rays { display: none; }
+.lg { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; transform-origin: 50% 0; animation: lg-grin .9s cubic-bezier(.3, .9, .4, 1) .15s backwards; }
+.lg--h { display: none; }
+#title.is-leaving .lg { pointer-events: none; }
+#title.lg-done :is(.lg, .title-tag, .title-badge), #title.lg-done .title-actions > * { animation: none; }
+@keyframes lg-grin {
+  0% { opacity: 0; transform: translateY(-70%) rotate(-5deg); }
+  18% { opacity: 1; }
+  58% { transform: translateY(0) rotate(2.2deg); }
+  78% { transform: translateY(-2%) rotate(-1deg); }
   100% { opacity: 1; transform: none; }
 }
-@keyframes lg-flick {
-  0% { transform: rotate(6deg); }
-  27% { transform: rotate(16deg); animation-timing-function: cubic-bezier(.2, .8, .4, 1); }
-  40% { transform: rotate(-20deg); }
-  54% { transform: rotate(11deg); }
-  68% { transform: rotate(-6deg); }
-  84% { transform: rotate(2.5deg); }
-  100% { transform: none; }
-}
-@keyframes lg-shine { 0% { stroke-dashoffset: 1.2; } 100% { stroke-dashoffset: 0; } }
-@keyframes lg-shades { 0% { transform: translateY(-46px); } 100% { transform: none; } }
-@keyframes lg-eye-open { 0% { opacity: 0; transform: scale(1, .05); } 25% { opacity: 1; } 100% { opacity: 1; transform: none; } }
-@keyframes lg-brow-pop { 0% { transform: translateY(12px) rotate(-8deg); } 100% { transform: none; } }
-@keyframes lg-grin { 0% { transform: scale(.8); } 100% { transform: none; } }
-@keyframes lg-pop {   /* from a point above, no fading (a letter's three layers would show through each other); never scale 0: Chrome can keep stale paint for singular SVG transforms */
-  0% { transform: translateY(-130px) scale(.001); animation-timing-function: cubic-bezier(.45, 0, .85, .55); }
-  36% { transform: translateY(0) scale(1.26, .76); animation-timing-function: cubic-bezier(.25, .6, .4, 1); }
-  58% { transform: translateY(-16px) scale(.92, 1.1); animation-timing-function: cubic-bezier(.5, 0, .7, 1); }
-  78% { transform: translateY(0) scale(1.05, .96); }
-  100% { transform: none; }
-}
-/* idle */
-@keyframes lg-bob { 0%, 100% { transform: none; } 50% { transform: translateY(-12px); } }
-@keyframes lg-tilt { 0%, 100% { transform: none; } 30% { transform: rotate(-2.2deg); } 70% { transform: rotate(1.8deg); } }
-@keyframes lg-sway { 0%, 100% { transform: none; } 35% { transform: rotate(-4deg); } 70% { transform: rotate(3deg); } }
-@keyframes lg-wave { 0%, 100% { transform: translateY(4px) rotate(-1.3deg); } 50% { transform: translateY(-5px) rotate(1.3deg); } }
-@keyframes lg-blink { 0%, 3%, 47%, 50.5%, 53%, 56.5%, 100% { transform: none; } 1.5%, 48.8%, 54.8% { transform: scale(1, .08); } }
-@keyframes lg-lid { 0%, .8%, 1.9%, 47.9%, 49.2%, 53.9%, 55.2%, 100% { opacity: 0; } 1%, 1.7%, 48.1%, 49%, 54.1%, 55% { opacity: 1; } }   /* while lg-blink has the eyes shut */
-/* the peek: shades dip, eyes widen and look up, both brows lift (the right one high), hold, settle */
-@keyframes lg-peek-shades { 0%, 22%, 100% { transform: none; } 5%, 16% { transform: translateY(3.5px); } }
-@keyframes lg-peek-eye { 0%, 22%, 100% { transform: none; } 5%, 16% { transform: scale(1, 1.1); } }
-@keyframes lg-peek-pupil { 0%, 22%, 100% { transform: none; } 6%, 16% { transform: translate(-1px, -5px); } }
-@keyframes lg-peek-brow { 0%, 22%, 100% { transform: none; } 4% { transform: translateY(-14px) rotate(4deg); } 8%, 16% { transform: translateY(-11px) rotate(3deg); } }
-@keyframes lg-peek-brow-l { 0%, 22%, 100% { transform: none; } 6%, 16% { transform: translateY(-4px); } }
-/* glint across the lenses (parked off them, clipped to them) then a sparkle on the right lens; hidden at rest by opacity 0 */
-@keyframes lg-sweep { 0% { transform: none; } 8%, 100% { transform: translateX(440px); } }
-@keyframes lg-twinkle { 0%, 4% { opacity: 1; transform: scale(.001); } 8% { opacity: 1; transform: scale(1.4) rotate(45deg); } 13%, 100% { opacity: 1; transform: scale(.001) rotate(110deg); } }
-
-.title-tag { flex: 0 0 auto; margin: 0; padding: 6px var(--s4); text-wrap: balance; font-size: var(--fs-md); font-weight: 800; color: var(--ink); background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: var(--drop); animation: ss-rise var(--t-slow) var(--ease-out) .95s backwards; }
+.title-tag { flex: 0 0 auto; margin: 0; padding: 6px var(--s4); text-wrap: balance; font-size: var(--fs-md); font-weight: 800; color: var(--ink); background: var(--kraft); border: 0; border-radius: 5px 9px 6px 8px; box-shadow: var(--drop); transform: rotate(-.6deg); animation: ss-rise var(--t-slow) var(--ease-out) .95s backwards; }   /* a kraft tag, cut by hand */
 .title-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: var(--s4); width: min(340px, 100%); margin-top: var(--s2); padding-bottom: var(--s2); }
 .title-actions > * { animation: ss-pop-in var(--t-slow) var(--ease-out) backwards, title-wait var(--t-slow) backwards; }
 @keyframes title-wait { 0%, 100% { pointer-events: none; } }   /* not clickable until it has popped in */
 .title-actions > :nth-child(1) { animation-delay: 1.05s; }
 .title-actions > :nth-child(2) { animation-delay: 1.15s; }
-/* Play (or Continue): the biggest thing under the logo, with a halo that breathes so the eye lands on it */
+/* Play (or Continue): the biggest card under the logo */
 .title-play { position: relative; min-height: 68px; font-size: var(--fs-xl); border-radius: 22px; }
 .title-play-l { display: inline-flex; align-items: center; gap: 10px; }
 .title-play-l .ico { width: .95em; height: .95em; vertical-align: 0; }
-.title-play::after { content: ''; position: absolute; inset: -3px; border: 3px solid #fff; border-radius: inherit; opacity: 0; pointer-events: none; animation: title-halo 2.6s ease-out 2.4s infinite; }
-@keyframes title-halo { 0% { opacity: .95; transform: scale(1); } 60%, 100% { opacity: 0; transform: scale(1.1, 1.34); } }
+.title-play::after { content: none; }   /* no halo: the leaf card is the brightest thing under the logo as it is */
 .title-continue { flex-direction: column; gap: 3px; padding-top: 10px; padding-bottom: 10px; }
 .title-save { font-family: var(--font-body); font-size: var(--fs-sm); font-weight: 800; letter-spacing: 0; }
 .title-row { display: flex; justify-content: center; gap: var(--s3); }
@@ -760,8 +683,7 @@
 
 @media (max-height: 520px) {
   #title { gap: var(--s3); padding-top: 12px; padding-bottom: 12px; }
-  .title-logo { flex-basis: min(58vh, calc((100vw - 32px) * 479 / 1254), 300px); min-height: 110px; }
-  .title-rays { aspect-ratio: 1254 / 479; --rx: 19%; --ry: 52%; --rw: 60%; }
+  .title-logo { flex-basis: min(56vh, calc((100vw - 32px) * 230 / 660), 280px); min-height: 110px; }
   .lg--s { display: none; }
   .lg--h { display: block; }
   .title-tag { padding: 4px 14px; font-size: var(--fs-sm); }
@@ -773,7 +695,7 @@
 /* room to spare (a desktop, a tablet): the logo grows into it */
 @media (min-width: 700px) and (min-height: 521px) {
   #title { padding-top: var(--s5); }
-  .title-logo { flex-basis: min(60vh, calc((100vw - 32px) * 828 / 790), 720px); }
+  .title-logo { flex-basis: min(54vh, calc((100vw - 32px) * 392 / 460), 600px); }
 }
 @media (max-width: 420px) { .title-tag { padding: 6px 14px; font-size: var(--fs-sm); } }
 
