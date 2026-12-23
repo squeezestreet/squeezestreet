@@ -829,7 +829,7 @@
   // just off the curb, so they stand in front of everyone on the pavement
   var TRUCK_Y = 126, CAR_Y = 138, TRUCK_K = 1.03;   // truck: about 1.8x a person to the roof (see backdrops.js)
   var NONE = 0, PARKED = 1, LEAVE = 2, ARRIVE = 3;
-  var tk = { mode: NONE, k: 1, x: null, x0: 0, t: 0, wheel: 0, horn: false, vel: 0, acc: 0, sus: { p: 0, v: 0 } }, dex = { at: -1e9, on: false };
+  var tk = { mode: NONE, left: false, x: null, x0: 0, t: 0, wheel: 0, horn: false, vel: 0, acc: 0, sus: { p: 0, v: 0 } }, dex = { at: -1e9, on: false };
   /** is the truck standing at home right now? (a trip planned this morning has not left yet) */
   function truckHome(st) {
     var T = st && st.truck, R = T && T.route;
@@ -847,16 +847,17 @@
     return dex.on;
   }
   /** where the parked truck's middle goes: clear of the stand's widest props, and of Dex's trunk and sign on days he visits.
-   *  On a narrow view (a portrait phone) that spot is off the edge, so it pulls up to the curb just right of the counter
-   *  instead, its back end in view, the way Dex's cart peeks in (on his days it waits beyond him). */
+   *  On a narrow view (a portrait phone) that spot is off the edge, so it parks left of the stand instead (tk.left). */
   function parkX(st, view) {
     var dexIn = dexToday(st), half = 198 * TRUCK_K, min = dexIn ? W.DEALER_X + 128 : W.STAND_X + W.STAND_W / 2 + 4, x = (dexIn ? min : W.STAND_X + 228) + half, right;
-    tk.k = 1;
+    tk.left = false;
     if (!view || !isFinite(view.x1)) return x;
-    // all of it stays in the picture, name and all: it closes up to the counter (or to Dex), and where even that is too
-    // tight (a portrait phone) it is drawn as small as the gap, down to half size
-    right = view.x1 - 6 / view.scale; tk.k = clamp((right - min) / (2 * half), 0.5, 1);
-    return Math.max(min + half * tk.k, Math.min(x, right - half * tk.k));
+    // all of it stays in the picture, name and all: it closes up to the counter (or to Dex). Where even that is too tight
+    // (a portrait phone) it parks at the kerb LEFT of the stand instead, at its full size: the nose noses up to the counter
+    // (over its end where it must) and the tail may leave the picture, but never the name, which starts 172 from the middle
+    right = view.x1 - 6 / view.scale; tk.left = right - min < 2 * half;
+    if (tk.left) return Math.max(view.x0 + 8 / view.scale + 176 * TRUCK_K, W.STAND_X - W.STAND_W / 2 - 4 - half);
+    return Math.max(min + half, Math.min(x, right - half));
   }
   /** suspension: the body pitches against the way the speed changes (squat pulling away, nose down braking), then
       rocks back and settles on a spring. s { vel, acc, sus }, x0 -> x1 over dt, gain radians per unit of acceleration. */
@@ -890,7 +891,7 @@
   }
   function drawSceneTruck(ctx, view, env, L) {
     if (tk.mode === NONE || tk.x == null) return;
-    var s = view.scale * TRUCK_K * tk.k, x = view.toX(tk.x), y = view.groundY + TRUCK_Y * view.scale;
+    var s = view.scale * TRUCK_K, x = view.toX(tk.x), y = view.groundY + TRUCK_Y * view.scale;
     if (x + 400 * s < 0 || x - 330 * s > view.w) return;                                          // the head beam reaches 380 ahead
     var going = tk.mode === LEAVE ? (tk.t < 0.8 ? 0.6 : 1) : tk.mode === ARRIVE ? 1 - SS.smooth((tk.t - 2) / 0.8) : 0;
     var st = SS.state, look = st && st.custom && st.custom.truck;
@@ -917,7 +918,7 @@
       the stand instead (left of it), and she walks on along the kerb. */
   function setStop() {
     var v = SS.view;
-    STOP_X = tk.mode === NONE ? STOP_R : Math.max(STOP_L, (v && isFinite(v.x0) ? v.x0 : STOP_L) + 142);   // all of the car in the picture on a phone too
+    STOP_X = tk.mode === NONE || tk.left ? STOP_R : Math.max(STOP_L, (v && isFinite(v.x0) ? v.x0 : STOP_L) + 142);   // all of the car in the picture on a phone too
     PATH[0][0] = STOP_X + 29 * CAR_K; PATH[1][0] = STOP_X === STOP_R ? STOP_X - 150 * CAR_K : SPOT.x - 34;
     BACKWARD = PATH[1][0] < PATH[0][0];
     LEN1 = Math.abs(PATH[1][0] - PATH[0][0]); LEN2 = Math.hypot(PATH[2][0] - PATH[1][0], PATH[2][1] - PATH[1][1]);
