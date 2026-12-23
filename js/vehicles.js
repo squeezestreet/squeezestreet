@@ -829,7 +829,7 @@
   // just off the curb, so they stand in front of everyone on the pavement
   var TRUCK_Y = 126, CAR_Y = 138, TRUCK_K = 1.03;   // truck: about 1.8x a person to the roof (see backdrops.js)
   var NONE = 0, PARKED = 1, LEAVE = 2, ARRIVE = 3;
-  var tk = { mode: NONE, x: null, x0: 0, t: 0, wheel: 0, horn: false, vel: 0, acc: 0, sus: { p: 0, v: 0 } }, dex = { at: -1e9, on: false };
+  var tk = { mode: NONE, k: 1, x: null, x0: 0, t: 0, wheel: 0, horn: false, vel: 0, acc: 0, sus: { p: 0, v: 0 } }, dex = { at: -1e9, on: false };
   /** is the truck standing at home right now? (a trip planned this morning has not left yet) */
   function truckHome(st) {
     var T = st && st.truck, R = T && T.route;
@@ -850,9 +850,13 @@
    *  On a narrow view (a portrait phone) that spot is off the edge, so it pulls up to the curb just right of the counter
    *  instead, its back end in view, the way Dex's cart peeks in (on his days it waits beyond him). */
   function parkX(st, view) {
-    var dexIn = dexToday(st), x = (dexIn ? W.DEALER_X + 128 : W.STAND_X + 228) + 190 * TRUCK_K;
-    if (!dexIn && view && isFinite(view.x1)) x = Math.max(W.STAND_X + W.STAND_W / 2 + 4 + 190 * TRUCK_K, Math.min(x, view.x1 + 190 * TRUCK_K - 80));
-    return x;
+    var dexIn = dexToday(st), half = 198 * TRUCK_K, min = dexIn ? W.DEALER_X + 128 : W.STAND_X + W.STAND_W / 2 + 4, x = (dexIn ? min : W.STAND_X + 228) + half, right;
+    tk.k = 1;
+    if (!view || !isFinite(view.x1)) return x;
+    // all of it stays in the picture, name and all: it closes up to the counter (or to Dex), and where even that is too
+    // tight (a portrait phone) it is drawn as small as the gap, down to half size
+    right = view.x1 - 6 / view.scale; tk.k = clamp((right - min) / (2 * half), 0.5, 1);
+    return Math.max(min + half * tk.k, Math.min(x, right - half * tk.k));
   }
   /** suspension: the body pitches against the way the speed changes (squat pulling away, nose down braking), then
       rocks back and settles on a spring. s { vel, acc, sus }, x0 -> x1 over dt, gain radians per unit of acceleration. */
@@ -886,7 +890,7 @@
   }
   function drawSceneTruck(ctx, view, env, L) {
     if (tk.mode === NONE || tk.x == null) return;
-    var s = view.scale * TRUCK_K, x = view.toX(tk.x), y = view.groundY + TRUCK_Y * view.scale;
+    var s = view.scale * TRUCK_K * tk.k, x = view.toX(tk.x), y = view.groundY + TRUCK_Y * view.scale;
     if (x + 400 * s < 0 || x - 330 * s > view.w) return;                                          // the head beam reaches 380 ahead
     var going = tk.mode === LEAVE ? (tk.t < 0.8 ? 0.6 : 1) : tk.mode === ARRIVE ? 1 - SS.smooth((tk.t - 2) / 0.8) : 0;
     var st = SS.state, look = st && st.custom && st.custom.truck;
@@ -907,13 +911,23 @@
   // the car pulls up just past the stand's right end (in front of it, it hid the counter and the queue's feet); she walks
   // back along the car and up to the pavement's front edge by the stand, where nobody on the pavement can be in front of her.
   // On a portrait phone the car's spot is off the edge: you see her drive past, then walk in.
-  var mom = null, CAR_K = 0.97, STOP_X = W.STAND_X + 250, SPOT = { x: W.STAND_X + 100, y: 8 + 0.94 * (W.SIDEWALK_H - 8) };
-  var PATH = [[STOP_X + 29 * CAR_K, CAR_Y + 4], [STOP_X - 150 * CAR_K, CAR_Y + 4], [SPOT.x, SPOT.y]];
-  var BACKWARD = PATH[1][0] < PATH[0][0];
+  var mom = null, CAR_K = 0.97, STOP_R = W.STAND_X + 250, STOP_L = W.STAND_X - 250, STOP_X = STOP_R, SPOT = { x: W.STAND_X + 100, y: 8 + 0.94 * (W.SIDEWALK_H - 8) };
+  var PATH = [[0, CAR_Y + 4], [0, CAR_Y + 4], [SPOT.x, SPOT.y]], BACKWARD = true, LEN1 = 0, LEN2 = 0;
+  /** where the car stops this run. With the truck at home its usual spot is right over the truck's name, so it stops short of
+      the stand instead (left of it), and she walks on along the kerb. */
+  function setStop() {
+    var v = SS.view;
+    STOP_X = tk.mode === NONE ? STOP_R : Math.max(STOP_L, (v && isFinite(v.x0) ? v.x0 : STOP_L) + 142);   // all of the car in the picture on a phone too
+    PATH[0][0] = STOP_X + 29 * CAR_K; PATH[1][0] = STOP_X === STOP_R ? STOP_X - 150 * CAR_K : SPOT.x - 34;
+    BACKWARD = PATH[1][0] < PATH[0][0];
+    LEN1 = Math.abs(PATH[1][0] - PATH[0][0]); LEN2 = Math.hypot(PATH[2][0] - PATH[1][0], PATH[2][1] - PATH[1][1]);
+  }
+  setStop();
   var pose = { car: 0, wheel: 0, door: 0, driver: true, out: false, x: 0, y: 0, dir: 1, walk: 0, carry: true, wave: 0, heart: -1, bags: -1 };
   SS.on('groceries:incoming', function (p) {
     var st = SS.state, td = st && st.today, g = td && td.groceries, eta = Math.max(0, Number(p && p.eta) || 0);
     if (!td) return;
+    setStop();
     var at = g && !g.done && isFinite(g.at) ? g.at : td.clock + eta;
     mom = { A: at - eta, at: at, E: Math.max(0.001, eta), landed: false, exit: -1, x0: 0, seen: false, px: null, door0: 0, out0: false, face: 1, vel: 0, acc: 0, sus: { p: 0, v: 0 } };
   });
@@ -922,7 +936,6 @@
     if (!mom || (p && p.to === 'day')) return;
     if (mom.seen && mom.exit < 0) { mom.exit = 0; mom.x0 = pose.car; } else if (mom.exit < 0) mom = null;   // the day ended first: she hops in and drives off
   });
-  var LEN1 = Math.abs(PATH[1][0] - PATH[0][0]), LEN2 = Math.hypot(PATH[2][0] - PATH[1][0], PATH[2][1] - PATH[1][1]);
   /** a point k (0..1) along the walk from the car door to the stand */
   function walkAt(k, o, back) {
     var d = k * (LEN1 + LEN2), q;

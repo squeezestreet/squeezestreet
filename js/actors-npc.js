@@ -9,7 +9,9 @@
  * Animals are painted like the people: plain cut fills baked once per way they face (so the sun stays upper left), lit by
  * Paint.lightSprite, legs, wings and tails live. No outline anywhere. Sam is a person() with his own look.
  * actors.js draws this in three passes, drawNpcs(ctx, view, env, pass): 0 Sam (behind his line), 1 the dog (in front
- * of the stand), 2 the Snatcher (over the whole street, so a tap can always find it) and the marks over them. hitNpc(sx, sy, what) is the tap test: 0 the Snatcher, 1 the dog.
+ * of the stand), 2 the marks over everyone (the Snatcher's ! is how a tap finds it) and a gull. A Snatcher on the ground stands
+ * in the depth order: actors-people.js calls AK.snDraw just before the first walker nearer than it (pass 2 does, if none is).
+ * hitNpc(sx, sy, what) is the tap test: 0 the Snatcher, 1 the dog.
  * One of the actors files (index.html loads them in this order: actors-kit, actors-people, actors-stand, actors-decor,
  * actors-dex, actors-show, actors-npc, actors). They share one object, SS.ActorKit, called AK in every file: how is at the top of actors.js. */
 (function () {
@@ -283,14 +285,17 @@
   }
 
   /* ---- Sour Sam ---------------------------------------------------------------------------------------------------
-     A stout boy with rust-red spikes, a lime shirt and a scowl, behind an upturned crate with a plank on it. Lime is his colour:
-     the lemon is ours. His price is chalked on a board on a pole, over his head. */
+     A stout boy with rust-red spikes, a lime shirt and a scowl, up on a box behind two crates with a plank on them, under a
+     little lime awning on two posts. Lime is his colour: the lemon is ours. His name and his price hang under the awning, over
+     the heads of your line and of everyone who walks by. Once he has joined you he stands behind
+     your counter instead (actors-stand.js draws him there with the crew, from AK.SAM). */
   var SAM = { skin: '#f2cfae', hair: '#a9573c', style: 'spiky', wear: 'stripe', legs: 'shorts', shirt: TB.lime, shirt2: TB.leafDeep, pants: TB.plum, shoe: PAPER,
     eye: 1, glasses: null, freckles: true, blush: false, s: 0.84, head: 1.14, jaw: 4, build: 2, brow: true, apron: TB.kraft, pocket: TB.leafDeep };
   var SO = { kind: 'vendor' }, SAMS = { since: 9, mood: '', moodT: 9, price: null, str: '', priceT: 0 }, BOARD = TB.leafDeep, BOARD_D = ART.mix(TB.leafDeep, TB.ink, 0.55);
   SS.on('sam:arrive', function () { SAMS.since = 0; });
   SS.on('sam:price', function () { SAMS.priceT = 0.3; });
   function plank(q, pts, col, seed, dir) { return PT.paint(q, pts, col, { seed: seed, rag: 0, amp: 0.6, under: OCHRE, ue: 1, tracks: 0.45, dir: dir || 0 }); }
+  var RAISE = 16, SAM_DX = 11;                              // the box he stands on · his outfit stands this far right of W.SAM_X, clear of the lamp post
   function samStandArt(q) {
     var i, y;
     PT.paint(q, [-25, -39, 26, -40, 27, 0, -26, 0], WO[2], { seed: 301, rag: 0, amp: 0.5, tracks: 0.3 });                                       // the dark inside the crate
@@ -301,7 +306,7 @@
     PT.paint(q, [-19, -31, 19.6, -33.4, 21, -11.4, -18, -8.8], TB.kraft, { seed: 310, rag: 0, amp: 0.7, under: PAPER, ue: 1, tracks: 0.2, dir: -0.06 });   // cardboard, nailed on askew
     q.save(); q.rotate(-0.06);
     PT.dry(q, [-13, -18, 0, -19.6, 15, -18.4], 9, TB.lime, { seed: 311, den: 'dry' });
-    PT.text(q, "SAM'S", 2, -14.6, { size: 10.5, fill: TB.ink, block: TB.leafDeep, seed: 7, align: 'center' });
+    PT.text(q, 'SOUR!', 2, -14.6, { size: 10.5, fill: TB.ink, block: TB.leafDeep, seed: 7, align: 'center' });
     q.restore();
     q.fillStyle = TB.pencil; q.beginPath(); q.arc(-15.6, -28.6, 0.9, 0, TAU); q.arc(17.6, -30.4, 0.9, 0, TAU); q.fill();                        // two nails
     q.globalAlpha = 0.62; PT.paint(q, [9, -68.6, 22, -69, 23.4, -47.4, 7.6, -46.8], ART.tint(TB.sky, 0.55), { seed: 312, rag: 0, amp: 0.3, tracks: 0, soft: true }); q.globalAlpha = 1;   // his jug
@@ -312,11 +317,30 @@
     q.fillStyle = PAPER; q.beginPath(); q.ellipse(-17, -52.6, 1.3, 0.8, -0.5, 0, TAU); q.fill();
     PT.tooth(q, 0.42);
   }
-  function poleArt(q) {                                     // the price board on its pole: the price itself is lettered live
-    plank(q, [-38, -128, -34.4, -128, -33.6, 0, -37.6, 0], WO[1], 320, 1.57);
-    PT.cast(q, [-56, -145, -12, -148, -11, -120, -55, -117], 0.3, { seed: 321, rag: 1.4 });
-    PT.paint(q, [-58.6, -148, -14.6, -151, -13, -123, -57.6, -120], BOARD, { seed: 322, rag: 0, amp: 0.7, under: TB.leaf, ue: 1.4, tracks: 0.3, dir: -0.06 });
-    PT.dry(q, [-52, -125.6, -36, -126.6, -19, -127.4], 1.2, BOARD_D, { seed: 323, den: 'dry', a: 0.6 });
+  function baseArt(q) {                                     // a second crate under the first, so he and his counter stand a head higher
+    PT.paint(q, [-25, -RAISE - 2, 26, -RAISE - 2, 27, 0, -26, 0], WO[2], { seed: 315, rag: 0, amp: 0.5, tracks: 0.3 });
+    plank(q, [-27, -RAISE + 3, 28, -RAISE + 2.4, 28.4, -2.4, -27.4, -2], ART.mix(WO[0], WO[1], 0.4), 316, 0.02);
+    plank(q, [-29.4, -RAISE - 2, -23.4, -RAISE - 2, -23, 0, -29.8, 0], WO[1], 317, 1.57); plank(q, [23.8, -RAISE - 2, 29.8, -RAISE - 2, 30, 0, 24, 0], WO[1], 318, 1.57);
+    PT.tooth(q, 0.42);
+  }
+  function stallArt(q) {                                    // two posts, a lime awning, and under it his name on cardboard and the price board (the price is lettered live)
+    var i, a, b, w;
+    plank(q, [-40, -180, -36.2, -180, -35.4, 0, -39.4, 0], WO[1], 320, 1.57); plank(q, [39.6, -181, 43.4, -181, 44.2, 0, 40.4, 0], WO[1], 319, 1.57);
+    for (i = 0; i < 6; i++) {                               // the cloth: six tongues, lime and bare paper, the far ones turned from the sun
+      a = i / 6; b = (i + 1) / 6;
+      w = PT.paint(q, [lerp(-41, 45, a), -189 + (i === 2 ? 0.8 : 0), lerp(-41, 45, b), -189.4, lerp(-48, 53, b), -168 - i * 0.3, lerp(-48, 53, (a + b) / 2), -161.6 - (i % 3) * 0.7, lerp(-48, 53, a), -167.6 - i * 0.3],
+        i % 2 ? PAPER : TB.lime, { seed: 330 + i, rag: 1, amp: 0.6, tracks: 0 });
+      if (i > 3) PT.cast(q, w, i > 4 ? 0.55 : 0.3, { mul: true, seed: 336 + i, rag: 1 });
+    }
+    PT.dry(q, [-30, -166, -30.4, -157], 1, TB.pencil, { seed: 341, den: 'full' }); PT.dry(q, [-8, -166, -7.6, -158], 1, TB.pencil, { seed: 342, den: 'full' });   // strings
+    PT.dry(q, [16, -166, 16.4, -159], 1, TB.pencil, { seed: 343, den: 'full' }); PT.dry(q, [42, -166, 41.6, -160], 1, TB.pencil, { seed: 344, den: 'full' });
+    PT.paint(q, [-41, -158, 0, -159.6, 1.4, -136.4, -40, -134.4], TB.kraft, { seed: 345, rag: 0, amp: 0.7, under: PAPER, ue: 1, tracks: 0.2, dir: -0.04 });
+    q.save(); q.rotate(-0.04);
+    PT.dry(q, [-28, -146, -14, -147.4, 2, -146.4], 9, TB.lime, { seed: 346, den: 'dry' });
+    PT.text(q, "SAM'S", -13.4, -142.6, { size: 11, fill: TB.ink, block: TB.leafDeep, seed: 7, align: 'center' });
+    q.restore();
+    PT.paint(q, [6, -160, 49, -162.4, 50.4, -134, 7, -131.6], BOARD, { seed: 322, rag: 0, amp: 0.7, under: TB.leaf, ue: 1.4, tracks: 0.3, dir: -0.06 });
+    PT.dry(q, [12, -136.6, 28, -137.6, 45, -138.4], 1.2, BOARD_D, { seed: 323, den: 'dry', a: 0.6 });
     PT.tooth(q, 0.42);
   }
   function saleArt(q) {                                     // his flash sale: a coral burst stuck on the board
@@ -368,21 +392,22 @@
   function drawSam(ctx, view, env) {
     var I = SS.Sim && SS.Sim.samInfo ? SS.Sim.samInfo() : null;
     if (!I || !I.present) return;
-    var s = view.laneScale(W.SAM_LANE), x = view.toX(W.SAM_X), y = view.laneY(W.SAM_LANE), dt = env.dt || 0, red = env.reduced, t = env.t, k = 1, o = SO, z, u, prop, i;
+    var s = view.laneScale(W.SAM_LANE), x = Math.max(view.toX(W.SAM_X) + SAM_DX * s, 52 * s + 4), y = view.laneY(W.SAM_LANE);   // never off the left edge
+    var dt = env.dt || 0, red = env.reduced, t = env.t, k = 1, o = SO, z, u, prop, i;
     SAMS.since += dt; SAMS.moodT += dt; SAMS.priceT = Math.max(0, SAMS.priceT - dt);
     if (SAMS.mood !== I.mood) { SAMS.mood = I.mood; SAMS.moodT = 0; }
     if (SAMS.price !== I.price || !SAMS.str) { SAMS.price = I.price; SAMS.str = SS.fmtMoney(I.price).replace(/[^0-9$.,\-]/g, ''); }
     if (!red && SAMS.since < 0.5) { u = SAMS.since / 0.5; k = smooth(u) * (1 + 0.2 * Math.sin(PI * u)); }      // his first morning: the whole outfit pops up
     if (k < 0.02) return;
-    ART.shadow(ctx, x + 2 * s, y + s, 96 * s, env);
+    ART.shadow(ctx, x + 2 * s, y + s, 104 * s, env);
     ctx.save(); ctx.translate(x, y); ctx.scale(s * k, s * k);
-    kit(ctx, 'sampole', -64, -156, -6, 3, poleArt);
+    kit(ctx, 'samstall', -52, -193, 57, 3, stallArt);
     z = SAMS.str.length > 5 ? 8.4 : 10.6; u = red || !SAMS.priceT ? 0 : Math.sin(PI * SAMS.priceT / 0.3);
-    ctx.save(); ctx.translate(-35.6, -135.4); ctx.rotate(-0.066); if (u) ctx.scale(1 + 0.2 * u, 1 + 0.2 * u);
+    ctx.save(); ctx.translate(28.4, -147.4); ctx.rotate(-0.056); if (u) ctx.scale(1 + 0.2 * u, 1 + 0.2 * u);
     PT.glyphs(ctx, SAMS.str, 0, z * 0.5, z, { fill: lit(PAPER), block: lit(BOARD_D), align: 'center', z: AK.SZ }); ctx.restore();
-    if (I.sale || (I.trick && I.trick.id === 'sale')) { ctx.save(); ctx.translate(-15, -150); ctx.rotate(red ? 0.2 : 0.2 + Math.sin(t * 6) * 0.14); kit(ctx, 'samsale', -18, -18, 18, 18, saleArt); ctx.restore(); }
+    if (I.sale || (I.trick && I.trick.id === 'sale')) { ctx.save(); ctx.translate(50, -163); ctx.rotate(red ? 0.2 : 0.2 + Math.sin(t * 6) * 0.14); kit(ctx, 'samsale', -18, -18, 18, 18, saleArt); ctx.restore(); }
     prop = samPose(o, I, env);
-    ctx.save(); ctx.translate(-6, 0);
+    ctx.save(); ctx.translate(-6, -RAISE);
     person(ctx, SAM, o);
     if (prop) {
       ctx.save(); ctx.translate((LAST.nx + LAST.fx) / 2, Math.min(LAST.ny, LAST.fy) + 2); ctx.rotate(red ? 0 : Math.sin(t * (prop === 'lime' ? 7 : 3.4)) * (prop === 'lime' ? 0.22 : 0.08));
@@ -395,7 +420,8 @@
       ctx.globalAlpha = 1;
     }
     ctx.restore();
-    kit(ctx, 'samstand', -41, -73, 42, 4, samStandArt);
+    kit(ctx, 'sambase', -32, -RAISE - 4, 32, 3, baseArt);
+    ctx.translate(0, -RAISE); kit(ctx, 'samstand', -41, -73, 42, 4, samStandArt);
     ctx.restore();
   }
 
@@ -424,9 +450,9 @@
     if (!live || !view || !view.toX) { SN.on = DOG.on = false; return; }
     AK.SZ = zOf(view.laneScale(0.4) * 1.2 * (view.dpr || 1)); AK.light(env, view.dpr || 1);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    if (pass === 0) { snStep(view, env); drawSam(ctx, view, env); }
+    if (pass === 0) { snStep(view, env); snDone = false; AK.snDue = SN.on && SN.kind !== 'gull'; drawSam(ctx, view, env); }
     else if (pass === 1) { DOG.on = false; if (st.dog) drawDog(ctx, view, env, st); }
-    else { if (SN.on) drawSnatcher(ctx, view, env); marks(ctx, view, env, st); }   // the Snatcher goes over the whole street: it must never be lost in the line
+    else { if (SN.on && !snDone) drawSnatcher(ctx, view, env); AK.snDue = false; marks(ctx, view, env, st); }   // a gull flies over everyone; the ! over a Snatcher is never lost in the line
     AK.SZ = z0;
   }
   /** what: 0 the Snatcher (before anything else: it may be right at the pot), 1 the dog (after the tips) */
@@ -435,5 +461,15 @@
     if (!what) { dx = sx - SN.sx; dy = sy - SN.sy; return SN.on && !SN.gone && SN.phase !== 'run' && dx * dx + dy * dy <= SN.r * SN.r ? { type: 'snatcher', id: SN.id } : null; }
     dx = sx - DOG.sx; dy = sy - DOG.sy; return DOG.on && dx * dx + dy * dy <= DOG.r * DOG.r ? { type: 'dog' } : null;
   }
+  var snDone = false;
+  /** actors-people.js: the Snatcher's turn in the depth order has come (once a frame) */
+  AK.snDraw = function (ctx, view, env) {
+    var z0 = AK.SZ;
+    AK.snDue = false; snDone = true;
+    AK.SZ = zOf(view.laneScale(0.4) * 1.2 * (view.dpr || 1)); AK.light(env, view.dpr || 1); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    drawSnatcher(ctx, view, env);
+    AK.SZ = z0;
+  };
+  AK.SN_LANE = SN_LANE; AK.snDue = false; AK.SAM = SAM;
   AK.drawNpcs = drawNpcs; AK.hitNpc = hitNpc;
 })();
