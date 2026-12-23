@@ -1,5 +1,6 @@
 /* Squeeze Street — screens-prep.js
- * The morning prep screen (forecast, news, market, recipe glass, price, summary, footer), rendered into #sheet.
+ * The morning prep screen, rendered into #sheet as a painted phone: a Home screen (price, summary, the truck card) with four
+ * apps on it, Market, News, Weather and Recipe Book. An app opens inside the phone with a Home button; the footer (Open) stays.
  * Split out of screens.js, which must load first: it owns the sheet, the modals and the helpers, and shares them
  * through one object, SS.Screens.kit. This file takes what it needs from the kit at the top and hands back four functions
  * at the bottom; screens.js calls those and never touches the prep state itself.
@@ -103,16 +104,98 @@
     return el;
   }
 
+  /** one app icon, painted with the street's own brush: a tile of paint with a little picture on it */
+  function appArt(id, wx) {
+    var c = h('canvas', { class: 'prep-ico-art', 'aria-hidden': 'true' }), P = SS.Paint, A = SS.ART, z = 2, W = 72;
+    c.width = c.height = W * z;
+    if (!P || !P.begin || !P.paint || !P.blobPts || !A || !A.tones || !c.getContext) return c;
+    safe('app icon', function () {
+      var g = c.getContext('2d'), PAL = A.pal, PIG = A.pig, G = A.tones('viridian'), B = A.tones('cobalt'), wet = wx === 'rainy' || wx === 'storm', sd = id.length * 13;
+      var TILE = { market: G[1], news: PIG.sienna.c, weather: wet ? B[1] : PIG.cobalt.c, recipe: PIG.rose.c };
+      function cut(pts, col, seed, o) { o = o || {}; o.seed = seed; if (o.rag == null) o.rag = 0; if (o.tracks == null) o.tracks = 0; if (o.amp == null) o.amp = 0.6; return P.paint(g, pts, col, o); }
+      function blob(x, y, rx, ry, col, seed, o) { o = o || {}; o.soft = true; return cut(P.blobPts(x, y, rx, ry, seed, 20, 0.035), col, seed, o); }
+      function cloud(x, y, k, col, seed) {
+        blob(x - 9 * k, y + 2 * k, 9 * k, 7 * k, col, seed); blob(x + 1 * k, y - 4 * k, 11 * k, 10 * k, col, seed + 1); blob(x + 12 * k, y + 2 * k, 9 * k, 7 * k, col, seed + 2);
+        cut([x - 16 * k, y + 1 * k, x + 19 * k, y, x + 19 * k, y + 9 * k, x - 16 * k, y + 9 * k], col, seed + 3, { soft: true });
+        P.scum(g, [x - 14 * k, y + 5 * k, x + 18 * k, y + 4 * k, x + 17 * k, y + 9 * k, x - 13 * k, y + 9 * k], PIG.shade.c, { seed: seed + 4, den: 'dry', a: 0.8 });
+      }
+      g.setTransform(z, 0, 0, z, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round';
+      P.begin(g, z, 0, z);
+      var w = P.paint(g, [19, 5, 53, 4, 67, 18, 68, 53, 54, 67, 19, 68, 5, 54, 4, 19], TILE[id], { seed: sd, rag: 1, amp: 1.1, soft: true, under: PIG.ochre.c, ue: 1.1, tracks: 0.6, dir: id === 'news' ? 0.7 : -0.6 });
+      P.inside(g, w, function () { P.scum(g, [30, 40, 70, 30, 74, 74, 34, 74], A.shade(TILE[id], 0.5), { seed: sd + 1, den: 'thin', dir: -0.6, a: 0.55 }); }, true);
+      if (id === 'market') {                                 // the lemon awning over a counter, on the dark hedge
+        cut([19, 36, 54, 35, 54, 48, 19, 48], G[2], 3);
+        cut([14, 47, 58, 46, 59, 58, 15, 59], PAL.wood, 4, { tracks: 0.4 });
+        cut([12, 22, 59, 20, 62, 36, 10, 38], PAL.paper, 5, { under: PIG.ochre.c, rag: 1 });
+        cut([12, 22, 21, 21.6, 20, 37.6, 10, 38], PAL.lemon, 6); cut([30, 21.2, 40, 20.8, 40.5, 36.8, 30, 37.2], PAL.lemon, 7); cut([50, 20.4, 59, 20, 62, 36, 51.5, 36.4], PAL.lemon, 8);
+        blob(30, 44, 4.6, 4, PAL.lemon, 9, { turn: 0.3 }); blob(40, 44.4, 4.4, 3.8, PAL.lemon, 10, { turn: 0.3 });
+      } else if (id === 'news') {                            // a folded paper: a brushed headline, a picture, lines of type
+        cut([17, 17, 54, 14, 57, 55, 20, 58], PAL.paper, 3, { under: PIG.ochre.c, rag: 1, ue: 1 });
+        P.dry(g, [23, 24.5, 36, 23.5, 49, 22.6], 5, PAL.ink, { seed: 4, den: 'full' });
+        cut([23.5, 32, 35, 31.2, 35.6, 43, 24, 43.8], PAL.coral, 5);
+        P.dry(g, [39, 32, 50.5, 31.2], 1.8, PAL.inkSoft, { seed: 6, den: 'full' }); P.dry(g, [39.3, 37, 51, 36.2], 1.8, PAL.inkSoft, { seed: 7, den: 'full' }); P.dry(g, [39.6, 42, 47, 41.5], 1.8, PAL.inkSoft, { seed: 8, den: 'full' });
+        P.dry(g, [24.5, 48.5, 51.5, 46.6], 1.8, PAL.inkSoft, { seed: 9, den: 'full' }); P.dry(g, [25, 53, 44, 51.7], 1.8, PAL.inkSoft, { seed: 10, den: 'full' });
+      } else if (id === 'weather') {                         // this morning's sky
+        if (wx === 'sunny' || wx === 'heatwave') {
+          blob(30, 30, 15, 15, wx === 'heatwave' ? PAL.gold : PAL.lemon, 3, { turn: 0.25 });
+          if (wx === 'heatwave') blob(27, 27, 8, 8, PAL.lemon, 5); else cloud(42, 49, 0.85, PAL.paper, 6);
+        } else if (wx === 'cloudy') { blob(24, 24, 9, 9, PAL.lemonPale, 3); cloud(40, 30, 0.7, PIG.stone.c, 4); cloud(31, 44, 1.05, PAL.paper, 9); }
+        else {
+          cloud(34, 28, 1.05, wx === 'storm' ? PIG.shade.c : PAL.paper, 4);
+          P.dry(g, [24, 42, 20, 52], 2.4, PIG.cerulean.c, { seed: 5, den: 'full' }); P.dry(g, [35, 43, 31, 55], 2.4, PIG.cerulean.c, { seed: 6, den: 'full' }); P.dry(g, [47, 42, 43, 52], 2.4, PIG.cerulean.c, { seed: 7, den: 'full' });
+          if (wx === 'storm') cut([40, 36, 31, 48, 37, 48, 33, 60, 46, 44, 39, 44, 44, 36], PAL.lemon, 8, { amp: 0.3 });
+        }
+      } else {                                               // the recipe book: a cover with a lemon on it
+        cut([24, 15, 57, 13, 58, 57, 26, 60], PAL.paper2, 3);
+        cut([18, 13, 53, 11, 55, 56, 20, 59], PAL.coral, 4, { rag: 1, tracks: 0.3, under: PIG.ochre.c });
+        cut([18, 13, 24, 12.6, 26, 58.6, 20, 59], PAL.coralDeep, 5);
+        cut([29, 18, 49, 17, 49.4, 26, 29.4, 27], PAL.paper, 6); P.dry(g, [32, 22.6, 46, 21.8], 2.2, PAL.ink, { seed: 7, den: 'full' });
+        cut([41, 33, 47, 30, 48, 36], PAL.leaf, 8); blob(38.5, 42, 9, 7.6, PAL.lemon, 9, { turn: 0.3 });
+      }
+      if (P.tooth) P.tooth(g, 0.42);
+      P.end();
+    });
+    return c;
+  }
+
+  /** open an app inside the phone ('' = back to the Home screen); focus follows unless `quiet` */
+  function showApp(id, quiet) {
+    if (!prep) return;
+    var was = prep.app, k, a;
+    prep.app = id;
+    prep.home.hidden = !!id;
+    for (k in prep.apps) {
+      a = prep.apps[k]; a.el.hidden = k !== id;
+      a.ico.setAttribute('aria-expanded', String(k === id));
+      if (a.tut) { (k === id ? a.ico : a.el).removeAttribute('data-tut'); (k === id ? a.el : a.ico).setAttribute('data-tut', a.tut); }   // a coach tip points at the app while it is shut
+    }
+    if (quiet) return;
+    K.body.scrollTop = 0;
+    if (id) { restart(prep.apps[id].el, 'prep-app-in'); prep.apps[id].back.focus(); }
+    else { restart(prep.home, 'prep-app-in'); if (prep.apps[was]) prep.apps[was].ico.focus(); }
+  }
+  function buildApp(id, title, wx, sub, tut, aside, kids) {
+    var back = h('button', { class: 'btn btn--sm prep-back', type: 'button', 'aria-label': 'Back to the Home screen', onclick: function () { SS.sfx('click'); showApp(''); } }, I('arrowLeft'), h('span', null, 'Home'));
+    var el = h('section', { class: 'prep-app prep-app--' + id, 'aria-label': title, hidden: true },
+      h('div', { class: 'prep-app-bar' }, back, h('h3', { class: 'display prep-app-title' }, title), aside || null));
+    kids.forEach(function (k) { if (k) el.append(k); });
+    var a = prep.apps[id] = { el: el, back: back, tut: tut, sub: h('span', { class: 'prep-ico-sub' }, sub || '') };
+    a.badge = h('i', { class: 'prep-ico-badge', 'aria-hidden': 'true', hidden: true });
+    a.ico = h('button', { class: 'prep-ico prep-ico--' + id, type: 'button', 'aria-expanded': 'false', onclick: function () { SS.sfx('click'); showApp(id); } },
+      h('span', { class: 'prep-ico-tile' }, appArt(id, wx), a.badge), h('strong', { class: 'prep-ico-name' }, title), a.sub);
+    return a;
+  }
+
   function buildPrep(st) {
     var S = sim();
     var body = K.body, foot = K.foot;                       // the sheet's two halves (screens.js finds them in init)
-    prep = { st: st, day: st.day, items: {}, rec: {}, flavorKey: '', t0: sceneMs() };
+    prep = { st: st, day: st.day, items: {}, rec: {}, flavorKey: '', t0: sceneMs(), apps: {}, app: '' };
     body.textContent = ''; foot.textContent = '';
 
     /* header */
     prep.loc = h('button', { class: 'chip prep-loc', type: 'button', title: 'Change where you set up', onclick: function () { SS.sfx('click'); open('map'); } });
     var head = h('header', { class: 'prep-head prep-in', style: '--i:0' },
-      h('div', { class: 'prep-head-main' }, h('span', { class: 'label prep-day' }, 'Day ' + int(st.day)), h('h2', { class: 'display prep-title' }, 'Morning prep')),
+      h('div', { class: 'prep-head-main' }, h('span', { class: 'label prep-day' }, 'Day ' + int(st.day)), h('h2', { class: 'display prep-title' }, 'Morning Prep')),
       prep.loc);
 
     /* forecast + news */
@@ -152,7 +235,7 @@
       prep.items[id] = row;
       items.append(row.el);
     });
-    var market = h('section', { class: 'prep-sec prep-market prep-in', style: '--i:3', 'data-tut': 'market' }, secHead('Market', 'shop', prep.cartTotal), items);
+    items.classList.add('prep-in');
 
     /* recipe */
     prep.glass = buildGlass();
@@ -173,15 +256,14 @@
       return h('div', { class: 'prep-hint' }, I(top === 'great' ? 'faceHappy' : 'info'),
         h('p', null, h('strong', null, 'Yesterday people said: ' + SAID[top] + '.'), last.advice ? ' ' + last.advice : ''));
     }
-    var recipe = h('section', { class: 'prep-sec prep-recipe prep-in', style: '--i:4', 'data-tut': 'recipe' }, secHead('Recipe', 'recipe'),
-      h('div', { class: 'panel prep-rec' }, prep.glass, recRows), prep.flavors, top && !priceHint ? hint() : null);
+    var recBox = h('div', { class: 'panel prep-rec prep-in' }, prep.glass, recRows);
 
     /* price */
     prep.price = SS.stepper({ value: num(st.price) || D.price.start, min: D.price.min, max: D.price.max, step: D.price.step, fmt: money, label: 'price per cup',
       onChange: function (v) { if (S && S.setPrice) S.setPrice(v); patchPrep(); } });
     prep.price.classList.add('prep-price-stepper');
     prep.cpc = h('b', { class: 'num' }); prep.ppc = h('b', { class: 'num' });
-    var price = h('section', { class: 'prep-sec prep-price prep-in', style: '--i:5', 'data-tut': 'price' }, secHead('Price per cup', 'tag'),
+    var price = h('section', { class: 'prep-sec prep-price prep-in', style: '--i:3', 'data-tut': 'price' }, secHead('Price Per Cup', 'tag'),
       h('div', { class: 'panel prep-price-box' }, prep.price,
         h('dl', { class: 'prep-price-stats' },
           h('div', null, h('dt', null, 'Costs you'), h('dd', null, prep.cpc, ' a cup')),
@@ -195,7 +277,7 @@
     prep.sumCost = h('dd', { class: 'num' }); prep.sumRentL = h('dt'); prep.sumRent = h('dd', { class: 'num' }); prep.sumLeft = h('dd', { class: 'num' });
     prep.sumTruckL = h('dt'); prep.sumTruck = h('dd', { class: 'num' }); prep.sumTruckRow = h('div', { hidden: true }, prep.sumTruckL, prep.sumTruck);
     prep.boosts = h('div', { class: 'prep-boosts', role: 'list', 'aria-label': 'Boosts working for you today', hidden: true });
-    var sum = h('section', { class: 'well prep-sum prep-in', style: '--i:6' },
+    var sum = h('section', { class: 'well prep-sum prep-in', style: '--i:4' },
       h('div', { class: 'prep-sum-cups' }, h('span', { class: 'prep-sum-ico', html: SS.icon('pitcher') }), prep.cups, h('div', { class: 'prep-sum-text' }, prep.cupsWord, prep.limit)),
       h('dl', { class: 'prep-sum-rows' },
         h('div', null, h('dt', null, 'Shopping'), prep.sumCost),
@@ -204,16 +286,25 @@
         h('div', { class: 'prep-sum-total' }, h('dt', null, 'Cash left after'), prep.sumLeft)),
       prep.boosts);
 
-    // day 1 with a cart that can open the stand: shopping and recipe fold away, so the first screen is the forecast, the price and Open
-    var info0 = S && S.prepInfo ? safe('prepInfo', S.prepInfo) : null;
-    var more = st.day === 1 && info0 && info0.canStart ?h('details', { class: 'prep-more prep-in', style: '--i:3', ontoggle: function () { SS.sfx('click'); } },
-      h('summary', { class: 'prep-more-sum' }, I('check', 'prep-more-ico'), h('span', null, h('b', null, 'Shopping and recipe: ready'), ' (tap to change)')),
-      market, recipe) : null;
-    if (more) [market, recipe].forEach(function (s) { s.removeAttribute('data-tut'); });   // coach tips must not point into the closed fold
-    body.append(h('div', { class: 'prep' }, head,
-      h('div', { class: 'prep-cols' }, h('div', { class: 'prep-col' }, forecast, news, more || market), h('div', { class: 'prep-col' }, more ? null : recipe, price, sum))));
+    /* the phone: four apps and the Home screen. On day 1 with a cart that can open the stand the coach leaves Market and Recipe Book alone */
+    var info0 = S && S.prepInfo ? safe('prepInfo', S.prepInfo) : null, ready = st.day === 1 && info0 && info0.canStart;
+    buildApp('market', 'Market', type, '', ready ? null : 'market', prep.cartTotal, [items]);
+    buildApp('news', 'News', type, ev ? '1 new story' : 'Nothing new', null, null, [news || h('section', { class: 'panel prep-news prep-news--none prep-in' },
+      h('div', { class: 'prep-news-main' }, h('strong', { class: 'prep-news-title' }, 'No news today'), h('p', { class: 'prep-news-desc' }, 'A quiet morning on the street.')))]);
+    buildApp('weather', 'Weather', type, wx.name + ' ' + SS.fmtTemp(num(fc.temp) || wx.temp[0]), null, null, [forecast]);
+    buildApp('recipe', 'Recipe Book', type, '', ready ? null : 'recipe', null, [recBox, prep.flavors, top && !priceHint ? hint() : null]);
+    prep.apps.news.badge.hidden = !ev;
+    var grid = h('div', { class: 'prep-icons prep-in', style: '--i:1', role: 'group', 'aria-label': 'Apps' });
+    ['market', 'news', 'weather', 'recipe'].forEach(function (id) { grid.append(prep.apps[id].ico); });
     prep.truck = safe('truck card', truckPrepSlot);
-    if (prep.truck) (news || forecast).after(prep.truck.el);
+    prep.home = h('div', { class: 'prep-home' }, head, grid,
+      ready ? h('p', { class: 'prep-ready prep-in', style: '--i:2' }, I('check', 'prep-more-ico'), h('span', null, h('b', null, 'Shopping and recipe: ready'), ' (open Market or Recipe Book to change)')) : null,
+      prep.truck ? prep.truck.el : null, price, sum);
+    var phone = h('div', { class: 'prep', onkeydown: function (e) { if (e.key === 'Escape' && prep && prep.app) { e.preventDefault(); e.stopPropagation(); showApp(''); } } }, prep.home);
+    ['market', 'news', 'weather', 'recipe'].forEach(function (id) { phone.append(prep.apps[id].el); });
+    body.append(phone);
+    showApp('', true);
+    if (body.parentNode) body.parentNode.classList.add('prep-phone');
 
     /* footer */
     prep.reasonText = h('span', { class: 'prep-reason-text' });
@@ -293,11 +384,13 @@
       cls(row.el, 'is-in-cart', cart > 0);
     });
     txt(prep.cartTotal, info.cost > 0 ? 'Cart ' + money(info.cost) : 'Cart is empty');
+    txt(prep.apps.market.sub, info.cost > 0 ? 'Cart ' + money(info.cost) : 'Cart is empty');
     cls(prep.cartTotal, 'chip--lemon', info.cost > 0);
 
     ['lemons', 'sugar', 'ice'].forEach(function (key) { if (prep.rec[key].get() !== st.recipe[key]) prep.rec[key].set(num(st.recipe[key])); });
     var flavor = D.byId(D.flavors, st.flavor) || D.flavors[0];
     prep.glass.update(st.recipe, flavor);
+    txt(prep.apps.recipe.sub, flavor.name);
     renderFlavors(st);
 
     if (Math.abs(prep.price.get() - st.price) > 1e-9) prep.price.set(num(st.price));
@@ -382,5 +475,5 @@
   K.buildPrep = buildPrep;
   K.patchPrep = patchPrep;
   K.prepIs = function (st) { return !!prep && prep.st === st && prep.day === st.day; };
-  K.dropPrep = function () { prep = null; };
+  K.dropPrep = function () { prep = null; if (K.body && K.body.parentNode) K.body.parentNode.classList.remove('prep-phone'); };
 })();

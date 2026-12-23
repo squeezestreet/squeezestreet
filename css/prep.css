@@ -1,5 +1,5 @@
 /* Squeeze Street — prep.css
- * The morning prep screen (js/screens-prep.js), inside #sheet. Split out of screens.css and linked BEFORE it:
+ * The morning prep screen (js/screens-prep.js), inside #sheet, which it dresses as a painted phone (the last section). Split out of screens.css and linked BEFORE it:
  * screens.css keeps the pieces prep shares with other screens and they must come later in the cascade, as they always did.
  * Still in screens.css: the sheet entrances (prep-sheet-in), .prep-in (the truck card uses it too), .prep-sec-head and
  * .prep-sec-title (the Shop's Items tab), .prep-nav and its label (the results footer), every rule that names a prep- and a
@@ -10,13 +10,11 @@
 
 /* ---------- layout and header ---------- */
 .prep { container: prep / inline-size; display: flex; flex-direction: column; gap: var(--s4); }
-.prep-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
-.prep-col { container: prep-col / inline-size; display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
-@container prep (min-width: 660px) { .prep-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); } }
+.prep-home, .prep-app { container: prep-col / inline-size; display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
 
 .prep-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); }
 .prep-head-main { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.prep-day { white-space: nowrap; padding: 2px 10px; color: var(--ink); background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; }
+.prep-day { white-space: nowrap; padding: 2px 10px; color: var(--ink); background: var(--lemon); border-radius: 7px 9px 8px 10px; }
 .prep-title { margin: 0; font-size: var(--fs-xl); white-space: nowrap; }
 .prep-loc { flex: 0 1 auto; min-width: 0; min-height: 44px; padding: 3px 14px 3px 10px; cursor: pointer; box-shadow: var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
 .prep-loc:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
@@ -225,3 +223,59 @@
 .prep-reason:has(.prep-move:not([hidden])) { flex-wrap: wrap; }
 .prep-reason-text { flex: 1 1 11em; min-width: 0; }
 .prep-move { flex: 0 0 auto; align-self: center; gap: 4px; margin-left: auto; white-space: nowrap; }
+
+/* ====================================================================== *
+ * THE PHONE: morning prep is a painted phone. #sheet is its case (screens-prep.js gives it .prep-phone while prep is in it),
+ * .sheet-body its screen, .sheet-foot the dock that keeps Open in reach. The sheet's box is not moved: render.js measures it.
+ * ====================================================================== */
+#sheet.prep-phone[data-mode="dock"] {
+  --ph: #44808c; --ph-lit: #86bcbd; --ph-dk: #3b5c86; --ph-slot: #2f4d6b; --ph-skin: #efc19b; --ph-skin-dk: #d59a8c;
+  height: 64%;                                            /* its full height whatever app is open: a short app must not shrink the phone */
+  padding: 22px 9px 0;
+  border: 0; border-radius: 34px 36px 0 0 / 36px 34px 0 0;
+  background-color: var(--ph);
+  background-image: linear-gradient(var(--ph-slot), var(--ph-slot)), radial-gradient(circle, var(--ph-slot) 0 3.2px, transparent 3.7px), var(--paper-tex, none);
+  background-size: 54px 6px, 10px 10px, var(--paper-size);
+  background-position: 50% 8px, calc(50% + 42px) 6px, 0 0;
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-blend-mode: normal, normal, multiply;
+  box-shadow: inset 3px 3px 0 var(--ph-lit), inset -3px 0 0 var(--ph-dk);
+}
+#sheet.prep-phone[data-mode="dock"] .sheet-body { padding: var(--s3) var(--s4) var(--s4); background-color: var(--paper); background-image: var(--paper-bg); background-size: var(--paper-size); border-radius: 22px 24px 0 0; }
+#sheet.prep-phone[data-mode="dock"] .sheet-foot { padding-left: var(--s4); padding-right: var(--s4); }
+/* docked at the side it floats, so the case closes under the dock ... */
+@media (min-width: 900px) and (min-aspect-ratio: 5/4), (max-height: 480px) and (min-aspect-ratio: 16/9) {
+  #sheet.prep-phone[data-mode="dock"] { height: auto; padding-bottom: 11px; border-radius: 34px 36px 35px 37px / 36px 34px 37px 35px; box-shadow: inset 3px 3px 0 var(--ph-lit), inset -3px -4px 0 var(--ph-dk), var(--drop-lg); }
+  #sheet.prep-phone[data-mode="dock"] .sheet-foot { border-radius: 0 0 24px 22px; }
+}
+/* ... and on a wide screen a mitten hand holds it: the thumb over the left edge, the fingers round the right */
+@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
+  #sheet.prep-phone[data-mode="dock"] { overflow: visible; }
+  #sheet.prep-phone[data-mode="dock"]::before, #sheet.prep-phone[data-mode="dock"]::after { content: ''; position: absolute; z-index: 3; pointer-events: none; background: var(--ph-skin); box-shadow: inset -6px -7px 0 var(--ph-skin-dk), 2px 3px 0 var(--shade); }
+  #sheet.prep-phone[data-mode="dock"]::before { left: -25px; bottom: 34px; width: 40px; height: 96px; border-radius: 50% 50% 45% 55% / 30% 34% 66% 70%; transform: rotate(-17deg); }
+  #sheet.prep-phone[data-mode="dock"]::after { right: -12px; bottom: 60px; width: 23px; height: 156px; border-radius: 11px 12px 13px 11px / 24px 30px 34px 26px; }
+}
+
+/* the Home screen: four painted apps */
+.prep-icons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.prep-ico { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; padding: 4px 0 6px; font: inherit; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.prep-ico:focus-visible { outline: var(--focus); outline-offset: 2px; }
+.prep-ico-tile { position: relative; display: block; width: min(76px, 100%); aspect-ratio: 1; margin-bottom: 2px; filter: drop-shadow(2px 3px 0 var(--shade)); transition: transform var(--t-ui) var(--ease-out); }
+.prep-ico-art { display: block; width: 100%; height: 100%; }
+.prep-ico:hover .prep-ico-tile { transform: translateY(-3px) rotate(-3deg); }
+.prep-ico:active .prep-ico-tile { transform: scale(.93); }
+.prep-ico-name { max-width: 100%; font-family: var(--font-display); font-size: var(--fs-sm); font-weight: 700; line-height: 1.15; text-align: center; }
+.prep-ico-sub { max-width: 100%; overflow: hidden; font-size: var(--fs-xs); font-weight: 700; line-height: 1.2; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.prep-ico-badge { position: absolute; top: 0; right: 0; width: 17px; height: 17px; background: var(--coral); border-radius: 50% 46% 52% 48%; box-shadow: 0 0 0 2.5px var(--paper); animation: ss-pulse 1.4s ease-in-out infinite; }
+.prep-ready { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); font-weight: 600; line-height: 1.3; }
+.prep-ready b { font-weight: 900; }
+.prep-ready .ico { flex: 0 0 auto; width: 1.3em; height: 1.3em; }
+
+/* an app, open inside the phone: its bar (Home, the name) stays at the top of the screen while the app scrolls */
+.prep-app-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--s3); margin: calc(var(--s3) * -1) calc(var(--s4) * -1) 0; padding: var(--s2) var(--s4); background: var(--paper-2); border-bottom: var(--line) solid var(--edge); }
+.prep-app-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prep-back { flex: 0 0 auto; min-height: 44px; gap: 4px; padding-left: 8px; }
+.prep-back .ico { width: 18px; height: 18px; }
+.prep-news--none { padding: var(--s4); }
+.prep-app-in { animation: prep-app-in var(--t-base) var(--ease-out) both; }
+@keyframes prep-app-in { 0% { opacity: 0; transform: scale(.95); } }
