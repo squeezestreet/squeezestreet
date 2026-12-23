@@ -278,7 +278,6 @@ button { cursor: pointer; }
 
 /* ---------- surfaces: at most two levels, a panel and the cards or wells inside it. A panel's children have no ring. ---------- */
 .panel { background-color: var(--paper); background-image: var(--paper-bg); background-size: var(--paper-size); border: var(--line) solid var(--edge); border-radius: var(--r-md); box-shadow: var(--drop); }
-.panel--card { border-radius: var(--r-card); }   /* the hand-cut corners, for a panel wider than 120 px */
 .well { background: var(--paper-2); border: 2px solid transparent; border-radius: var(--r-md); box-shadow: inset 1.5px 1.5px 0 var(--shade); }   /* pressed into the page: its top-left rim throws the shade inward */
 /* a chip is a kraft paper tag: no ring (the clear border only keeps its old size), the small block behind */
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; min-height: 28px; font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; color: var(--ink); background: var(--kraft); border: 2px solid transparent; border-radius: 7px; box-shadow: var(--drop-sm); }

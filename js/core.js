@@ -68,20 +68,8 @@
     inCubic: function (t) { return t * t * t; },
     outCubic: function (t) { return 1 - Math.pow(1 - t, 3); },
     inOutCubic: function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; },
-    outQuint: function (t) { return 1 - Math.pow(1 - t, 5); },
     inOutSine: function (t) { return -(Math.cos(Math.PI * t) - 1) / 2; },
-    outBack: function (t) { var c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); },
-    outElastic: function (t) {
-      if (t === 0 || t === 1) return t;
-      return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI) / 3) + 1;
-    },
-    outBounce: function (t) {
-      var n = 7.5625, d = 2.75;
-      if (t < 1 / d) return n * t * t;
-      if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
-      if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
-      return n * (t -= 2.625 / d) * t + 0.984375;
-    }
+    outBack: function (t) { var c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
   };
   /** deterministic 0..1 hash of an integer (visual variety that never flickers) */
   SS.hash = function (n) {
