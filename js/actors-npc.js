@@ -389,6 +389,22 @@
     else if (I.serving && mood !== 'shocked') { u = smooth(I.serving.p * 3); o.nx = lerp(o.nx, 0.2 * H, u); o.ny = lerp(o.ny, 0.15 * H, u); o.nw = 1; o.hold = 'cup'; o.drink = TB.lime; }   // pouring one out
     return prop;
   }
+  /** the price on his board and the sale tag (inside his scaled space) */
+  function samBoard(ctx, I, env) {
+    var red = env.reduced, z = SAMS.str.length > 5 ? 8.4 : 10.6, u = red || !SAMS.priceT ? 0 : Math.sin(PI * SAMS.priceT / 0.3);
+    ctx.save(); ctx.translate(28.4, -147.4); ctx.rotate(-0.056); if (u) ctx.scale(1 + 0.2 * u, 1 + 0.2 * u);
+    PT.glyphs(ctx, SAMS.str, 0, z * 0.5, z, { fill: lit(PAPER), block: lit(BOARD_D), align: 'center', z: AK.SZ }); ctx.restore();
+    if (I.sale || (I.trick && I.trick.id === 'sale')) { ctx.save(); ctx.translate(50, -163); ctx.rotate(red ? 0.2 : 0.2 + Math.sin(env.t * 6) * 0.14); kit(ctx, 'samsale', -18, -18, 18, 18, saleArt); ctx.restore(); }
+  }
+  /** his name and price once more, over the line and everyone's bubbles (like Dex's hanging sign): the same pixels, so only what hid them goes */
+  function samSignTop(ctx, env) {
+    var I = SS.Sim && SS.Sim.samInfo ? SS.Sim.samInfo() : null;
+    if (!SAMS.on || !I || !I.present) return;
+    ctx.save(); ctx.translate(SAMS.x, SAMS.y); ctx.scale(SAMS.k, SAMS.k);
+    ctx.save(); ctx.beginPath(); ctx.rect(-42, -163, 93.4, 33); ctx.clip(); kit(ctx, 'samstall', -52, -193, 57, 3, stallArt); ctx.restore();
+    samBoard(ctx, I, env);
+    ctx.restore();
+  }
   function drawSam(ctx, view, env) {
     var I = SS.Sim && SS.Sim.samInfo ? SS.Sim.samInfo() : null;
     if (!I || !I.present) return;
@@ -399,13 +415,11 @@
     if (SAMS.price !== I.price || !SAMS.str) { SAMS.price = I.price; SAMS.str = SS.fmtMoney(I.price).replace(/[^0-9$.,\-]/g, ''); }
     if (!red && SAMS.since < 0.5) { u = SAMS.since / 0.5; k = smooth(u) * (1 + 0.2 * Math.sin(PI * u)); }      // his first morning: the whole outfit pops up
     if (k < 0.02) return;
+    SAMS.on = true; SAMS.x = x; SAMS.y = y; SAMS.k = s * k;
     ART.shadow(ctx, x + 2 * s, y + s, 104 * s, env);
     ctx.save(); ctx.translate(x, y); ctx.scale(s * k, s * k);
     kit(ctx, 'samstall', -52, -193, 57, 3, stallArt);
-    z = SAMS.str.length > 5 ? 8.4 : 10.6; u = red || !SAMS.priceT ? 0 : Math.sin(PI * SAMS.priceT / 0.3);
-    ctx.save(); ctx.translate(28.4, -147.4); ctx.rotate(-0.056); if (u) ctx.scale(1 + 0.2 * u, 1 + 0.2 * u);
-    PT.glyphs(ctx, SAMS.str, 0, z * 0.5, z, { fill: lit(PAPER), block: lit(BOARD_D), align: 'center', z: AK.SZ }); ctx.restore();
-    if (I.sale || (I.trick && I.trick.id === 'sale')) { ctx.save(); ctx.translate(50, -163); ctx.rotate(red ? 0.2 : 0.2 + Math.sin(t * 6) * 0.14); kit(ctx, 'samsale', -18, -18, 18, 18, saleArt); ctx.restore(); }
+    samBoard(ctx, I, env);
     prop = samPose(o, I, env);
     ctx.save(); ctx.translate(-6, -RAISE);
     person(ctx, SAM, o);
@@ -450,9 +464,9 @@
     if (!live || !view || !view.toX) { SN.on = DOG.on = false; return; }
     AK.SZ = zOf(view.laneScale(0.4) * 1.2 * (view.dpr || 1)); AK.light(env, view.dpr || 1);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    if (pass === 0) { snStep(view, env); snDone = false; AK.snDue = SN.on && SN.kind !== 'gull'; drawSam(ctx, view, env); }
+    if (pass === 0) { snStep(view, env); snDone = false; AK.snDue = SN.on && SN.kind !== 'gull'; SAMS.on = false; drawSam(ctx, view, env); }
     else if (pass === 1) { DOG.on = false; if (st.dog) drawDog(ctx, view, env, st); }
-    else { if (SN.on && !snDone) drawSnatcher(ctx, view, env); AK.snDue = false; marks(ctx, view, env, st); }   // a gull flies over everyone; the ! over a Snatcher is never lost in the line
+    else { samSignTop(ctx, env); if (SN.on && !snDone) drawSnatcher(ctx, view, env); AK.snDue = false; marks(ctx, view, env, st); }   // a gull flies over everyone; the ! over a Snatcher is never lost in the line
     AK.SZ = z0;
   }
   /** what: 0 the Snatcher (before anything else: it may be right at the pot), 1 the dog (after the tips) */
