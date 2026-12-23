@@ -125,7 +125,7 @@
   /** the colours of a finish: paint, or the same drawing cast in gold */
   function tones(gold) {
     var mix = ART.mix;
-    var au = mix(P.gold, P.goldDeep, 0.3), dk = ART.shade(P.goldDeep, 0.75);   // cast gold sits deeper than lemon peel, so the two never look alike
+    var au = mix(P.gold, P.goldDeep, 0.3), dk = ART.shade(P.goldDeep, 0.75), pl = mix(P.plum, P.indigo, 0.5);   // pl: his dark features are deep plum, never near-black   // cast gold sits deeper than lemon peel, so the two never look alike
     return gold ? {
       body: au, shade: P.goldDeep, shine: P.goldPale, leaf: au, leafSh: P.goldDeep, vein: P.goldDeep,
       white: P.goldPale, pupil: dk, lens: dk, glint: P.goldPale, mouth: dk, tongue: au,
@@ -133,8 +133,8 @@
       drop: P.goldPale, bubble: P.goldPale
     } : {
       body: P.lemon, shade: P.lemonDeep, shine: P.lemonPale, leaf: P.leaf, leafSh: mix(P.leaf, P.leafDeep, 0.5), vein: P.leafDeep,
-      white: P.paper, pupil: P.ink, lens: P.ink, glint: P.paper, mouth: P.ink, tongue: P.coral,
-      glove: P.paper, gloveSh: mix(P.paper, P.inkFaint, 0.7), hat: mix(P.ink, P.inkSoft, 0.25), hatHi: mix(P.ink, P.inkSoft, 0.6), band: P.lemon, bandSh: P.lemonDeep, bow: P.coral, bowSh: P.coralDeep,
+      white: P.paper, pupil: pl, lens: pl, glint: P.paper, mouth: pl, tongue: P.coral, line: pl,
+      glove: P.paper, gloveSh: mix(P.paper, P.inkFaint, 0.7), hat: pl, hatHi: mix(pl, P.plum, 0.6), band: P.lemon, bandSh: P.lemonDeep, bow: P.coral, bowSh: P.coralDeep,
       drop: P.sky, bubble: ART.tint(P.sky, 0.6)
     };
   }
@@ -146,7 +146,7 @@
      The drop under him is the one violet shade shape. */
   /** the character in its own frame -> {shadow, art}. o: t (visible outline), s (shadow drop), small, gold, outfit, anim, blink */
   function chr(pose, o) {
-    var p = POSES[pose] || POSES.talk, t = r1(o.t), s = r1(o.s), ti = r1(t * 0.62), c = tones(o.gold), INK = P.ink, SHD = P.coolShade, anim = !!o.anim;
+    var p = POSES[pose] || POSES.talk, t = r1(o.t), s = r1(o.s), ti = r1(t * 0.62), c = tones(o.gold), INK = c.line || P.ink, SHD = P.coolShade, anim = !!o.anim;
     function rot(b) { return '<g transform="rotate(' + M.BODY_ROT + ')">' + b + '</g>'; }
     function line(d, w, col) { return '<path d="' + d + '" fill="none" stroke="' + (col || INK) + '" stroke-width="' + r1(w) + '" stroke-linecap="round" stroke-linejoin="round"/>'; }
     function fill(d, col) { return '<path d="' + d + '" fill="' + col + '"/>'; }
