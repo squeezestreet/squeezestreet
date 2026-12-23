@@ -1344,11 +1344,11 @@
   var VENDOR_M = { skin: '#b9845c', hair: '#3a2a24', style: 'curls', wear: 'tee', legs: 'trousers', shirt: CREAM, shirt2: PAPER, pants: PAL.skyDeep, shoe: PAPER,
     eye: 1, glasses: null, freckles: false, blush: true, s: 0.86, build: 1, jaw: 4, brow: true, browUp: 0.15, sl: 1, apron: LEMON, pocket: CREAM, cap: LEMON, capBack: true,
     towel: PAL.leaf, pencil: PAL.coral };
-  // the helper: a little sibling (level 1: Reka's hair and freckles), then a best friend (level 2)
+  // the helper: a little sibling (level 1: Reka's hair and freckles), then a best friend (level 2); a coral bib tells them from the Squeezer
   var SIB = { skin: '#eabf9c', hair: '#b0683a', style: 'pigtails', wear: 'stripe', legs: 'trousers', shirt: PAL.sky, shirt2: PAPER, pants: PAL.skyDeep, shoe: PAPER,
-    eye: 2, glasses: null, freckles: true, blush: true, s: 0.72, head: 1.18, jaw: 0, apron: CREAM, cap: LEMON, prop: PAL.berry };
+    eye: 2, glasses: null, freckles: true, blush: true, s: 0.72, head: 1.18, jaw: 0, apron: PAL.coral, pocket: CREAM, cap: LEMON, prop: PAL.berry };
   var BUDDY = { skin: SKIN[5], hair: HAIR[0], style: 'crop', wear: 'tee', legs: 'trousers', shirt: PAL.leaf, shirt2: PAPER, pants: PAL.skyDeep, shoe: PAPER,
-    eye: 1, glasses: null, freckles: false, blush: true, s: 0.84, jaw: 2, apron: CREAM, cap: LEMON };
+    eye: 1, glasses: null, freckles: false, blush: true, s: 0.84, jaw: 2, apron: PAL.coral, pocket: CREAM, cap: LEMON };
   /** the Squeezer the player chose */
   function squeezer() { var st = SS.state; return st && st.settings && st.settings.squeezer === 'male' ? VENDOR_M : VENDOR_F; }
 

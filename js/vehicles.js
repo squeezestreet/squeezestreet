@@ -807,7 +807,7 @@
     ctx.save(); ctx.translate(58, 0); ctx.scale(swing, 1); ctx.translate(-58, 0);
     spr(ctx, 'cardoor', -2, -101, 62, 73, paintDoor);
     if (opts.driver) { ctx.save(); poly(ctx, DOORGLASS); ctx.clip(); momSeated(ctx, t); ctx.restore(); }   // Mom at the wheel, sunhat and all, still seen through the glass as the door opens
-    poly(ctx, [9.4, -72, 15.6, -90, 19, -90, 12.8, -72], GLINT);                                            // glass: a streak of the sky over her
+    ctx.globalAlpha = ga * (1 - 0.7 * night); poly(ctx, [9.4, -72, 15.6, -90, 19, -90, 12.8, -72], GLINT); ctx.globalAlpha = ga;                                            // glass: a streak of the sky over her
     if (swing > 0.55) {                                                                         // edge-on they would smear into blobs
       fr(ctx, 8, -66.5, 13, 4.5, 2, tl(METAL));
       fr(ctx, 49, -80, 9, 10, 3.5, tl(METAL)); rect(ctx, 50.6, -78.4, 2, 5, tl(ST[0]));          // wing mirror

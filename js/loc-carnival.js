@@ -210,8 +210,8 @@
       P.paint(g, [cx + k * 25.6, -41, cx + k * 12, -50, cx + k * 5, -50.6, cx + k * 9, -22, cx + k * 21, 0, cx + k * 26, 0], k < 0 ? CR[0] : mix(CR[1], SH[1], 0.3), { seed: sd + 7 + k, rag: 1, amp: 0.8, tracks: 0.3, dir: 1.3 });
       P.mark(g, cx + k * 17, -23, 7, 2, 0.1, GOLD);
     }
-    fairSign(g, cx, -80, 15, 'BIG TOP', sd + 9);
-    bulbRow(g, S, cx - 28, cx + 28, -82.4, 8, 0.04);
+    fairSign(g, cx + 40, -80, 15, 'BIG TOP', sd + 9);                 // right of the way in: Dex parks in front of the left half
+    bulbRow(g, S, cx + 12, cx + 68, -82.4, 8, 0.04);
     tentRoof(g, cx, top, hw + 7, eave, c1, 13, sd + 10);
     valance(g, cx - hw - 7, cx + hw + 7, eave + 0.6, 7.6, c1, CR[0], 19, sd + 11);
     finial(g, cx, top, 32, sd + 12);
