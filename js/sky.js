@@ -26,7 +26,7 @@
   function mk(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
   function css(r, g, b) { return 'rgb(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ')'; }
   function rgbOf(hex) { var n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
-  var PAPER = rgbOf(PAL.paper), LIGHT = rgbOf(P.anchor.veil), LAMP = rgbOf(P.anchor.lamp), GOLD = rgbOf(P.anchor.rimGold), INDIGO = rgbOf(PAL.indigo);
+  var PAPER = rgbOf(PAL.paper), LIGHT = rgbOf(P.anchor.veil), LAMP = rgbOf(P.anchor.lamp), GOLD = rgbOf(P.anchor.rimGold), SUNLOW = [244, 160, 84], INDIGO = rgbOf(PAL.indigo);
   /* the far plane's air, by place (art bible 2.5): mist takes it */
   var AIR = { street: '#cfd3ee', park: '#cfe0e2', beach: '#d9ecef', downtown: '#d8d3e6', carnival: '#e2d6e6' };
 
@@ -109,8 +109,9 @@
     L.sunR = 25 * s * (1 + 0.6 * Math.pow(1 - up, 3)) * (1 + 0.12 * heat);
     L.sunVis = smooth((alt + 0.12) / 0.17) * (1 - L.veil * 0.9) * (1 - storm);
     var k1 = clamp(up / 0.28, 0, 1), k2 = clamp((up - 0.28) / 0.4, 0, 1);
-    L.sr = lerp(lerp(LAMP[0], LIGHT[0], k1), PAPER[0], k2);          // the disc: lamp-gold on the horizon, lemon-pale, bare paper when it is high
-    L.sg = lerp(lerp(LAMP[1], LIGHT[1], k1), PAPER[1], k2); L.sb = lerp(lerp(LAMP[2], LIGHT[2], k1), PAPER[2], k2);
+    k2 = lerp(0.45, 1, k2);
+    L.sr = lerp(SUNLOW[0], LAMP[0], k1 * k2);                        // the disc: a deep orange on the horizon, warm lamp-gold when it is high
+    L.sg = lerp(SUNLOW[1], LAMP[1], k1 * k2); L.sb = lerp(SUNLOW[2], LAMP[2], k1 * k2);
     L.gr = lerp(GOLD[0], LIGHT[0], k1); L.gg = lerp(GOLD[1], LIGHT[1], k1); L.gb = lerp(GOLD[2], LIGHT[2], k1);   // the air round it: the rim's gold when low, the light's own lemon-pale by day
 
     // moon rises at sunset, peaks in deep night, sets at sunrise
@@ -186,9 +187,29 @@
     return grainC;
   }
 
-  function buildDisc() {                      // the sun: a disc of bare paper, cut by hand. No rays, no ring
+  function buildDisc() {                      // the sun: a flat disc of warm gouache, cut by hand (tinted by the hour in drawDiscs)
     var c = mk(128, 128), x = c.getContext('2d');
     P.trace(x, P.blobPts(64, 64, 60, 60, 5, 16, 0.035), true); x.fillStyle = PAL.paper; x.fill();
+    return c;
+  }
+  function buildCore() {                      // the paler touch on the disc's lit side, upper left
+    var c = mk(128, 128), x = c.getContext('2d');
+    P.trace(x, P.blobPts(50, 48, 27, 24, 23, 12, 0.08), true); x.fillStyle = PAL.paper; x.fill();
+    return c;
+  }
+  /** what lies round the disc (the disc is 40 of this sprite's 128): a soft touch, a thin brushed halo and a few dry-brush
+   *  rays of uneven length, one of them missed. Painted once; drawDiscs tints it by the hour */
+  function buildRays(soft) {
+    var c = mk(256, 256), x = c.getContext('2d'), n = 11, i, a, r0, r1;
+    x.globalAlpha = 0.5; x.drawImage(soft, 30, 30, 196, 196); x.globalAlpha = 1;
+    P.begin(x, 1, 0, 1);
+    P.scum(x, P.blobPts(128, 128, 68, 63, 31, 14, 0.1), PAL.paper, { seed: 640, den: 'thin', dir: -0.5, a: 0.6 });
+    for (i = 0; i < n; i++) {
+      if (i === 7) continue;
+      a = (i + (hash(i * 3 + 611) - 0.5) * 0.55) / n * TAU - 0.3; r0 = 54 + 6 * hash(i * 3 + 612); r1 = r0 + 26 + 40 * hash(i * 3 + 613);
+      P.dry(x, [128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0, 128 + Math.cos(a + 0.06) * r1, 128 + Math.sin(a + 0.06) * r1], 9 + 6 * hash(i * 3 + 614), PAL.paper, { seed: 620 + i, den: i % 3 ? 'full' : 'dry', amp: 1.5 });
+    }
+    P.end();
     return c;
   }
 
@@ -292,7 +313,7 @@
     var i, clouds = [], soft = buildSoft();
     for (i = 0; i < NV; i++) clouds.push(buildCloud(i, false));
     spr = {
-      soft: soft, disc: buildDisc(), moon: buildMoon(), rainbow: buildRainbow(soft), corner: buildCorner(),
+      soft: soft, disc: buildDisc(), core: buildCore(), rays: buildRays(soft), moon: buildMoon(), rainbow: buildRainbow(soft), corner: buildCorner(),
       leaves: buildLeaves(), clouds: clouds, scratch: mk(CW, CH)
     };
   }
@@ -503,12 +524,16 @@
   function drawDiscs(ctx) {
     var a = L.moonA, R = L.moonR, v = L.sunVis, up = clamp(L.sunAlt, 0, 1);
     ctx.globalCompositeOperation = 'source-over';
-    if (a > 0.004) { ctx.globalAlpha = a; ctx.drawImage(spr.moon, L.moonX - R * 1.1, L.moonY - R * 1.1, R * 2.2, R * 2.2); }
+    if (a > 0.004) { blob(ctx, 'moonHalo', PAPER[0], PAPER[1], PAPER[2], L.moonX, L.moonY, R * 2.7, R * 2.7, a * 0.2); ctx.globalAlpha = a; ctx.drawImage(spr.moon, L.moonX - R * 1.1, L.moonY - R * 1.1, R * 2.2, R * 2.2); }
     if (v <= 0.004) return;
     R = L.sunR * 1.067;                                                      // the sprite's disc is 60 of its 64
     var ry = R * lerp(0.9, 1, clamp(up * 4, 0, 1));
+    var k = 128 / 60, low = 1 - clamp(up * 3, 0, 1), q = 0.8 + 0.15 * low;   // the rays: nearer the disc's own colour when it is low
+    ctx.globalAlpha = Math.min(1, v * 1.4) * (0.85 + 0.15 * low);
+    ctx.drawImage(tinted('sunRays', spr.rays, lerp(L.sr, LIGHT[0], 1 - q), lerp(L.sg, LIGHT[1], 1 - q), lerp(L.sb, LIGHT[2], 1 - q)), L.sunX - R * k * 1.5, L.sunY - ry * k * 1.5, R * k * 3, ry * k * 3);
     ctx.globalAlpha = Math.min(1, v * 1.4);
     ctx.drawImage(tinted('sun', spr.disc, L.sr, L.sg, L.sb), L.sunX - R, L.sunY - ry, R * 2, ry * 2);
+    ctx.drawImage(tinted('sunCore', spr.core, lerp(L.sr, LIGHT[0], 0.45), lerp(L.sg, LIGHT[1], 0.45), lerp(L.sb, LIGHT[2], 0.45)), L.sunX - R, L.sunY - ry, R * 2, ry * 2);
   }
 
   /* Cloud layers sit on an endless lattice of cells that slides with the wind, so they wrap at any aspect ratio and
