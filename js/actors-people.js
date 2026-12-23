@@ -1226,14 +1226,13 @@
     figure(ctx, env, c, l, flavorCol, x, y, s);
   }
 
-  /* A passer-by in front of the stand is as solid as anyone. The stand's sign and price tag are laid again over the strip he
-     walks in (as Dex's sign reads over the walkers), so both are readable all day. The line's own lane is left alone. */
+  /* A passer-by in front of the stand is as solid as anyone: he walks in front of its sign for a moment (the sign laid back
+     over him made him look as if he stood behind it, head above and legs below). A Snatcher on the ground takes its place in
+     the depth order here, just before the first walker nearer than it. */
   AK.ghostN = 0; AK.ghostWas = 0; AK.ghostNow = 0;           // actors.js still resets these every frame
   function drawFront(ctx, view, env, c, col) {
+    if (AK.snDue && c.lane > AK.SN_LANE) AK.snDraw(ctx, view, env);
     drawCustomer(ctx, view, env, c, col);
-    if (c.lane < W.QUEUE_LANE + 0.05 || Math.abs(c.x - W.STAND_X) > 150 || !AK.signOver) return;
-    var s = view.laneScale(c.lane), x = view.toX(c.x);
-    ctx.save(); ctx.beginPath(); ctx.rect(x - 78 * s, 0, 156 * s, view.laneY(c.lane)); ctx.clip(); AK.signOver(ctx, view, env); ctx.restore();
   }
 
   /* Everything that floats over a head, drawn after all the bodies so nobody walks over it.

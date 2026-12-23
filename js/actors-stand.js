@@ -507,7 +507,7 @@
      squashing through 0 as they turn). The same body, head and arms as every other person (the cached torso and head, armOf), with the
      hands reaching the stand-unit targets: (bx, by) for the arm on the far side of the body, (fx, fy) for the near one. Leaves where
      the hands really got to in `at` (an arm is only so long). */
-  var V_AT = { fx: 0, fy: 0, bx: 0, by: 0 }, H_AT = { fx: 0, fy: 0, bx: 0, by: 0 };
+  var V_AT = { fx: 0, fy: 0, bx: 0, by: 0 }, H_AT = { fx: 0, fy: 0, bx: 0, by: 0 }, S_AT = { fx: 0, fy: 0, bx: 0, by: 0 };
   /** (tx, ty) pulled in to within r of (sx, sy) -> KF: a hand stops where its arm ends */
   function within(sx, sy, tx, ty, r) { var dx = tx - sx, dy = ty - sy, d = Math.sqrt(dx * dx + dy * dy), k = d > r ? r / d : 1; KF.x = sx + dx * k; KF.y = sy + dy * k; }
   function crew(ctx, l, x, feet, face, bob, breath, fx, fy, bx, by, expr, blink, at) {
@@ -872,6 +872,8 @@
   function drawCrew(ctx, env, up, R, st) {
     var br = env.reduced ? 0 : env.t * 2, red = env.reduced, male = !!(st && st.settings && st.settings.squeezer === 'male');
     var who = male ? AK.VENDOR_M || VENDOR_M : AK.VENDOR_F || VENDOR;                 // the Squeezer the player chose
+    var sx = (up.helper ? 76 : -66) * LAY.f, sf = sx > 0 ? -1 : 1;   // Sour Sam, once he is your partner: at the hand-over end (the far end, if a helper has that one), hands on the counter
+    if (st && st.sam && st.sam.joined && AK.SAM) crew(ctx, AK.SAM, sx, -53, sf, 0, br + 4, sx - 9, TOP - 3, sx + 9, TOP - 3, AK.cheerT > 0 ? 'beam' : 'smile', !red && (env.t + 2.1) % 4.9 < 0.13, S_AT);
     if (up.helper) crew(ctx, LAY.hl, R.hx == null ? LAY.hx : R.hx, LAY.hfeet, -1, PO.hbob, br + 2, PO.hfx, PO.hfy, PO.hbx, PO.hby, AK.cheerT > 0 ? 'beam' : 'smile', !red && (env.t + 0.4) % 4.3 < 0.13, H_AT);
     crew(ctx, who, R.vx, V_FEET, R.face, PO.vbob, br, PO.vfx, PO.vfy, PO.vbx, PO.vby, PO.expr, !red && (env.t + 1.3) % 3.7 < 0.13, V_AT);
   }
@@ -1066,15 +1068,6 @@
       suitWave += (near - suitWave) * (1 - Math.exp(-env.dt * 4));
     }
   }
-
-  /** the sign and the price tag once more, over a walker in front of the stand (the caller clips to the walker's strip) */
-  AK.signOver = function (ctx, view, env) {
-    var st = SS.state, s = view.laneScale(W.STAND_LANE);
-    ctx.save(); ctx.translate(view.toX(W.STAND_X), view.laneY(W.STAND_LANE)); ctx.scale(s, s);
-    signBoard(ctx, env, standLook(st), (st && st.upgrades) || NOUP, SS.light(env.dayT).night);
-    if (st) priceTag(ctx, env, st, 1);                       // 1: it pops with the tag below but does not run its clock again
-    ctx.restore();
-  };
 
   /* The whole stand at the origin. today: the live day (null in the customise preview); live: the scene's own
      animation state may be read (false for the preview, which must not disturb the scene). SZ is set by the caller. */
