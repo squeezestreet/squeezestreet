@@ -477,12 +477,12 @@
 .modal-backdrop { position: absolute; inset: 0; background: var(--scrim); animation: modal-fade var(--t-base) ease-out backwards; }
 @keyframes modal-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modal-in { 0% { opacity: 0; transform: translateY(18px) scale(.95); } }
-.modal-card { position: relative; display: flex; flex-direction: column; width: min(520px, 100%); max-height: 100%; min-height: 0; background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-lg); box-shadow: var(--drop-lg); animation: modal-in var(--t-base) var(--ease-out) backwards; }
+.modal-card { position: relative; display: flex; flex-direction: column; width: min(520px, 100%); max-height: 100%; min-height: 0; background: var(--paper); border: var(--line) solid var(--ring); border-radius: var(--r-lg); box-shadow: var(--drop-lg); animation: modal-in var(--t-base) var(--ease-out) backwards; }
 .modal-card:focus { outline: none; }
 .modal-card--wide { width: min(880px, 100%); }
 .modal-card--confirm { width: min(410px, 100%); }
 .modal-layer.is-closing .modal-card { transform: translateY(8px) scale(.96); transition: transform var(--t-ui) var(--ease-in); }
-.modal-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s3); min-height: 58px; padding: var(--s2) 10px var(--s2) var(--s4); background: var(--sheen), var(--lemon); border-bottom: var(--line) solid var(--ink); border-radius: 21px 21px 0 0; }
+.modal-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s3); min-height: 58px; padding: var(--s2) 10px var(--s2) var(--s4); background: var(--sheen), var(--lemon); border-bottom: var(--line) solid var(--edge); border-radius: 21px 21px 0 0; }
 .modal-head > .ico { width: 2.1em; height: 2.1em; }
 .modal-layer[data-modal="dealer"] .modal-head { background: var(--sheen), #c9b3ff; }
 .modal-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fs-xl); color: var(--ink); }
@@ -512,8 +512,8 @@
 .set-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .set-text b { font-weight: 800; }
 .set-desc { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-soft); }
-.set-knob { position: relative; flex: 0 0 auto; width: 52px; height: 30px; background: #d5d8ea; border: var(--line) solid var(--ink); border-radius: 999px; transition: background-color var(--t-base); }
-.set-knob::after { content: ''; position: absolute; top: 1px; left: 1px; width: 22px; height: 22px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; transition: transform var(--t-base) var(--ease-out); }
+.set-knob { position: relative; flex: 0 0 auto; width: 52px; height: 30px; background: #d5d8ea; border: var(--line) solid var(--edge); border-radius: 999px; transition: background-color var(--t-base); }
+.set-knob::after { content: ''; position: absolute; top: 1px; left: 1px; width: 22px; height: 22px; background: var(--paper); border: 2px solid var(--edge); border-radius: 50%; transition: transform var(--t-base) var(--ease-out); }
 .set-row[aria-checked="true"] .set-knob { background: var(--leaf); }
 .set-row[aria-checked="true"] .set-knob::after { transform: translateX(22px); }
 .set-row:active .set-knob::after { width: 26px; }                                   /* the knob stretches under the thumb */
@@ -547,7 +547,7 @@
 
 /* a limited item arrives (or a special ring rings): a collectible card, the icon on its rarity colour */
 .toast--card { gap: 10px; padding: 3px var(--s4) 3px 3px; background: linear-gradient(100deg, color-mix(in srgb, var(--rc) 28%, #fff), #fff 62%); }
-.toast-card-art { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; background: radial-gradient(circle at 35% 30%, #fff, var(--rc) 78%); border: var(--line) solid var(--ink); border-radius: 16px; animation: ss-pop-in var(--t-slow) var(--ease-out) .1s backwards; }
+.toast-card-art { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; background: radial-gradient(circle at 35% 30%, #fff, var(--rc) 78%); border: var(--line) solid var(--edge); border-radius: 16px; animation: ss-pop-in var(--t-slow) var(--ease-out) .1s backwards; }
 .toast--card .toast-card-art .ico { width: 32px; height: 32px; }
 .toast-card-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .toast-card-title { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-md); }
@@ -819,7 +819,7 @@
   .legend-cv { width: 92px; height: 92px; }
   .legend-plinth { width: 72px; height: 20px; margin-left: -36px; }
 }
-.win-ch2 { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s2) var(--s3); text-align: left; color: #fff; background: var(--sheen), var(--royal); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); animation: ss-rise var(--t-slow) var(--ease-out) .7s backwards; }
+.win-ch2 { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s2) var(--s3); text-align: left; color: #fff; background: var(--sheen), var(--royal); border: var(--line) solid var(--edge); border-radius: var(--r-md); box-shadow: var(--drop); animation: ss-rise var(--t-slow) var(--ease-out) .7s backwards; }
 .win-ch2-ico { width: 48px; height: 48px; flex: 0 0 auto; }
 .win-ch2-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: 1.25; }
 .win-ch2-text .label { color: var(--gold); }
