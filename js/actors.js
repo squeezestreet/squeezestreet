@@ -50,8 +50,12 @@
     L = Math.min.apply(null, sp.map(function (q) { return q[0]; })); Rt = Math.max.apply(null, sp.map(function (q) { return q[1]; }));
     return src.map(function (c) {
       var l = lookOf(c), px = view.toX(c.x), k = SS.smooth((px - L + R) / R) * SS.smooth((Rt + R - px) / R), t, v;
-      l.pas = c.state === 'walk' ? !c._hover : c.state === 'leave' && (l.vl == null || l.pas || k <= 0);
+      // a buyer leaving to the right and a customer coming to the line from the right go behind too, round the stand's left end:
+      // in front they walked across the LEMONADE sign
+      l.pas = c.state === 'walk' ? !c._hover : c.state === 'leave' ? c.dir > 0 || l.vl == null || l.pas || k <= 0 : c.state === 'approach' && c.dir < 0 && px > sp[0][0];
       t = l.pas ? SS.lerp(c.lane, Math.min(c.lane, 0.06 + 0.14 * SS.hash((c.seed | 0) + 5)), k) : c.lane;
+      // he turned to go while in front of a stall: he walks on in front of it, never back through it
+      if (c.state === 'leave' && l.vl > W.STAND_LANE && t < l.vl && sp.some(function (q) { return px >= q[0] && px <= q[1]; })) t = l.vl;
       // made up his mind while behind a stall: he comes round its end, never through it
       if (!l.pas && l.vl < W.SAM_LANE && c.lane > W.STAND_LANE && sp.some(function (q) { return px >= q[0] && px <= q[1]; })) t = l.vl;
       l.vl = l.vl == null ? t : l.vl + (t - l.vl) * e;

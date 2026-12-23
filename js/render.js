@@ -67,7 +67,7 @@
       if (f && !f.hidden) pillGap = Math.max(pillGap, bt - f.getBoundingClientRect().top + 4);
       pill = bt - pillGap;
     } else pillGap = 56;
-    inset.pill = pill;
+    inset.pill = pill; view.hudBottom = top;                 // sky.js keeps the noon sun below the top bar
     inset.top = top; inset.right = right; inset.bottom = Math.min(bottom, view.h * 0.7); inset.left = 0;
   }
 
@@ -180,7 +180,9 @@
       }
       if (sh) sctx.setTransform(dpr, 0, 0, dpr, sh.x * dpr, sh.y * dpr);
       var layers = [
-        ['Sky.draw', SS.Sky, 'draw'], ['Backdrops.drawBack', SS.Backdrops, 'drawBack'], ['Actors.draw', SS.Actors, 'draw'],
+        ['Sky.draw', SS.Sky, 'draw'], ['Backdrops.drawBack', SS.Backdrops, 'drawBack'],
+        ['Vehicles.drawBack', SS.Vehicles, 'drawBack'],   // a narrow view: the truck stands up the pavement BEHIND the stand and everyone
+        ['Actors.draw', SS.Actors, 'draw'],
         ['Vehicles.draw', SS.Vehicles, 'draw'],     // parked at the curb: in front of the pavement, behind the front props and traffic
         ['Backdrops.drawFront', SS.Backdrops, 'drawFront'], ['Sky.drawWeather', SS.Sky, 'drawWeather']
       ];

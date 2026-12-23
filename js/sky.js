@@ -105,7 +105,8 @@
     // THE SUN KEEPS TO THE LEFT 40% OF THE FRAME ALL DAY: the light of every painted thing comes from the upper left and
     // every shadow falls to the right (art bible 5; backdrops.js setLight agrees), so the disc may never be seen on the right
     L.sunX = lerp(0.08, 0.42, 0.5 - 0.5 * Math.cos(ang)) * w;
-    L.sunY = hy - alt * (hy - Math.min(hy * 0.5, Math.max(hy * 0.24, 84)));   // its noon is above the lanes the clouds drift in (CLOUDS) and, on a tall phone sky, clear of the HUD: a paper disc half behind a paper cloud reads as a lump on the cloud
+    // ... and never behind the top bar: the whole disc stays below it (render.js measures the bar: view.hudBottom)
+    L.sunY = hy - alt * (hy - Math.max(Math.min(hy * 0.5, Math.max(hy * 0.24, 84)), Math.min((view.hudBottom || 0) + 34 * s, hy * 0.7)));   // its noon is above the lanes the clouds drift in (CLOUDS) and, on a tall phone sky, clear of the HUD: a paper disc half behind a paper cloud reads as a lump on the cloud
     L.sunR = 25 * s * (1 + 0.6 * Math.pow(1 - up, 3)) * (1 + 0.12 * heat);
     L.sunVis = smooth((alt + 0.12) / 0.17) * (1 - L.veil * 0.9) * (1 - storm);
     var k1 = clamp(up / 0.28, 0, 1), k2 = clamp((up - 0.28) / 0.4, 0, 1);
