@@ -4,14 +4,14 @@
  *
  * THE MODEL SHEET
  *   Body   a chubby lemon lying on its side, tilted 20 degrees so the stem end points up and right. Lemon yellow, one
- *          amber shade crescent lower right, one pale shine upper left, a few peel pores. Hero ink outline.
+ *          amber shade crescent lower right, a few peel pores. Flat gouache: no outline, no gloss; one violet shade shape under him.
  *   Leaf   one green leaf quiff sweeping up and back from the stem nub: lit half, shaded half, one vein.
  *   Face   sunglasses slid down the nose with the eyes peering over them (left eye heavy lidded, right eye wide, right
  *          brow up), and a big grin with teeth and a coral tongue. The face barely tilts, so it always reads.
  *   Hands  white mitten gloves on short ink arms. They only come out to gesture: one up in the top left, one down in the
  *          bottom right (the two corners the tilted lemon leaves free). No legs: he is a sticker, he sits or floats.
  *   Poses  talk (the mark), wave, cheer, wow, think, wink, worried (= sad), proud, sleepy (= sleep), point.
- *   Outfit 'ceo' = top hat and bow tie. Finish gold = the same drawing cast in gold (ink outlines stay ink).
+ *   Outfit 'ceo' = top hat and bow tie. Finish gold = the same drawing cast in gold.
  *   Small  under about 40 px the face is cut down to the shades and the grin (the favicon cut).
  *
  *   SS.Mascot.name                 "Squeezy"
@@ -142,9 +142,11 @@
   function piv(cls, x, y, inner) {
     return '<g transform="translate(' + x + ' ' + y + ')"><g class="' + cls + '"><g transform="translate(' + (-x) + ' ' + (-y) + ')">' + inner + '</g></g></g>';
   }
+  /* GOUACHE: no line goes round a shape. What is left of 'line' are things that are lines: brows, shut eyes, fingers, arms.
+     The drop under him is the one violet shade shape. */
   /** the character in its own frame -> {shadow, art}. o: t (visible outline), s (shadow drop), small, gold, outfit, anim, blink */
   function chr(pose, o) {
-    var p = POSES[pose] || POSES.talk, t = r1(o.t), s = r1(o.s), ti = r1(t * 0.62), c = tones(o.gold), INK = P.ink, anim = !!o.anim;
+    var p = POSES[pose] || POSES.talk, t = r1(o.t), s = r1(o.s), ti = r1(t * 0.62), c = tones(o.gold), INK = P.ink, SHD = P.coolShade, anim = !!o.anim;
     function rot(b) { return '<g transform="rotate(' + M.BODY_ROT + ')">' + b + '</g>'; }
     function line(d, w, col) { return '<path d="' + d + '" fill="none" stroke="' + (col || INK) + '" stroke-width="' + r1(w) + '" stroke-linecap="round" stroke-linejoin="round"/>'; }
     function fill(d, col) { return '<path d="' + d + '" fill="' + col + '"/>'; }
@@ -155,23 +157,21 @@
     for (i = 0; p.hands && i < p.hands.length; i++) {
       h = p.hands[i]; G = HANDS[h.k]; var hs = h.s || 1, tg = t * 0.85 / hs;
       tf = '<g transform="translate(' + h.x + ' ' + h.y + ') rotate(' + h.r + ') scale(' + (h.f === -1 ? -hs : hs) + ' ' + hs + ')">';
-      var glove = tf + fill(G[0], c.glove) + line('M32 6Q32 30 14 42', tg * 0.55, c.gloveSh) + line(G[1], tg * 0.6) + line(G[0], tg) + '</g>',
+      var glove = tf + '<path d="' + G[0] + '" transform="translate(' + r1(7 * (h.f === -1 ? -1 : 1)) + ' 8)" fill="' + c.gloveSh + '"/>' + fill(G[0], c.glove) + line(G[1], tg * 0.6, c.gloveSh) + '</g>',
         arm = h.arm ? line(h.arm, t * 1.1) : '';
-      sil += wrap(h.an, (h.arm ? '<path d="' + h.arm + '" fill="none" stroke-linecap="round"/>' : '') + tf + '<path d="' + G[0] + '" stroke-width="' + r1(tg) + '"/></g>');
+      sil += wrap(h.an, (h.arm ? '<path d="' + h.arm + '" fill="none" stroke="' + SHD + '" stroke-width="' + r1(t * 1.1) + '" stroke-linecap="round"/>' : '') + tf + '<path d="' + G[0] + '"/></g>');
       if (h.arm && o.outfit === 'ceo') { back += wrap(h.an, arm); front += wrap(h.an, glove); }   // the hand comes round to the brim: he tips his hat
       else if (h.arm) back += wrap(h.an, arm + glove);
       else front += wrap(h.an, glove);
     }
     if (p.ticks) back += line(p.ticks, ti);
 
-    var leafArt = fill(M.LEAF, c.leaf) + '<path d="' + M.LEAF_SHADE + '" fill="' + c.leafSh + '"/>' + line(M.LEAF_VEIN, t * 0.7, c.vein) + line(M.LEAF, t),
+    var leafArt = fill(M.LEAF, c.leaf) + '<path d="' + M.LEAF_SHADE + '" fill="' + c.leafSh + '"/>' + line(M.LEAF_VEIN, t * 0.7, c.vein),
       leaf = anim ? piv('lf', LP[0], LP[1], leafArt) : leafArt,
       leafSil = anim ? piv('lf', LP[0], LP[1], '<path d="' + M.LEAF + '"/>') : '<path d="' + M.LEAF + '"/>';
     var body = rot(fill(M.BODY, c.body) + fill(M.SHADE, c.shade) +
       (o.gold ? line(M.RIM, t * (o.small ? 1 : 0.8), c.shine) + (o.small ? '' : line('M96 112C136 96 160 70 170 40', t * 0.5, c.shine)) : '') +   // cast metal: a bright rim, a bounce light inside the shade
-      (o.small || o.gold ? '' : line(M.SHINE, t * 1.1, c.shine)) +
-      (o.small ? '' : M.PORES.map(function (q) { return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + r1(t * 0.32) + '" fill="' + c.shade + '"/>'; }).join('')) +
-      line(M.BODY, t));
+      (o.small ? '' : M.PORES.map(function (q) { return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + r1(t * 0.32) + '" fill="' + c.shade + '"/>'; }).join('')));
 
     /* outfit: top hat on the crown, bow tie at the chin */
     var hat = '', bow = '', HAT = 'M-58 -2L-50 -118Q0 -132 50 -118L58 -2Z', BRIM = 'M-100 0a100 22 0 1 0 200 0a100 22 0 1 0 -200 0Z',
@@ -179,11 +179,9 @@
       HAT_AT = '<g transform="translate(-59 -132) rotate(-15)">', BOW_AT = '<g transform="translate(52 145) rotate(-17) scale(.82)">';
     if (o.outfit === 'ceo') {
       hat = HAT_AT + fill(HAT, c.hat) + fill('M-44 -10L-38 -112Q-22 -118 -6 -120L-10 -10Z', c.hatHi) +
-        fill('M-56 -26L56 -26L54 -54Q0 -62 -54 -54Z', c.band) + fill('M-55.5 -36h111l.5 10h-112Z', c.bandSh) + line(HAT, t) +
-        line('M-56 -26H56M-54 -54Q0 -62 54 -54', t * 0.5) + fill(BRIM, c.hat) + line(BRIM, t) +
-        line('M-74 -6Q-50 -14 -24 -15', t * 0.36, c.hatHi) + '</g>';
+        fill('M-56 -26L56 -26L54 -54Q0 -62 -54 -54Z', c.band) + fill('M-55.5 -36h111l.5 10h-112Z', c.bandSh) + fill(BRIM, c.hatHi) + '</g>';
       bow = BOW_AT + fill(BOW, c.bow) + fill('M-14 10L-62 30Q-66 20 -66 14ZM14 10L62 30Q66 20 66 14Z', c.bowSh) +
-        line('M-54 -22L-30 -10M30 -10L54 -22', t * 0.36, o.gold ? c.shine : P.paper) + line(BOW, t * 0.85) + fill(KNOT, c.bow) + line(KNOT, t * 0.85) + '</g>';
+        fill(KNOT, c.bowSh) + '</g>';
       sil += HAT_AT + '<path d="' + HAT + BRIM + '"/></g>' + BOW_AT + '<path d="' + BOW + '"/></g>';
     }
 
@@ -191,7 +189,7 @@
     var face = '<g transform="rotate(-4) translate(0 -6)">', E = EYES[o.blink ? 'happy' : p.eyes || 'open'], B = BROWS[p.brows || 'cool'], mo = MOUTHS[p.mouth || 'grin'];
     function eyes(set) {
       return set.map(function (e) {
-        return (e[0] ? fill(e[0], c.white) + line(e[0], ti) : '') + (e[1] ? '<circle cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="' + e[1][2] + '" fill="' + c.pupil + '"/>' : '') + (e[2] ? line(e[2], t) : '');
+        return (e[0] ? fill(e[0], c.white) : '') + (e[1] ? '<circle cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="' + e[1][2] + '" fill="' + c.pupil + '"/>' : '') + (e[2] ? line(e[2], t) : '');
       }).join('');
     }
     var spark = p.spark || (o.gold ? [120, -36] : null);   // gold always catches the light on the corner of his shades
@@ -204,20 +202,19 @@
       else face += eyes(E);
       face += line(B[0], t) + line(B[1], t) +
         (p.shades ? '<g transform="' + p.shades + '">' : '') + line(M.ARMS, t * 0.8) + line(M.BRIDGE, t * 0.8) + lenses + line(M.GLINT, t * 0.42, c.glint) +
-        (spark ? '<g transform="translate(' + spark[0] + ' ' + (spark[1] + 42) + ') scale(1.5)">' + fill(STAR, P.paper) + line(STAR, ti * 0.6) + '</g>' : '') +
+        (spark ? '<g transform="translate(' + spark[0] + ' ' + (spark[1] + 42) + ') scale(1.5)">' + fill(STAR, P.paper) + '</g>' : '') +
         (p.shades ? '</g>' : '') +
         (mo.length === 1 && mo[0].indexOf('Z') < 0 ? line(mo[0], t) :
           fill(mo[0], c.mouth) + (mo[1] ? fill(mo[1], c.white) : '') + (mo[2] ? fill(mo[2], c.tongue) : '') + line(mo[0], ti));
-      if (p.bubble) face += wrap(['bb', p.bubble[0] - 26, p.bubble[1] - 4], '<circle cx="' + p.bubble[0] + '" cy="' + p.bubble[1] + '" r="30" fill="' + c.bubble + '" stroke="' + INK + '" stroke-width="' + ti + '"/>' +
-        line('M' + (p.bubble[0] - 14) + ' ' + (p.bubble[1] - 6) + 'q2 -10 12 -14', t * 0.36, P.paper));
+      if (p.bubble) face += wrap(['bb', p.bubble[0] - 26, p.bubble[1] - 4], '<circle cx="' + p.bubble[0] + '" cy="' + p.bubble[1] + '" r="30" fill="' + c.bubble + '"/>');
     }
     face += '</g>';
     var extra = '';
-    if (p.star && !o.small) extra += '<g transform="translate(' + p.star[0] + ' ' + p.star[1] + ') scale(' + p.star[2] + ')">' + fill(STAR, c.glint) + line(STAR, ti * 0.6 / p.star[2]) + '</g>';
-    if (p.sweat && !o.small) extra += wrap(['sw', 0, 0], '<g transform="translate(' + p.sweat[0] + ' ' + p.sweat[1] + ') rotate(-24)">' + fill(DROP, c.drop) + line('M-9 12q0 8 7 11', t * 0.36, P.paper) + line(DROP, t * 0.8) + '</g>');
+    if (p.star && !o.small) extra += '<g transform="translate(' + p.star[0] + ' ' + p.star[1] + ') scale(' + p.star[2] + ')">' + fill(STAR, c.glint) + '</g>';
+    if (p.sweat && !o.small) extra += wrap(['sw', 0, 0], '<g transform="translate(' + p.sweat[0] + ' ' + p.sweat[1] + ') rotate(-24)">' + fill(DROP, c.drop) + '</g>');
 
     return {
-      shadow: '<g transform="translate(0 ' + s + ')" fill="' + INK + '" stroke="' + INK + '" stroke-width="' + t + '" stroke-linejoin="round">' + rot('<path d="' + M.BODY + '"/>') + leafSil + sil + '</g>',
+      shadow: '<g transform="translate(' + r1(s * 0.5) + ' ' + s + ')" fill="' + SHD + '" opacity=".5">' + rot('<path d="' + M.BODY + '"/>') + leafSil + sil + '</g>',
       art: back + leaf + body + face + hat + bow + front + extra
     };
   }
