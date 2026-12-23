@@ -31,6 +31,14 @@
   function stars1(n) { return (Math.round(num(n) * 10) / 10).toFixed(1); }
   function plural(n, one, many) { return n === 1 ? one : (many || one + 's'); }
   function txt(el, s) { s = String(s); if (el && el._t !== s) { el._t = s; el.textContent = s; } }
+  /** a buy button's words with the price on the stand's coral tag: 'Buy for $15' -> Buy [$15], 'Confirm $15' -> Confirm [$15]; other text is set as it is */
+  function buyText(el, s) {
+    s = String(s);
+    if (!el || el._t === s) return;
+    el._t = s;
+    var m = /^(.*?)(?: for)? (\$[\d.,]+[a-z]?)$/i.exec(s);
+    if (m) el.replaceChildren(m[1] + ' ', h('b', { class: 'buy-tag num' }, m[2])); else el.textContent = s;
+  }
   function cls(el, name, on) { if (el) el.classList.toggle(name, !!on); }
   function restart(el, name) { if (!el) return; el.classList.remove(name); void el.offsetWidth; el.classList.add(name); }
   function safe(what, fn) { try { return fn(); } catch (e) { if (window.console) console.error('[SS.Screens] ' + what + ' failed', e); } }
@@ -473,7 +481,7 @@
   function twoTap(btn, textEl, host) {
     var c = { at: 0, lock: 0, base: '', conf: '', label: '', timer: 0 };
     function show() {
-      txt(textEl, c.at ? c.conf : c.base);
+      buyText(textEl, c.at ? c.conf : c.base);
       cls(btn, 'is-confirm', !!c.at); cls(host, 'is-confirm', !!c.at);
       if (c.label) btn.setAttribute('aria-label', c.at ? c.conf + '. ' + c.label : c.label);
     }
@@ -550,7 +558,7 @@
       btn.hidden = !info.next; maxed.hidden = !!info.next;
       if (info.next) {
         txt(nextT, info.next.label);
-        txt(cost, 'Buy for ' + moneyShort(info.next.cost));
+        buyText(cost, 'Buy for ' + moneyShort(info.next.cost));
         btn.setAttribute('aria-disabled', info.canAfford ? 'false' : 'true');
         btn.setAttribute('aria-label', 'Buy ' + info.next.label + ' for ' + money(info.next.cost));
         if (info.canAfford) why.hidden = true;
@@ -601,7 +609,7 @@
         btnI.innerHTML = mode === 'buy' ? SS.icon('coin') : '';
         btn.classList.toggle('btn--primary', mode === 'buy'); btn.classList.toggle('btn--sky', mode === 'own');
       }
-      txt(btnT, mode === 'buy' ? (f.cost > 0 ? 'Unlock for ' + moneyShort(f.cost) : 'Unlock') : 'Pour this');
+      buyText(btnT, mode === 'buy' ? (f.cost > 0 ? 'Unlock for ' + moneyShort(f.cost) : 'Unlock') : 'Pour this');
       btn.setAttribute('aria-label', mode === 'buy' ? 'Unlock ' + f.name + ' for ' + money(f.cost) : 'Pour ' + f.name);
       btn.setAttribute('aria-disabled', mode === 'buy' && !info.canBuy ? 'true' : 'false');
       if (mode !== 'buy' || info.canBuy) why.hidden = true;
@@ -812,7 +820,7 @@
         here.hidden = !info.current; btn.hidden = info.current; reqs.hidden = info.unlocked;
         reqCost.set(st.cash + 1e-9 >= loc.unlockCost, moneyShort(loc.unlockCost) + ' to unlock');
         reqRep.set(st.reputation + 1e-9 >= loc.repReq, 'Needs ' + stars1(loc.repReq) + ' stars');
-        txt(btnT, mode === 'locked' ? (loc.unlockCost > 0 ? 'Unlock for ' + moneyShort(loc.unlockCost) : 'Unlock') : 'Set up here');
+        buyText(btnT, mode === 'locked' ? (loc.unlockCost > 0 ? 'Unlock for ' + moneyShort(loc.unlockCost) : 'Unlock') : 'Set up here');
         btn.setAttribute('aria-disabled', mode === 'locked' && !info.canUnlock ? 'true' : 'false');
         if (mode !== 'locked' || info.canUnlock) { if (mode !== 'open' || shopOpen(st)) why.hidden = true; }
       });
@@ -1591,7 +1599,8 @@
     var why = h('p', { class: 'shop-why', role: 'alert', hidden: true });
     var reqU = reqChip('lock', ''), reqC = reqChip('coin', '');
     reqU.classList.add('camp-req'); reqC.classList.add('camp-req');
-    var btn = h('button', { class: 'btn btn--go btn--lg camp-buy', type: 'button', onclick: buy }, 'Buy for ' + moneyShort(cost));
+    var buyT = h('span'); buyText(buyT, 'Buy for ' + moneyShort(cost));
+    var btn = h('button', { class: 'btn btn--go btn--lg camp-buy', type: 'button', onclick: buy }, buyT);
     var card = h('article', { class: 'panel camp-show' },
       h('div', { class: 'camp-show-art' }, cv),
       h('div', { class: 'camp-show-main' },
@@ -2167,7 +2176,7 @@
         if (v.tryKey !== key) { v.tryKey = key; tryArt.replaceChildren(optArt(t.slot, t.o, pv)); restart(tryBar, 'cus-try-in'); }
         txt(tryName, t.o.label + (SWATCH[t.slot] && t.slot !== 'wrap' ? ' ' + SLOT[t.slot][0].toLowerCase() : ''));
         txt(tryNote, lock || (short ? 'You have ' + money(cash) + '. Keep selling!' : 'Cash ' + money(cash) + ' → ' + money(cash - t.o.cost)));
-        txt(buyT, locked ? 'Locked' : lock ? 'Later' : 'Buy for ' + moneyShort(t.o.cost));
+        buyText(buyT, locked ? 'Locked' : lock ? 'Later' : 'Buy for ' + moneyShort(t.o.cost));
         buyBtn.setAttribute('aria-disabled', lock || short ? 'true' : 'false');
         buyBtn.setAttribute('aria-label', 'Buy ' + t.o.label + ' for ' + money(t.o.cost));
         cls(tryBar, 'is-locked', !!lock);

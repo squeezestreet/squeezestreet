@@ -1359,6 +1359,10 @@
 @media (max-width: 520px) { .modal-card--wide .modal-body { padding: var(--s3) var(--s3) var(--s4); } }
 /* a price is the stand's coral tag: paper lettering on coral, cut by hand, tipped a degree */
 .map-rent b, .camp-show-price b { display: inline-block; padding: 3px 10px 4px; font-weight: 700; color: var(--paper); background: var(--coral-deep); border-radius: 7px 9px 8px 10px / 9px 7px 10px 8px; box-shadow: var(--drop-sm); transform: rotate(-1.5deg); }
+/* the same tag on a buy button: paper on coral; on the coral Confirm button it turns over (coral on paper); grey when it cannot be bought */
+.buy-tag { display: inline-block; margin: -2px 0 -2px 2px; padding: 1px 8px 2px; font-weight: 700; line-height: 1.25; color: var(--paper); background: var(--coral-deep); border-radius: 6px 8px 7px 9px / 8px 6px 9px 7px; text-shadow: none; transform: rotate(-1.5deg); }
+.btn.is-confirm .buy-tag { color: var(--coral-deep); background: var(--paper); }
+.btn[aria-disabled="true"] .buy-tag { background: var(--off-ink); }
 .cus-opt:not(.is-on):not(.is-owned):not(.is-locked) .cus-price:not(:empty) { padding: 1px 7px; color: var(--paper); background: var(--coral-deep); border-radius: 6px 8px 7px 9px / 8px 6px 9px 7px; }
 /* flat paint where a glossy dome or a glow used to be */
 .item-art { background: color-mix(in srgb, var(--rc) 30%, var(--paper)); }
