@@ -1418,10 +1418,11 @@
     });
     /* Harbor City: brick warehouses, a pier, a crane */
     big(328, 87.6, 1.3, function () { block(316, 87, 11, 14, brick, 106, [PAL.paper, CB[0]]); block(328, 87.6, 10, 9.5, [CR[0], CR[1], CR[2]], 110, [CB[1], SI[0]]); });
-    cut([371, 96.5, 395, 99, 395, 102.4, 371, 100], WD[0], 112, 0.5, 0.1);
-    for (i = 0; i < 4; i++) post(378 + i * 5.4, 101.6 + i * 0.3, 378 + i * 5.4, 105.6 + i * 0.3, 1.1, WD[2], 113 + i);
-    post(388, 98, 388, 84, 1.3, PAL.coral, 117); post(381.6, 86.4, 395, 84.6, 1.2, PAL.coral, 118); post(383, 86.4, 383, 91, 0.6, WD[2], 119);
-    boat(386, 58, 120);
+    /* (the pier and its crane lie north of the pin, the boat south of the boardwalk: the town's name is lettered between them) */
+    cut([371, 66.5, 395, 69, 395, 72.4, 371, 70], WD[0], 112, 0.5, 0.1);
+    for (i = 0; i < 4; i++) post(378 + i * 5.4, 71.6 + i * 0.3, 378 + i * 5.4, 75.6 + i * 0.3, 1.1, WD[2], 113 + i);
+    post(388, 68, 388, 54, 1.3, PAL.coral, 117); post(381.6, 56.4, 395, 54.6, 1.2, PAL.coral, 118); post(383, 56.4, 383, 61, 0.6, WD[2], 119);
+    boat(383, 250, 120);
     /* Maple Falls: a house under two maples */
     big(220, 107, 1.3, function () {
     tree(206, 105, 124, mix(PAL.coral, PAL.mustard, 0.35), PAL.mustard, 5.2); house(213, 106, 13, 8, CR, [SI[0], SI[1]], 126); tree(231, 108, 131, PAL.coral, mix(PAL.coral, PAL.mustard, 0.6), 4.6);
@@ -1458,11 +1459,11 @@
     cut([341.2, 173.2, 346.8, 173.2, 346.6, 168.8, 341.4, 168.8], PAL.warmLight, 220, 0); cut([340, 169.2, 344, 164.6, 348, 169.2], PAL.coralDeep, 221, 0);
     });
     palm(300, 200, 222); palm(336, 216, 226);
-    /* two boats and the compass */
+    /* the other boat, and the compass in the top right corner, clear of every town's name */
     boat(22, 240, 230);
-    P.paint(g, P.blobPts(376, 238, 11.5, 11.5, 234, 12, 0.06), PAL.paper, { seed: 234, rag: 0, under: OC[0], ue: 1, tracks: 0.1, soft: true, amp: 0.4 });
-    cut([376, 229.4, 379.4, 238, 372.6, 238], PAL.coral, 235, 0); cut([376, 246.6, 379.4, 238, 372.6, 238], PAL.inkFaint, 236, 0);
-    P.text(g, 'N', 376, 224.6, { size: 8, fill: PAL.ink, block: 0, align: 'center', seed: 4 });
+    P.paint(g, P.blobPts(384, 27, 11.5, 11.5, 234, 12, 0.06), PAL.paper, { seed: 234, rag: 0, under: OC[0], ue: 1, tracks: 0.1, soft: true, amp: 0.4 });
+    cut([384, 18.4, 387.4, 27, 380.6, 27], PAL.coral, 235, 0); cut([384, 35.6, 387.4, 27, 380.6, 27], PAL.inkFaint, 236, 0);
+    P.text(g, 'N', 384, 13.6, { size: 8, fill: PAL.ink, block: 0, align: 'center', seed: 4 });
     P.tooth(g, 0.5, true);
     P.end();
     return c;
@@ -2237,23 +2238,27 @@
   function ch2On() { var f = frInfo(); return !!(f ? f.ch2 : frState().ch2); }
   function canFranchise() { var S = sim(); return !!S && typeof S.franchise === 'function' && typeof S.franchiseInfo === 'function'; }
   function zestBal(f) { return num(f && f.zest != null ? f.zest : frState().zest); }
-  /** the gold seal: a scalloped medal, "#n" in the middle, words round the rim. Gradient ids are unique per copy. */
+  /** the gold seal: a scalloped medal, "#n" in the middle, words round the rim. The rim paths' ids are unique per copy. */
   function sealSvg(n, top, bottom) {
     var id = 'ss-seal' + (++sealN), pts = [], i, a, r, label = '#' + int(n);
     for (i = 0; i < 128; i++) { a = i / 128 * Math.PI * 2; r = 46.5 + 2.4 * Math.cos(a * 18); pts.push((50 + r * Math.cos(a)).toFixed(2) + ',' + (50 + r * Math.sin(a)).toFixed(2)); }
     var fs = label.length > 3 ? 19 : label.length > 2 ? 24 : 29;
-    var rim = function (pid, d, s) { return s ? '<path id="' + pid + '" d="' + d + '" fill="none"/><text font-family="Bagel Fat One, sans-serif" font-size="8" letter-spacing=".8" fill="#5a3b00"><textPath href="#' + pid + '" startOffset="50%" text-anchor="middle">' + s + '</textPath></text>' : ''; };
-    return '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><defs>' +
-      '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7cf"/><stop offset=".28" stop-color="#ffd94a"/><stop offset=".52" stop-color="#e9a400"/><stop offset=".7" stop-color="#ffe58a"/><stop offset="1" stop-color="#b97a00"/></linearGradient>' +
-      '<linearGradient id="' + id + 'b" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe89a"/><stop offset=".45" stop-color="#f2b81c"/><stop offset="1" stop-color="#c98a00"/></linearGradient></defs>' +
-      '<polygon points="' + pts.join(' ') + '" fill="url(#' + id + 'a)" stroke="#8a5d10" stroke-width="3" stroke-linejoin="round"/>' +
-      '<circle cx="50" cy="50" r="37.5" fill="url(#' + id + 'b)" stroke="#8a5a00" stroke-width="1.4"/>' +
-      '<circle cx="50" cy="50" r="35" fill="none" stroke="#fff3b0" stroke-width=".9" stroke-dasharray="1.6 2.2" opacity=".9"/>' +
+    var rim = function (pid, d, s) { return s ? '<path id="' + pid + '" d="' + d + '" fill="none"/><text font-family="Bagel Fat One, sans-serif" font-size="8" letter-spacing=".8" fill="#5b3a2e"><textPath href="#' + pid + '" startOffset="50%" text-anchor="middle">' + s + '</textPath></text>' : ''; };
+    /* flat gouache: a gold medal, one deeper gold dragged dry across its lower right, pale dry touches upper left; no gradient, no gloss */
+    var L = SS.ART.pal, mx = SS.ART.mix, g0 = L.gold, g1 = mx(L.gold, L.goldDeep, 0.42), g2 = mx(L.gold, L.goldPale, 0.45), sh = [], lit = mx(L.gold, L.goldPale, 0.75);
+    for (i = 0; i <= 40; i++) { a = -0.25 + i / 40 * 2.2; r = 46.5 + 2.4 * Math.cos(a * 18); sh.push((50 + r * Math.cos(a)).toFixed(2) + ',' + (50 + r * Math.sin(a)).toFixed(2)); }
+    for (i = 40; i >= 0; i--) { a = -0.25 + i / 40 * 2.2; sh.push((46.5 + 41 * Math.cos(a)).toFixed(2) + ',' + (46.5 + 41 * Math.sin(a)).toFixed(2)); }
+    var dry = function (d, col, w, dash) { return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + w + '" stroke-dasharray="' + dash + '"/>'; };
+    return '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<polygon points="' + pts.join(' ') + '" fill="' + g0 + '"/><polygon points="' + sh.join(' ') + '" fill="' + g1 + '"/>' +
+      dry('M88 38A40 40 0 0 1 36 87.5', g1, 2.2, '7 3 13 4 3 5') + dry('M12.5 37A40 40 0 0 1 37 12.5', lit, 2.4, '9 3 4 4') +
+      '<circle cx="50" cy="50" r="37.5" fill="' + g2 + '"/>' +
+      dry('M84 54A34 34 0 0 1 47 84', g0, 4.5, '11 3 6 2 15 4') + dry('M80 62A31 31 0 0 1 58 80', g0, 3, '5 4 9 3') +
+      '<circle cx="50" cy="50" r="35" fill="none" stroke="' + g1 + '" stroke-width=".9" stroke-dasharray="1.6 2.2"/>' +
       rim(id + 't', 'M22 50a28 28 0 0 1 56 0', top) + rim(id + 'u', 'M15.5 50a34.5 34.5 0 0 0 69 0', bottom) +
-      '<circle cx="50" cy="50" r="22" fill="url(#' + id + 'a)" stroke="#8a5d10" stroke-width="2.6"/>' +
-      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="#5b3a2e">' + label + '</text>' +
-      '<path d="M10.5 35.6Q17.2 17.2 35.6 10.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>' +   // on the outer ring, clear of the rim words
-      '<path d="M37 36Q42 31 49 30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>';
+      '<circle cx="50.8" cy="51" r="23.2" fill="' + g1 + '"/><circle cx="50" cy="50" r="22" fill="' + g0 + '"/>' +
+      dry('M68 56A19 19 0 0 1 52 69', g1, 3, '8 3 5 2 9 4') + dry('M33 43A18.5 18.5 0 0 1 44 32.5', lit, 2, '6 3 4 3') +
+      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="' + L.umber + '">' + label + '</text></svg>';
   }
   /** "Franchise now" from anywhere (HQ, the win card): ask first, then franchise; the ceremony follows the 'franchise' event */
   function franchiseNow() {
@@ -2472,8 +2477,8 @@
         return h('i', { class: 'fc-tw', 'aria-hidden': 'true', style: 'left:' + q[0] + '%;top:' + q[1] + '%;animation-delay:' + q[2] + 's' });
       }),
       h('div', { class: 'fc-main' }, h('div', { class: 'fc-stage' }, cv), h('div', { class: 'fc-side' }, cert, h('div', { class: 'fc-actions' }, go, spend))),
-      h('i', { class: 'fc-curtain fc-curtain--l', 'aria-hidden': 'true' }), h('i', { class: 'fc-curtain fc-curtain--r', 'aria-hidden': 'true' }),
-      h('i', { class: 'fc-valance', 'aria-hidden': 'true' }), skip);
+      h('i', { class: 'fc-curtain fc-curtain--l', 'aria-hidden': 'true', style: velvet() }), h('i', { class: 'fc-curtain fc-curtain--r', 'aria-hidden': 'true', style: velvet() }),
+      h('i', { class: 'fc-valance', 'aria-hidden': 'true' }, velvet() ? h('i', { style: PELMET }) : null), skip);
     host.append(root);
     SS.emit('ui:open', { name: 'ceremony' });
     try { root.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ }
@@ -2586,6 +2591,37 @@
     P.begin(b, Z, 0, px || 2); fn(b, P, cerPal()); P.end();
     return c;
   }
+  /** the curtains as a background: deep red velvet in painted folds (a lit ridge, the cloth, a shaded valley), a plum hem. The cloth is
+   *  drawn ten times too wide, because the parted curtain is squeezed to a tenth; '' (the stylesheet's stripes) if paint is missing */
+  var velvetCss = null;
+  /* the pelmet in the same velvet, cut to the stylesheet's scallops and laid over its own paint */
+  var PELMET_MASK = 'radial-gradient(circle at 50% 0, #000 22px, transparent 22.5px) 0 23px / 46px 23px repeat-x, linear-gradient(#000, #000) 0 0 / 100% 24px no-repeat';
+  var PELMET = 'position:absolute;inset:0;background:linear-gradient(180deg, #641a2c 0 9px, #8f2230 9px);-webkit-mask:' + PELMET_MASK + ';mask:' + PELMET_MASK;
+  function velvet() {
+    if (velvetCss == null) {
+      velvetCss = '';
+      safe('velvet', function () {
+        var W = 300, H = 240, F = 5, fw = W / F, c = cerBake(W, H, 0, 0, function (b, P) {
+          var mx = SS.ART.mix, L = SS.ART.pal, mid = '#8f2230', lit = '#b8403c', deep = '#641a2c', hem = mx(deep, L.indigo, 0.3), i, x, k, y, q;
+          function fold(x0, x1, col, seed, sway) {          // a band from top to hem whose edges wander like hanging cloth
+            var l = [], r = [];
+            for (k = 0; k <= 8; k++) { y = -4 + k * (H + 8) / 8; q = Math.sin(seed * 1.7 + k * 0.9) * sway; l.push(x0 + q, y); r.unshift(y); r.unshift(x1 + q * 0.6 + Math.sin(seed + k * 1.3) * sway * 0.5); }
+            P.paint(b, l.concat(r), col, { seed: seed, ragPx: 0.6, tracks: 0.45, dir: 1.57, amp: 0.3 });
+          }
+          P.paint(b, [-4, -4, W + 4, -4, W + 4, H + 4, -4, H + 4], mid, { seed: 60, rag: 0, tracks: 0.5, dir: 1.57, amp: 0.3 });
+          for (i = 0; i < F; i++) {
+            x = i * fw;
+            fold(x + fw * 0.08, x + fw * 0.34, lit, 61 + i * 3, fw * 0.05);
+            fold(x + fw * 0.62, x + fw * 1.0, deep, 62 + i * 3, fw * 0.06);
+            P.dry(b, [x + fw * 0.2, 10 + i * 7, x + fw * 0.21, H * 0.55, x + fw * 0.19, H - 30], fw * 0.05, mx(lit, L.coral, 0.4), { seed: 63 + i * 3, den: 'dry', amp: 0.3 });
+          }
+          P.paint(b, [-4, H - 9, W * 0.3, H - 10.5, W * 0.7, H - 8.5, W + 4, H - 10, W + 4, H + 4, -4, H + 4], hem, { seed: 80, rag: 0, tracks: 0, amp: 0.2 });
+        });
+        velvetCss = 'background:url(' + c.toDataURL('image/png') + ') 0 0/100% 100% no-repeat';
+      });
+    }
+    return velvetCss;
+  }
   /** the floor's pool of light, the carpet, the two posts and the podium with "#N" lettered on its front */
   function stageArt(g, n) {
     if (g._stage && g._stage._n === n) return g._stage;
@@ -2622,26 +2658,32 @@
   /** the bow, its knot at (40, 34) of an 80 x 76 sprite */
   function bowArt(g) {
     return g._bow || (g._bow = cerBake(80, 76, 40, 34, function (b, P, C) {
-      [-1, 1].forEach(function (s, k) {
-        P.paint(b, [s * 3, 4, s * 14, 34, s * 8, 30, s * 5, 36, 0, 6], C.r2, { seed: 40 + k, ragPx: 0.7, tracks: 0.3, amp: 0.4 });
-        P.paint(b, [0, 0, s * 6, -13, s * 16, -19, s * 28, -16, s * 32, -4, s * 30, 9, s * 20, 15, s * 8, 10], k ? C.r1 : C.r0, { seed: 42 + k, ragPx: 0.7, tracks: 0.35, dir: s * 0.5, amp: 0.35 });
-        P.paint(b, [s * 8, 0, s * 14, -9, s * 23, -9, s * 25, -1, s * 20, 6, s * 13, 5], C.r2, { seed: 46 + k, soft: true, ragPx: 0.5, tracks: 0.2, amp: 0.25 });
-        P.mark(b, s * 19, -14.5, 13, 2, s * 0.2, C.rl);
+      [-1, 1].forEach(function (s, k) {                     // two tails with a swallow cut, two loops pinched at the knot
+        P.paint(b, [s * 1, 3, s * 8, 3, s * 21, 35, s * 14.5, 30, s * 9.5, 38], k ? C.r2 : C.r1, { seed: 40 + k, ragPx: 0.4, tracks: 0.25, dir: 1.2, amp: 0.15 });
+        P.paint(b, [0, -3.5, s * 11, -12, s * 24, -15.5, s * 33, -11, s * 35.5, 0, s * 33, 10, s * 24, 13.5, s * 11, 10, 0, 3.5], C.r0, { seed: 42 + k, soft: true, ragPx: 0.4, tracks: 0.3, dir: s * 0.3, amp: 0.12 });
+        P.paint(b, [s * 3, 2.5, s * 13, 5.5, s * 25, 7.5, s * 34.5, 4, s * 33, 10, s * 24, 13.5, s * 11, 10, 0, 3.5], C.r1, { seed: 46 + k, soft: true, ragPx: 0.4, tracks: 0.2, amp: 0.1 });
+        P.dry(b, [s * 6, -1.5, s * 17, -5.5], 1.5, C.r2, { seed: 48 + k, den: 'full', amp: 0.15 }); P.dry(b, [s * 6, 1.5, s * 15, 3], 1.3, C.r2, { seed: 50 + k, den: 'full', amp: 0.15 });
+        P.mark(b, s * 21, -11.5, 12, 1.6, s * 0.12, C.rl);
       });
-      P.paint(b, P.blobPts(0, 0, 8, 8, 44, 10, 0.05), C.r0, { seed: 44, soft: true, ragPx: 0.6, tracks: 0.2, turn: 0.5, shade: C.r2, amp: 0.3 });
-      P.mark(b, -2.5, -3, 6, 1.8, -0.6, C.rl);
+      P.paint(b, [-5.5, -7, 5.5, -7.5, 6.5, 7, -6, 7.5], C.r0, { seed: 44, soft: true, ragPx: 0.4, tracks: 0.2, dir: 1.57, amp: 0.12 });
+      P.paint(b, [1.5, -7.2, 5.5, -7.5, 6.5, 7, 2, 7.3], C.r2, { seed: 45, ragPx: 0.3, tracks: 0, amp: 0.1 });
+      P.mark(b, -2.5, -3, 5, 1.5, 1.4, C.rl);
     }));
   }
-  /** one half of the scissors (handle loop, shank, gold blade), its pivot at (64, 18) of a 164 x 44 sprite */
+  /** one half of the scissors (oval finger loop, shank, gold blade), its pivot at (64, 18) of a 164 x 44 sprite */
   function bladeArt(g) {
     return g._blade || (g._blade = cerBake(164, 44, 64, 18, function (b, P, C) {
-      P.dry(b, [-4, 0, -31, 3.5], 8.5, C.r0, { seed: 50, den: 'full', amp: 0.2 });
-      P.paint(b, P.blobPts(-44, 9, 19.5, 15.5, 51, 14, 0.03), C.r0, { seed: 51, soft: true, ragPx: 0.7, tracks: 0.3, turn: 0.35, shade: C.r2, amp: 0.3 });
-      b.save(); b.globalCompositeOperation = 'destination-out'; b.translate(-44, 9); b.rotate(-0.25); b.beginPath(); b.ellipse(0, 0, 10.5, 6.6, 0, 0, Math.PI * 2); b.fill(); b.restore();
-      P.mark(b, -50, -1.5, 16, 2, -0.15, C.rl);
-      P.paint(b, [-8, -7, 40, -7.6, 92, -1, 88, 3, 40, 5.6, -8, 6], C.g0, { seed: 52, ragPx: 0.6, tracks: 0.25, amp: 0.3 });
-      P.paint(b, [-8, 1.5, 40, 1.2, 90, 1, 88, 3, 40, 5.6, -8, 6], C.g1, { seed: 53, ragPx: 0.4, tracks: 0, amp: 0.2 });
-      P.mark(b, 40, -4.2, 68, 1.5, 0.03, C.gl);
+      P.paint(b, [-3, -4, -3, 4.5, -25, 9.5, -27, 3.5], C.r0, { seed: 50, ragPx: 0.4, tracks: 0.2, amp: 0.15 });   // the shank, widening into the bow
+      /* an oval finger loop: a slim ring of paint, shaded along its lower side, the hole cut clean through */
+      b.save(); b.translate(-41, 10.5); b.rotate(-0.16);
+      P.paint(b, P.blobPts(0, 0, 19.5, 10.6, 51, 16, 0.015), C.r0, { seed: 51, soft: true, ragPx: 0.4, tracks: 0.2, amp: 0.1 });
+      b.save(); b.beginPath(); b.rect(-22, 2.5, 44, 12); b.clip(); P.paint(b, P.blobPts(0, 0, 19.5, 10.6, 51, 16, 0.015), C.r2, { seed: 54, soft: true, ragPx: 0.4, tracks: 0.2, amp: 0.1 }); b.restore();
+      b.globalCompositeOperation = 'destination-out'; b.beginPath(); b.ellipse(0.5, 0, 14.6, 6.2, 0, 0, Math.PI * 2); b.fill(); b.globalCompositeOperation = 'source-over';
+      P.mark(b, -5, -8.4, 15, 1.3, -0.05, C.rl);
+      b.restore();
+      P.paint(b, [-8, -6.5, 34, -7, 72, -4.4, 97, 0.6, 72, 3.2, 34, 5.4, -8, 6], C.g0, { seed: 52, ragPx: 0.5, tracks: 0.25, amp: 0.2 });
+      P.paint(b, [-8, 1.6, 40, 1.4, 97, 0.6, 72, 3.2, 34, 5.4, -8, 6], C.g1, { seed: 53, ragPx: 0.4, tracks: 0, amp: 0.15 });
+      P.mark(b, 36, -4.2, 62, 1.4, 0.03, C.gl);
     }));
   }
   /** t: the ceremony clock (99 = the final pose); idle: a clock that keeps running for the little loops after it; n: the franchise number */
