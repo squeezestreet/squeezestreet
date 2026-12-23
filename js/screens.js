@@ -2702,11 +2702,11 @@
    * THE TITLE'S PAINT AND THE SQUEEZER CHOICE
    * js/ui.js builds the title and owns its buttons; this part only dresses it: it bakes the painted logo (js/logo.js) into
    * the canvases ui.js placed, answers a tap on Squeezy, writes the title's buttons in Title Case, and puts one question in
-   * front of a new game: who squeezes, Reka (state.settings.squeezer 'female', the default) or Meyer ('male'). The pick is
+   * front of a new game: who squeezes, Olivia (state.settings.squeezer 'female', the default) or Oliver ('male'). The pick is
    * a look only; it is written once the new game exists, so backing out of "Start a new game?" leaves the saved stand as it was.
    * Settings gets one row to change it later ('ui:open' of 'settings').
    * ------------------------------------------------------------------ */
-  var WHO = { female: 'Reka', male: 'Meyer' }, TCASE = { 'New game': 'New Game', 'How to play': 'How to Play' }, sqzPass = false, sqzWant = null;
+  var WHO = { female: 'Olivia', male: 'Oliver' }, TCASE = { 'New game': 'New Game', 'How to play': 'How to Play' }, sqzPass = false, sqzWant = null;
   var SQUISH = [{ transform: 'scale(1, 1)' }, { transform: 'scale(1.08, .9)', offset: 0.2 }, { transform: 'scale(.96, 1.05)', offset: 0.48 }, { transform: 'scale(1.02, .98)', offset: 0.74 }, { transform: 'scale(1, 1)' }];
   function squeezerNow() { var s = SS.state && SS.state.settings; return s && s.squeezer === 'male' ? 'male' : 'female'; }
   function setSqueezer(v) { var s = sim(); return !!(s && s.setSetting && s.setSetting('squeezer', v) === true); }
