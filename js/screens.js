@@ -2698,6 +2698,121 @@
     return true;
   }
 
+  /* ------------------------------------------------------------------ *
+   * THE TITLE'S PAINT AND THE SQUEEZER CHOICE
+   * js/ui.js builds the title and owns its buttons; this part only dresses it: it bakes the painted logo (js/logo.js) into
+   * the canvases ui.js placed, answers a tap on Squeezy, writes the title's buttons in Title Case, and puts one question in
+   * front of a new game: who squeezes, Reka (state.settings.squeezer 'female', the default) or Meyer ('male'). The pick is
+   * a look only; it is written once the new game exists, so backing out of "Start a new game?" leaves the saved stand as it was.
+   * Settings gets one row to change it later ('ui:open' of 'settings').
+   * ------------------------------------------------------------------ */
+  var WHO = { female: 'Reka', male: 'Meyer' }, TCASE = { 'New game': 'New Game', 'How to play': 'How to Play' }, sqzPass = false, sqzWant = null;
+  var SQUISH = [{ transform: 'scale(1, 1)' }, { transform: 'scale(1.08, .9)', offset: 0.2 }, { transform: 'scale(.96, 1.05)', offset: 0.48 }, { transform: 'scale(1.02, .98)', offset: 0.74 }, { transform: 'scale(1, 1)' }];
+  function squeezerNow() { var s = SS.state && SS.state.settings; return s && s.squeezer === 'male' ? 'male' : 'female'; }
+  function setSqueezer(v) { var s = sim(); return !!(s && s.setSetting && s.setSetting('squeezer', v) === true); }
+  /** one Squeezer's portrait: the dark hedge behind the stand, the Squeezer from the waist up in the scene's own paint, the name brushed under */
+  function portrait(v) {
+    var c = h('canvas', { class: 'sqz-art', 'aria-hidden': 'true' }), P = SS.Paint, A = SS.ART, AK = SS.ActorKit, draw = SS.Actors && SS.Actors.drawPerson;
+    var z = 2, W = 168, H = 200, male = v === 'male', g, PAL, G, w;
+    c.width = W * z; c.height = H * z;
+    if (!P || !P.begin || !A || !AK || !draw || !AK.VENDOR_F || !c.getContext) return c;
+    g = c.getContext('2d'); g.setTransform(z, 0, 0, z, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round'; PAL = A.pal; G = A.tones('viridian');
+    P.begin(g, z, 0, z);
+    w = P.paint(g, [4, 7, 164, 3, 166, 150, 3, 153], G[1], { seed: male ? 71 : 61, rag: 1, amp: 1.2, under: A.pig.ochre.c, ue: 1.2, tracks: 0.7, dir: male ? 0.9 : -0.9 });
+    P.inside(g, w, function () {
+      P.scum(g, [-6, 20, 40, 4, 70, 30, 44, 70, 0, 78], G[2], { seed: male ? 72 : 62, den: 'dry', dir: 0.8 });
+      P.scum(g, [110, 96, 150, 70, 176, 100, 170, 150, 120, 150], G[2], { seed: male ? 73 : 63, den: 'dry', dir: -0.6 });
+      P.scum(g, [96, 6, 150, 2, 170, 34, 130, 50], A.pig.sap.c, { seed: male ? 74 : 64, den: 'thin', dir: 0.5, a: 0.7 });
+    });
+    P.end();
+    g.save(); g.beginPath(); g.rect(0, 0, W, 151); g.clip();
+    g.translate(male ? 88 : 92, 249); g.scale(male ? -2.1 : 2.1, 2.1);
+    draw(g, male ? AK.VENDOR_M : AK.VENDOR_F, { kind: 'vendor', expr: 'smile', lit: male ? 1 : -1 });
+    g.restore(); g.setTransform(z, 0, 0, z, 0, 0);
+    P.begin(g, z, 0, z);
+    P.paint(g, [2, 149, 166, 146, 167, 196, 3, 198], PAL.paper, { seed: male ? 75 : 65, rag: 0, amp: 0.8, under: A.pig.ochre.c, ue: 1.2, tracks: 0.1 });
+    P.dry(g, [34, 180, 70, 175, 104, 178, 136, 173], 20, PAL.lemon, { seed: male ? 76 : 66, den: 'full', a: 0.92 });
+    P.text(g, WHO[v], 84, 185, { size: 27, fill: PAL.ink, block: PAL.lemonDeep, align: 'center', seed: male ? 9 : 6 });
+    P.tooth(g, 0.42);
+    P.end();
+    return c;
+  }
+  /** the question before a new game; go() runs once Start is pressed, never when the card is closed another way */
+  function chooseSqueezer(go) {
+    var pick = sqzWant || squeezerNow(), cards = {}, close = null;
+    function choose(v) { var k; pick = v; for (k in cards) cards[k].setAttribute('aria-checked', String(k === v)); SS.sfx('squeezer', { kind: v }); }
+    function card(v) {
+      return (cards[v] = h('button', { class: 'sqz-card', type: 'button', role: 'radio', 'aria-checked': String(v === pick), 'aria-label': WHO[v], onclick: function () { choose(v); } }, portrait(v)));
+    }
+    var el = h('div', { class: 'sqz' },
+      h('div', { class: 'sqz-pair', role: 'radiogroup', 'aria-label': 'Your Squeezer' }, card('female'), card('male')),
+      h('p', { class: 'sqz-note' }, 'A look only. You can change it later in Settings.'),
+      h('button', { class: 'btn btn--go btn--lg sqz-go', type: 'button', 'data-autofocus': '', onclick: function () { SS.sfx('click'); sqzWant = pick; if (close) close(); go(); } }, I('play'), 'Start'));
+    var UI = SS.UI;
+    if (!UI || !UI.openModal) { sqzWant = pick; go(); return; }
+    close = UI.openModal({ id: 'squeezer', title: 'Who Squeezes?', icon: 'people', body: el });
+  }
+  function titleClick(e) {
+    var t = e.target && e.target.closest ? e.target : null, b = t && t.closest('.title-actions .btn'), c = t && t.closest('canvas.lg');
+    if (c) { safe('squeeze the logo', function () { squeezeLogo(c, e); }); return; }
+    if (!b || sqzPass || b.classList.contains('title-how')) return;
+    if (b.classList.contains('title-continue')) { sqzWant = null; return; }     // Continue keeps the saved Squeezer
+    e.stopPropagation(); e.preventDefault();
+    SS.sfx('click');
+    chooseSqueezer(function () {
+      var again = document.querySelector('#title .title-actions .btn:not(.title-continue):not(.title-how)');
+      if (!again) return;
+      sqzPass = true; try { again.click(); } finally { sqzPass = false; }       // on to ui.js's own New Game (which asks before replacing a save)
+    });
+  }
+  /** tapping Squeezy: a squish, a spray of juice */
+  function squeezeLogo(c, e) {
+    var r = c.getBoundingClientRect(), L = SS.LOGO && SS.LOGO.lemon ? SS.LOGO.lemon(c) : null, k, x, y, FX = SS.FX, cv = document.getElementById('fx'), f;
+    if (!L || !c.width || !r.width) return;
+    k = Math.min(r.width / c.width, r.height / c.height);                       // the picture is fitted inside its box (object-fit: contain)
+    x = r.left + r.width / 2 + (L[0] - 0.5) * c.width * k; y = r.top + r.height / 2 + (L[1] - 0.5) * c.height * k;
+    if (Math.abs(e.clientX - x) > L[2] * c.width * k || Math.abs(e.clientY - y) > L[2] * c.width * k * 0.8) return;
+    if (c.getAnimations && c.getAnimations().length) return;
+    SS.sfx('squish');
+    if (SS.reduced() || !c.animate) return;
+    c.animate(SQUISH, { duration: 560, easing: 'ease-out' });
+    f = cv && cv.getBoundingClientRect();
+    if (FX && FX.burst && f) { FX.burst('drop', x - f.left, y - f.top, { count: 12, power: 1.2 }); FX.burst('slice', x - f.left, y - f.top, { count: 3 }); FX.burst('spark', x - f.left, y - f.top, { count: 6 }); }
+  }
+  function titleCase(acts) {
+    var n = acts.querySelectorAll('.btn'), i, j, k;
+    for (i = 0; i < n.length; i++) for (j = 0; j < n[i].childNodes.length; j++) { k = n[i].childNodes[j]; if (k.nodeType === 3 && TCASE[k.nodeValue]) k.nodeValue = TCASE[k.nodeValue]; }
+  }
+  function titleSetup() {
+    var t = document.getElementById('title'), acts = t && t.querySelector('.title-actions');
+    if (!t) return;
+    if (SS.LOGO && SS.LOGO.paint) safe('paint the logo', function () { SS.LOGO.paint(t); });
+    t.addEventListener('click', titleClick, true);
+    if (acts) { titleCase(acts); if (window.MutationObserver) new MutationObserver(function () { titleCase(acts); }).observe(acts, { childList: true }); }
+    SS.on('phase', function () {                                                // the new game exists now: write the pick into it
+      var st = SS.state;
+      if (!sqzWant || !st || st.phase === 'title') return;
+      if (squeezerNow() !== sqzWant) setSqueezer(sqzWant);
+      sqzWant = null;
+    });
+    SS.on('ui:open', function (p) { if (p && p.name === 'settings') safe('squeezer setting', settingsRow); });
+  }
+  /** Settings: one row, two names */
+  function settingsRow() {
+    var body = document.querySelector('[data-modal="settings"] .set-body'), acts = body && body.querySelector('.set-actions'), bs = {};
+    if (!body || body.querySelector('.sqz-set') || !SS.state) return;
+    function one(v) {
+      return (bs[v] = h('button', { class: 'sqz-opt', type: 'button', 'aria-pressed': String(squeezerNow() === v), onclick: function () {
+        var k; SS.sfx('click');
+        if (squeezerNow() !== v && !setSqueezer(v)) return;
+        for (k in bs) bs[k].setAttribute('aria-pressed', String(k === v));
+      } }, WHO[v]));
+    }
+    body.insertBefore(h('div', { class: 'set-row sqz-set', role: 'group', 'aria-label': 'Squeezer' }, I('people', 'ico--lg'),
+      h('span', { class: 'set-text' }, h('b', null, 'Squeezer'), h('span', { class: 'set-desc' }, 'Who runs the stand. A look only.')),
+      h('span', { class: 'sqz-opts' }, one('female'), one('male'))), acts);
+  }
+
   /* What this file shares with the screens split out of it (screens-prep.js so far), as SS.Screens.kit.
    * To share one more helper, add its name here and take it at the top of the other file (var x = K.x).
    * body and foot join in init(); the other file hangs its own functions on the kit when it loads
@@ -2727,6 +2842,7 @@
       SS.on('greet', function (p) { safe('welcome back', function () { onGreet(p); }); });
       var legal = document.getElementById('legal-link');
       if (legal) legal.addEventListener('click', function () { open('legal'); });
+      safe('title', titleSetup);
       onPhase();
     },
     open: function (name, opt) { return safe('open ' + name, function () { return open(name, opt); }); },
