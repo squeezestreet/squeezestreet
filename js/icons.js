@@ -1,11 +1,9 @@
 /* Squeeze Street — icons.js
  * SS.ICONS: icon name -> inline SVG string (viewBox 0 0 48 48), used through SS.icon(name).
- * ONE STICKER FAMILY (the art direction contract in core.js, at icon size):
- *   line    3 px ink outline on the 48 grid, round caps and joins; inner detail lines never under 2.2 (they turn to
- *           grey mush at 20 px), inner shapes never under 5 across.
- *   colour  SS.ART.pal and tints or shades of it, nothing else. Gold things (Zest, perks, the golden bell) use the
- *           contract's gold, a deeper and warmer yellow than lemon peel.
- *   light   from the top left: one white highlight there, one shade on the lower right.
+ * ONE GOUACHE FAMILY (the painted game, at icon size):
+ *   shape   flat opaque fills, no line round anything. Lines are only things that are lines (a string, a brow, a straw).
+ *   colour  SS.ART.pal and tints or shades of it, nothing else. Lemon and gold shade to amber, never violet.
+ *   light   from the top left: no gloss; one flat violet shade shape on the lower right, and under any shape of bare paper.
  *   read    every icon must read at 20 px: one bold silhouette that fills the box, two or three colours.
  * No ids, defs, gradients, filters, clip-paths or <text>, so an icon can repeat any number of times in a page.
  * Colour icons use fixed palette colours ('drink' tints its liquid with currentColor);
@@ -35,28 +33,34 @@
   /* ---- tiny markup builders ------------------------------------------ */
   function n(v) { return String(Math.round(v * 10) / 10); }
   function a(k, v) { return v == null || v === '' ? '' : ' ' + k + '="' + v + '"'; }
-  /** outlined path (the root <svg> supplies the ink stroke) */
-  function p(d, fill) { return '<path d="' + d + '"' + a('fill', fill) + '/>'; }
-  /** fill only */
-  function f(d, fill, op) { return '<path d="' + d + '" fill="' + fill + '" stroke="none"' + a('opacity', op) + '/>'; }
-  /** stroke only */
-  function l(d, col, w, op) { return '<path d="' + d + '"' + a('stroke', col) + a('stroke-width', w) + a('opacity', op) + '/>'; }
-  function c(x, y, r, fill) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '"' + a('fill', fill) + '/>'; }
-  function cf(x, y, r, fill, op) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + fill + '" stroke="none"' + a('opacity', op) + '/>'; }
-  function co(x, y, r, col, w, op) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '"' + a('stroke', col) + a('stroke-width', w) + a('opacity', op) + '/>'; }
-  function r(x, y, w, h, rx, fill) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + a('rx', rx) + a('fill', fill) + '/>'; }
-  function rf(x, y, w, h, rx, fill, op) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + a('rx', rx) + ' fill="' + fill + '" stroke="none"' + a('opacity', op) + '/>'; }
+  /* GOUACHE: nothing here draws a line round a shape. A shape is one flat fill; a shape of bare paper gets one hard violet
+     shade shape behind it (so does pale glass and pale lemon), down and right (the sun is upper left), which is all that holds its edge on a paper panel. */
+  var VS = P.coolShade;
+  function cast(shape, fill) { return fill === W || fill === WS || fill === SP || fill === SPP || fill === YP ? '<g transform="translate(1.5 1.8)" opacity=".42">' + shape(VS) + '</g>' : ''; }
+  /** a flat shape */
+  function p(d, fill) { function s(c) { return '<path d="' + d + '"' + a('fill', c) + '/>'; } return cast(s, fill) + s(fill); }
+  /** fill only (inner detail: never takes the paper shade) */
+  function f(d, fill, op) { return '<path d="' + d + '" fill="' + fill + '"' + a('opacity', op) + '/>'; }
+  /** a brushed line. With no colour it used to be the ink outline: a closed path is now nothing, an open one is a soft ink line */
+  function l(d, col, w, op) {
+    if (!col && /z\s*$/i.test(d)) return '';
+    return '<path d="' + d + '"' + a('stroke', col || P.inkSoft) + a('stroke-width', w || 3) + a('opacity', op) + '/>';
+  }
+  function c(x, y, r, fill) { function s(k) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '"' + a('fill', k) + '/>'; } return cast(s, fill) + s(fill); }
+  function cf(x, y, r, fill, op) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + fill + '"' + a('opacity', op) + '/>'; }
+  function r(x, y, w, h, rx, fill) { function s(k) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + a('rx', rx) + a('fill', k) + '/>'; } return cast(s, fill) + s(fill); }
+  function rf(x, y, w, h, rx, fill, op) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + a('rx', rx) + ' fill="' + fill + '"' + a('opacity', op) + '/>'; }
   function g(tf, body) { return '<g transform="' + tf + '">' + body + '</g>'; }
-  /** nudge a whole drawing (optical centring) without changing its stroke weight */
+  /** nudge a whole drawing (optical centring) */
   function mv(x, y, body) { return g('translate(' + x + ' ' + y + ')', body); }
-  /** fill, then inner detail, then the outline on top so shading can hug the edge */
-  function o(d, fill, inner) { return f(d, fill) + (inner || '') + l(d); }
-  /** white highlight stroke / translucent ink shade */
-  function hi(d, w, op) { return l(d, W, w || 2.5, op || 0.7); }
-  function sh(d, op) { return f(d, K, op || 0.14); }
-  /** an outlined coloured line (handles, straws, raindrops) */
-  function tube(d, col, w) { return l(d, K, w + 6) + l(d, col, w); }
-  /** outlined disc with a shade crescent on the lower right, t = crescent thickness */
+  /** a flat shape with its inner detail on top */
+  function o(d, fill, inner) { return p(d, fill) + (inner || ''); }
+  /** the old white gloss: gone. The one shade: a flat violet shape on the side away from the sun */
+  function hi() { return ''; }
+  function sh(d, op) { return f(d, VS, (op || 0.14) * 1.9); }
+  /** a coloured line (handles, straws, raindrops) */
+  function tube(d, col, w) { return l(d, col, w + 2.5); }
+  /** disc with a shade crescent on the lower right, t = crescent thickness */
   function disc(x, y, rad, fill, shade, t) {
     t = t || 3;
     return c(x, y, rad, shade) + cf(n(x - t / 2.83), n(y - t / 2.83), n(rad - 1.5 - t / 2), fill);
@@ -77,10 +81,10 @@
       all = 'M' + xt0 + ' ' + yt + 'H' + xt1 + 'L' + xb1 + ' ' + yb, stripes = '', val = 'M' + xb1 + ' ' + yb;
     for (i = 0; i < k; i++) { all += arc; val += arc; }
     for (i = 1; i < k; i += 2) stripes += 'M' + n(xt0 + i * tw) + ' ' + yt + 'h' + n(tw) + 'L' + n(xb0 + (i + 1) * bw) + ' ' + yb + arc + 'z';
-    return f(all + 'z', c1) + f(stripes, c2) + sh(val + 'z', 0.12) + l(all + 'z');
+    return f(all + 'z', c1) + f(stripes, c2) + sh(val + 'z', 0.12);
   }
   var HEAD = '<svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round" ';
-  function col(body) { return HEAD + 'stroke="' + K + '" stroke-width="3">' + body + '</svg>'; }
+  function col(body) { return HEAD + 'stroke="none">' + body + '</svg>'; }
   function mono(body, w) { return HEAD + 'stroke="currentColor" stroke-width="' + (w || 5) + '">' + body + '</svg>'; }
   var CC = ' fill="currentColor"';
 
@@ -167,7 +171,7 @@
 
   /* ---- upgrades ---- */
   I.pitcher = col(mv(-2, -1.5,
-    tube('M33.5 15h4a5 5 0 0 1 5 5v5.5a5 5 0 0 1-5 5H33', SP, 2.5) +
+    tube('M33.5 15h4a5 5 0 0 1 5 5v5.5a5 5 0 0 1-5 5H33', S, 2.5) +
     o('M7 8.5h27l-1.7 30a4.5 4.5 0 0 1-4.5 4.2H17.2a4.5 4.5 0 0 1-4.5-4.2L11.5 16z', SP,
       f('M11.7 19.5h21.7l-1.1 19a4.5 4.5 0 0 1-4.5 4.2H17.2a4.5 4.5 0 0 1-4.5-4.2z', Y) +
       sh('M28 19.5h5.4l-1.1 19a4.5 4.5 0 0 1-4.5 4.2h-3q3-.7 3.2-4.2z') +
@@ -365,7 +369,7 @@
   var DXS = '#d9a273', DXV = A.shade(V, 0.25);   // Dex: his own skin tone, a deeper violet suit
   I.dealer = col(
     o('M6.5 45.5c.5-7.5 5.5-12 12.5-13.5h10c7 1.5 12 6 12.5 13.5z', DXV, f('M19 32l5 7.5 5-7.5z', W) + f('M33.5 33.5c4.5 2.5 7 6.5 7.5 12h-5.5c0-4.5-.5-8.5-2-12z', K, 0.18)) +
-    l('M17.5 34.5q6.5 6 13 0', K, 6.5) + l('M17.5 34.5q6.5 6 13 0', Y, 3) + c(24, 39.5, 2.6, Y) +
+    l('M17.5 34.5q6.5 6 13 0', Y, 3) + c(24, 39.5, 2.6, Y) +
     disc(24, 19.5, 13.5, DXS, A.shade(DXS, 0.3), 2.6) +
     p('M11 13.5C10 6.5 16 2.5 23.5 2.5c7.5 0 13 3 14 8.5-2.2-1.2-5-1.5-7.5-.8-4-1.6-9-1.2-12.5 1-2 1.2-4 2-6.5 2.3z', A.mix(P.royal, K, 0.3)) + hi('M16.5 7.5q3.5-2.6 7.5-2.8', 2, 0.5) +
     p('M11.5 14.5h11v2.5a3.5 3.5 0 0 1-3.5 3.5h-4a3.5 3.5 0 0 1-3.5-3.5zM25.5 14.5h11v2.5a3.5 3.5 0 0 1-3.5 3.5h-4a3.5 3.5 0 0 1-3.5-3.5z', K) +
@@ -376,7 +380,7 @@
   var GLASS = 'M13 15.5h27l-3 24.4a4 4 0 0 1-4 3.6H20a4 4 0 0 1-4-3.6z';
   I.drink = col(
     disc(14, 15.5, 6.2, YP, YD, 2) +
-    f(GLASS, W) +
+    p(GLASS, W) +
     tube('M29.5 31l5-23', C, 2.5) +
     '<path d="M13.7 21h25.6L37 39.9a4 4 0 0 1-4 3.6H20a4 4 0 0 1-4-3.6z" stroke="none"' + CC + '/>' +
     rf(18.5, 28, 6, 6, 1.5, W, 0.55) + g('rotate(20 29.5 36)', rf(26.5, 33, 6, 6, 1.5, W, 0.55)) +
@@ -521,8 +525,7 @@
     o('M13.5 21c-2.5 2-4 4-4 7.5V39a4.5 4.5 0 0 0 4.5 4.5h20a4.5 4.5 0 0 0 4.5-4.5V28.5c0-3.5-1.5-5.5-4-7.5z', SP,
       sh('M33 21h1.5c2.5 2 4 4 4 7.5V39a4.5 4.5 0 0 1-4.5 4.5h-2q2-1.5 2-4.5V28.5c0-3-.3-5.5-1-7.5z', 0.1) + hi('M13.5 27.5v6', 2.5, 0.9)) +
     r(12.5, 15, 23, 6, 2.5, SP) +
-    l('M24.5 33q1 5 4.5 7.5', K, 3) +                                                          // a lucky four-leaf clover: one outline round all four leaves
-    cf(20.1, 26.6, 6.1, K) + cf(27.9, 26.6, 6.1, K) + cf(20.1, 34.4, 6.1, K) + cf(27.9, 34.4, 6.1, K) +
+    l('M24.5 33q1 5 4.5 7.5', GD, 3) +                                                         // a lucky four-leaf clover
     cf(20.1, 26.6, 4.6, G) + cf(27.9, 26.6, 4.6, G) + cf(20.1, 34.4, 4.6, G) + cf(27.9, 34.4, 4.6, G) + cf(24, 30.5, 2.2, GD));
 
   I.perkScout = col(

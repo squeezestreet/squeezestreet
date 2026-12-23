@@ -1,13 +1,12 @@
 /* Squeeze Street — screens.js
- * The two big phase screens (morning prep, end-of-day results) rendered into #sheet,
- * and the shop / map / goals modals. Reads SS.state, calls SS.Sim, never owns game rules.
- * Prep is built once per morning and then patched in place, so steppers keep focus and
- * hold-to-repeat keeps working while the numbers around them change.
+ * The sheet (#sheet) and the end-of-day results rendered into it, and the shop / map / goals modals.
+ * The other phase screen, morning prep, is in js/screens-prep.js. Reads SS.state, calls SS.Sim, never owns game rules.
  *
- * SS.Screens = { init(), open(name, opt), franchise(), seal(n, top, bottom) }
+ * SS.Screens = { init(), open(name, opt), franchise(), seal(n, top, bottom), kit }
  *   name: 'shop' | 'map' | 'goals' (opt.chapter 1 | 2) | 'dealer' (Dex the Dealer) | 'campaign' | 'custom' | 'franchise' (Franchise HQ) | 'legal'
  *   franchise(): ask, then SS.Sim.franchise(); the opening ceremony runs on the 'franchise' event (an overlay in #ui)
  * The goals modal also has a Regulars tab and the two goal chapters; the results card links to it.
+ *   kit: the helpers and the sheet shared with js/screens-prep.js, which loads right after this file (the list is at the bottom)
  */
 (function () {
   'use strict';
@@ -16,7 +15,6 @@
   var D = SS.DATA, h = SS.h;
 
   var sheet = null, body = null, foot = null;
-  var prep = null;        // live references for the prep screen
   var res = null;         // live references and reveal state for the results screen
   var modal = null;       // { name, close, refresh }
   var shopTab = 'upgrades';
@@ -33,6 +31,14 @@
   function stars1(n) { return (Math.round(num(n) * 10) / 10).toFixed(1); }
   function plural(n, one, many) { return n === 1 ? one : (many || one + 's'); }
   function txt(el, s) { s = String(s); if (el && el._t !== s) { el._t = s; el.textContent = s; } }
+  /** a buy button's words with the price on the stand's coral tag: 'Buy for $15' -> Buy [$15], 'Confirm $15' -> Confirm [$15]; other text is set as it is */
+  function buyText(el, s) {
+    s = String(s);
+    if (!el || el._t === s) return;
+    el._t = s;
+    var m = /^(.*?)(?: for)? (\$[\d.,]+[a-z]?)$/i.exec(s);
+    if (m) el.replaceChildren(m[1] + ' ', h('b', { class: 'buy-tag num' }, m[2])); else el.textContent = s;
+  }
   function cls(el, name, on) { if (el) el.classList.toggle(name, !!on); }
   function restart(el, name) { if (!el) return; el.classList.remove(name); void el.offsetWidth; el.classList.add(name); }
   function safe(what, fn) { try { return fn(); } catch (e) { if (window.console) console.error('[SS.Screens] ' + what + ' failed', e); } }
@@ -48,31 +54,9 @@
   function dex() { var S = sim(); var d = S && S.dealerInfo ? safe('dealerInfo', S.dealerInfo) : null; return d && Array.isArray(d.offers) ? d : null; }
   function boostDef(id) { return (D.boosts && D.byId(D.boosts, id)) || null; }
   function kindName(k) { return D.kinds[k] ? D.kinds[k].name : 'Customer'; }
-  function hasLimited(d) { return !!d && d.present && d.offers.some(function (o) { return o.kind !== 'boost' && !o.sold; }); }   // a limited flavor or item
-  var DEX_WAIT = 6000;    // ms: his Deals button never waits on his entrance longer than this
-  /** ms on the scene's clock: it stops with the frames (hidden tab, slow phone) just as his show does */
-  function sceneMs() { return SS.env ? SS.env.t * 1000 : Date.now(); }
-  /** Dex has finished setting up in the scene (his 'ready' came, or actors.js cannot say, or his show is running too long) */
-  function dexSetUp() {
-    var A = SS.Actors;
-    if (!A || typeof A.dealerReady !== 'function' || (prep && sceneMs() - prep.t0 >= DEX_WAIT)) return true;
-    try { return !!A.dealerReady(); } catch (e) { return true; }
-  }
   /** a boost's icon on a disc of its own colour */
   function boostDot(b, c) { return h('span', { class: 'boost-dot' + (c ? ' ' + c : ''), style: 'background:' + mixHex(b.color, '#ffffff', 0.45), html: SS.icon(b.icon) }); }
 
-  var WX_NOTE = {
-    sunny: 'Good lemonade weather. Expect a steady crowd all day.',
-    heatwave: 'Scorching. Everyone will be thirsty, so stock up and pack extra ice.',
-    cloudy: 'Grey and mild. Fewer people out, and they are not as thirsty.',
-    rainy: 'Wet. Less than half the usual crowd, so buy light.',
-    storm: 'Stormy. Hardly anyone will be out. Buy very little today.'
-  };
-  var SAID = {
-    great: 'it was just right', sour: 'a bit sour', sweet: 'a bit too sweet', watery: 'a bit watery', warm: 'not cold enough',
-    pricey: 'too pricey', cheap: 'what a bargain', slow: 'the line was too slow', quiet: 'hardly anything. It was a quiet day'
-  };
-  var RUNS_OUT = { lemons: 'Lemons run out first', sugar: 'Sugar runs out first', ice: 'Ice runs out first', cups: 'Cups run out first' };
   var HOURS = ['9am', '10am', '11am', '12pm', '1pm', '2pm', '3pm', '4pm', '5pm'];
 
   /* ------------------------------------------------------------------ *
@@ -92,7 +76,7 @@
   }
   function hideSheet() {
     stopReveal();
-    prep = null; res = null;
+    K.dropPrep(); res = null;
     if (!sheet) return;
     sheet.hidden = true;
     sheet.classList.remove('prep-sheet-in', 'res-sheet-in');
@@ -107,7 +91,7 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * PREP
+   * PREP is in screens-prep.js. These three stay: other screens use them too.
    * ------------------------------------------------------------------ */
   function mixHex(hex, to, t) {
     var a = parseInt(String(hex).replace('#', ''), 16), b = parseInt(to.replace('#', ''), 16);
@@ -116,337 +100,9 @@
     return 'rgb(' + r + ',' + g + ',' + bl + ')';
   }
 
-  /* The little glass: liquid colour follows the flavor, slices follow lemons, cubes follow ice, specks follow sugar. */
-  function buildGlass() {
-    var INK = '#1b1f3b', s = '', i;
-    var cubes = [[34, 44, -12], [56, 40, 8], [74, 47, 20], [44, 62, 14], [65, 63, -9]];
-    var slices = [[50, 104], [71, 90], [60, 121], [41, 82]];
-    s += '<svg class="prep-glass-svg" viewBox="0 0 120 150" aria-hidden="true">' +
-      '<defs><clipPath id="prep-glass-clip"><path d="M23 22 L33 130 Q34 138 42 138 L78 138 Q86 138 87 130 L97 22 Z"/></clipPath></defs>' +
-      '<ellipse cx="60" cy="144" rx="38" ry="5" fill="' + INK + '" opacity=".14"/>' +
-      '<g transform="rotate(13 78 70)"><rect x="73" y="-2" width="10" height="128" rx="5" fill="#ff6257" stroke="' + INK + '" stroke-width="3"/>' +
-      '<path d="M73 14h10M73 30h10M73 46h10" stroke="#fff" stroke-width="4"/></g>' +
-      '<path d="M19 14 L30 131 Q31 142 42 142 L78 142 Q89 142 90 131 L101 14 Z" fill="#f4fbff"/>' +
-      '<g clip-path="url(#prep-glass-clip)"><g class="prep-glass-liq">' +
-      '<rect class="prep-glass-fill" x="14" y="36" width="92" height="110"/>' +
-      '<rect class="prep-glass-deep" x="14" y="112" width="92" height="34" opacity=".5"/>';
-    for (i = 0; i < 12; i++) s += '<circle class="prep-glass-bit prep-glass-speck" cx="' + (39 + (i * 17) % 43) + '" cy="' + (133 - (i * 7) % 12) + '" r="2" fill="#fff"/>';
-    for (i = 0; i < slices.length; i++) {
-      s += '<g transform="translate(' + slices[i][0] + ' ' + slices[i][1] + ')"><g class="prep-glass-bit prep-glass-slice">' +
-        '<circle r="11" fill="#ffd83d" stroke="' + INK + '" stroke-width="2.5"/><circle r="7" fill="#fff6b0"/>' +
-        '<path d="M0 -7V7M-6 -3.5L6 3.5M-6 3.5L6 -3.5" stroke="#f2ae00" stroke-width="1.6" stroke-linecap="round"/></g></g>';
-    }
-    for (i = 0; i < cubes.length; i++) {
-      s += '<g transform="translate(' + cubes[i][0] + ' ' + cubes[i][1] + ') rotate(' + cubes[i][2] + ')"><g class="prep-glass-bit prep-glass-cube">' +
-        '<rect x="-9" y="-9" width="18" height="18" rx="5" fill="#fff" fill-opacity=".8" stroke="' + INK + '" stroke-width="2.5"/>' +
-        '<path d="M-4 -4h4" stroke="' + INK + '" stroke-opacity=".3" stroke-width="2.5" stroke-linecap="round"/></g></g>';
-    }
-    s += '<rect x="14" y="36" width="92" height="5" fill="#fff" opacity=".5"/></g></g>' +
-      '<path d="M19 14 L30 131 Q31 142 42 142 L78 142 Q89 142 90 131 L101 14 Z" fill="none" stroke="' + INK + '" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M31 30 L38 112" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".75"/>' +
-      '<g transform="translate(26 15)"><g class="prep-glass-bit prep-glass-wedge"><path d="M-13 0A13 13 0 0 1 13 0Z" fill="#ffd83d" stroke="' + INK + '" stroke-width="2.5" stroke-linejoin="round"/>' +
-      '<path d="M-8 -1A8 8 0 0 1 8 -1Z" fill="#fff6b0"/></g></g></svg>';
-    var name = h('span', { class: 'prep-glass-name' });
-    var el = h('div', { class: 'prep-glass' }, h('div', { class: 'prep-glass-art', html: s }), name);
-    var svg = el.querySelector('svg'), liq = el.querySelector('.prep-glass-liq');
-    var qs = function (q) { return Array.prototype.slice.call(el.querySelectorAll(q)); };
-    var eCubes = qs('.prep-glass-cube'), eSlices = qs('.prep-glass-slice'), eSpecks = qs('.prep-glass-speck'), eWedge = qs('.prep-glass-wedge')[0];
-    var last = '';
-    el.update = function (recipe, flavor) {
-      var lem = num(recipe.lemons), sug = num(recipe.sugar), ice = num(recipe.ice), key = lem + '|' + sug + '|' + ice + '|' + flavor.id;
-      if (key === last) return;
-      var t = SS.clamp((lem - D.recipe.lemons.min) / Math.max(1, D.recipe.lemons.max - D.recipe.lemons.min), 0, 1);
-      svg.style.setProperty('--liq', mixHex(flavor.color, '#ffffff', 0.6 * (1 - t)));
-      svg.style.setProperty('--liq-deep', mixHex(flavor.color, '#7a4a12', 0.08 + 0.3 * t));
-      var nSl = SS.clamp(Math.round(lem / 3), 1, eSlices.length);
-      eSlices.forEach(function (e, i) { cls(e, 'is-on', i < nSl); });
-      eCubes.forEach(function (e, i) { cls(e, 'is-on', i < ice); });
-      eSpecks.forEach(function (e, i) { cls(e, 'is-on', i < sug); });
-      cls(eWedge, 'is-on', lem >= 8);
-      txt(name, flavor.name);
-      if (last) restart(liq, 'prep-slosh');
-      last = key;
-    };
-    return el;
-  }
-
-  function buildPrep(st) {
-    var S = sim();
-    prep = { st: st, day: st.day, items: {}, rec: {}, flavorKey: '', t0: sceneMs() };
-    body.textContent = ''; foot.textContent = '';
-
-    /* header */
-    prep.loc = h('button', { class: 'chip prep-loc', type: 'button', title: 'Change where you set up', onclick: function () { SS.sfx('click'); open('map'); } });
-    var head = h('header', { class: 'prep-head prep-in', style: '--i:0' },
-      h('div', { class: 'prep-head-main' }, h('span', { class: 'label prep-day' }, 'Day ' + int(st.day)), h('h2', { class: 'display prep-title' }, 'Morning prep')),
-      prep.loc);
-
-    /* forecast + news */
-    var fc = st.forecast || {}, type = D.weather[fc.type] ? fc.type : 'sunny', wx = D.weather[type], conf = SS.clamp(num(fc.confidence) || 0.8, 0, 1);
-    var forecast = h('section', { class: 'panel prep-forecast prep-wx--' + type + ' prep-in', style: '--i:1' },
-      h('div', { class: 'prep-forecast-ico', html: SS.icon(wx.icon) }),
-      h('div', { class: 'prep-forecast-main' },
-        h('span', { class: 'label' }, 'Today\'s forecast'),
-        h('div', { class: 'prep-forecast-row' },
-          h('strong', { class: 'display prep-forecast-name' }, wx.name),
-          h('span', { class: 'display num prep-forecast-temp' }, SS.fmtTemp(num(fc.temp) || wx.temp[0])),
-          h('span', { class: 'chip prep-forecast-sure' }, 'about ' + Math.round(conf * 100) + '% sure')),
-        h('p', { class: 'prep-forecast-note' }, WX_NOTE[type] + (conf < 0.65 ? ' The forecast is shaky, so keep a little cash back.' : ''))));
-    var ev = st.event, news = !ev ? null : h('section', { class: 'panel prep-news prep-in', style: '--i:2' },
-      h('div', { class: 'prep-news-ico', html: SS.icon(ev.icon || 'newspaper') }),
-      h('div', { class: 'prep-news-main' }, h('span', { class: 'label' }, 'Today\'s news'), h('strong', { class: 'prep-news-title' }, ev.title || 'Something is up'), h('p', { class: 'prep-news-desc' }, ev.desc || '')));
-
-    /* market */
-    prep.cartTotal = h('span', { class: 'chip chip--lemon num prep-cart-total' });
-    var items = h('div', { class: 'panel prep-items' });
-    D.itemOrder.forEach(function (id) {
-      var it = D.items[id], row = {}, price = num(st.market && st.market[id]) || it.base, ratio = price / it.base;
-      row.price = price;
-      row.stepper = SS.stepper({ value: num(st.cart && st.cart[id]), min: 0, max: 99, step: 1, label: 'packs of ' + it.name.toLowerCase(),
-        onChange: function (v) { if (S && S.setCart) S.setCart(id, v); patchPrep(); } });
-      row.stock = h('b', { class: 'num' });
-      row.add = h('span', { class: 'num prep-item-add' });
-      row.sub = h('span', { class: 'num prep-item-sub' });
-      var chip = ratio <= 0.88 ? h('span', { class: 'chip chip--good prep-item-chip', title: Math.round((1 - ratio) * 100) + '% under the usual price' }, 'Cheap')
-        : ratio >= 1.18 ? h('span', { class: 'chip chip--bad prep-item-chip', title: Math.round((ratio - 1) * 100) + '% over the usual price' }, 'Pricey') : null;
-      row.el = h('div', { class: 'prep-item' },
-        h('div', { class: 'prep-item-info' },
-          h('div', { class: 'prep-item-top' }, h('span', { class: 'prep-item-ico', html: SS.icon(it.icon) }), h('strong', { class: 'prep-item-name' }, it.name), chip),
-          h('div', { class: 'prep-item-price' }, h('b', { class: 'num' }, money(price)), ' for ' + it.pack + ' ' + plural(it.pack, it.unit)),
-          h('div', { class: 'prep-item-stock' }, 'In the pantry ', row.stock, ' ', row.add)),
-        h('div', { class: 'prep-item-buy' }, row.stepper, row.sub));
-      prep.items[id] = row;
-      items.append(row.el);
-    });
-    var market = h('section', { class: 'prep-sec prep-market prep-in', style: '--i:3', 'data-tut': 'market' }, secHead('Market', 'shop', prep.cartTotal), items);
-
-    /* recipe */
-    prep.glass = buildGlass();
-    var recRows = h('div', { class: 'prep-rec-rows' });
-    ['lemons', 'sugar', 'ice'].forEach(function (key) {
-      var d = D.recipe[key];
-      var stepper = SS.stepper({ value: num(st.recipe && st.recipe[key]), min: d.min, max: d.max, step: d.step, label: d.label.toLowerCase() + ' ' + d.per,
-        onChange: function (v) { if (S && S.setRecipe) S.setRecipe(key, v); patchPrep(); } });
-      prep.rec[key] = stepper;
-      recRows.append(h('div', { class: 'prep-rec-row' },
-        h('span', { class: 'prep-rec-ico', html: SS.icon(D.items[key].icon) }),
-        h('div', { class: 'prep-rec-text' }, h('strong', null, d.label), h('span', { class: 'prep-rec-per' }, d.per)),
-        stepper));
-    });
-    prep.flavors = h('div', { class: 'prep-flavors', role: 'group', 'aria-label': 'Flavor', hidden: true });
-    var last = st.lastResult, top = last && SAID[last.topFeedback] ? last.topFeedback : null, priceHint = top === 'pricey' || top === 'cheap';
-    function hint() {
-      return h('div', { class: 'prep-hint' }, I(top === 'great' ? 'faceHappy' : 'info'),
-        h('p', null, h('strong', null, 'Yesterday people said: ' + SAID[top] + '.'), last.advice ? ' ' + last.advice : ''));
-    }
-    var recipe = h('section', { class: 'prep-sec prep-recipe prep-in', style: '--i:4', 'data-tut': 'recipe' }, secHead('Recipe', 'recipe'),
-      h('div', { class: 'panel prep-rec' }, prep.glass, recRows), prep.flavors, top && !priceHint ? hint() : null);
-
-    /* price */
-    prep.price = SS.stepper({ value: num(st.price) || D.price.start, min: D.price.min, max: D.price.max, step: D.price.step, fmt: money, label: 'price per cup',
-      onChange: function (v) { if (S && S.setPrice) S.setPrice(v); patchPrep(); } });
-    prep.price.classList.add('prep-price-stepper');
-    prep.cpc = h('b', { class: 'num' }); prep.ppc = h('b', { class: 'num' });
-    var price = h('section', { class: 'prep-sec prep-price prep-in', style: '--i:5', 'data-tut': 'price' }, secHead('Price per cup', 'tag'),
-      h('div', { class: 'panel prep-price-box' }, prep.price,
-        h('dl', { class: 'prep-price-stats' },
-          h('div', null, h('dt', null, 'Costs you'), h('dd', null, prep.cpc, ' a cup')),
-          h('div', null, h('dt', null, 'You keep'), h('dd', null, prep.ppc, ' a cup')))),
-      top && priceHint ? hint() : null);
-
-    /* summary */
-    prep.cups = h('strong', { class: 'display num prep-sum-n' }, '0');
-    prep.cupsWord = h('strong', null, 'cups you can make');
-    prep.limit = h('span', { class: 'prep-sum-limit' });
-    prep.sumCost = h('dd', { class: 'num' }); prep.sumRentL = h('dt'); prep.sumRent = h('dd', { class: 'num' }); prep.sumLeft = h('dd', { class: 'num' });
-    prep.sumTruckL = h('dt'); prep.sumTruck = h('dd', { class: 'num' }); prep.sumTruckRow = h('div', { hidden: true }, prep.sumTruckL, prep.sumTruck);
-    prep.boosts = h('div', { class: 'prep-boosts', role: 'list', 'aria-label': 'Boosts working for you today', hidden: true });
-    var sum = h('section', { class: 'well prep-sum prep-in', style: '--i:6' },
-      h('div', { class: 'prep-sum-cups' }, h('span', { class: 'prep-sum-ico', html: SS.icon('pitcher') }), prep.cups, h('div', { class: 'prep-sum-text' }, prep.cupsWord, prep.limit)),
-      h('dl', { class: 'prep-sum-rows' },
-        h('div', null, h('dt', null, 'Shopping'), prep.sumCost),
-        h('div', null, prep.sumRentL, prep.sumRent),
-        prep.sumTruckRow,
-        h('div', { class: 'prep-sum-total' }, h('dt', null, 'Cash left after'), prep.sumLeft)),
-      prep.boosts);
-
-    // day 1 with a cart that can open the stand: shopping and recipe fold away, so the first screen is the forecast, the price and Open
-    var info0 = S && S.prepInfo ? safe('prepInfo', S.prepInfo) : null;
-    var more = st.day === 1 && info0 && info0.canStart ?h('details', { class: 'prep-more prep-in', style: '--i:3', ontoggle: function () { SS.sfx('click'); } },
-      h('summary', { class: 'prep-more-sum' }, I('check', 'prep-more-ico'), h('span', null, h('b', null, 'Shopping and recipe: ready'), ' (tap to change)')),
-      market, recipe) : null;
-    if (more) [market, recipe].forEach(function (s) { s.removeAttribute('data-tut'); });   // coach tips must not point into the closed fold
-    body.append(h('div', { class: 'prep' }, head,
-      h('div', { class: 'prep-cols' }, h('div', { class: 'prep-col' }, forecast, news, more || market), h('div', { class: 'prep-col' }, more ? null : recipe, price, sum))));
-    prep.truck = safe('truck card', truckPrepSlot);
-    if (prep.truck) (news || forecast).after(prep.truck.el);
-
-    /* footer */
-    prep.reasonText = h('span', { class: 'prep-reason-text' });
-    prep.reasonIco = h('span', { class: 'prep-reason-ico' });
-    // broke at a spot with rent: one tap moves the stand to the free spot the sim names
-    prep.move = h('button', { class: 'btn btn--go btn--sm prep-move', type: 'button', hidden: true, onclick: function () {
-      var r = S && S.setLocation && prep.moveTo ? safe('setLocation', function () { return S.setLocation(prep.moveTo); }) : null;
-      if (r && r.ok) { SS.sfx('click'); setTimeout(function () { if (!prep.go.disabled) prep.go.focus(); }, 0); }   // the button hides itself: keep focus on the card
-      else if (r && SS.UI && SS.UI.toast) SS.UI.toast(r.reason, 'bad', 'warning');
-    } }, I('locStreet'), prep.moveText = h('span'));
-    prep.reason = h('p', { class: 'prep-reason', role: 'status' }, prep.reasonIco, prep.reasonText, prep.move);
-    prep.go = h('button', { class: 'btn btn--go btn--lg prep-go', type: 'button', 'data-tut': 'open', onclick: function () {
-      var r = S && S.startDay ? S.startDay() : null;
-      if (r && r.ok === false && prep) { SS.sfx('error'); patchPrep(); prep.reason.classList.add('is-bad'); restart(prep.reason, 'prep-shake'); }
-    } }, h('span', { class: 'prep-go-long' }, 'Open for business'), h('span', { class: 'prep-go-short' }, 'Open!'));
-    prep.deals = navBtn('dealer', 'Deals', 'dealer');
-    prep.deals.classList.add('prep-deals');
-    prep.deals.setAttribute('data-tut', 'deals');
-    prep.deals.hidden = true;
-    prep.deals.append(h('i', { class: 'prep-deals-badge', 'aria-hidden': 'true' }));
-    prep.shop = navBtn('shop', 'Shop', 'shop');
-    prep.shop.setAttribute('data-tut', 'shop');
-    prep.foot = h('div', { class: 'prep-foot' }, h('div', { class: 'prep-foot-in' }, prep.reason,
-      h('div', { class: 'prep-foot-row' }, prep.shop, navBtn('map', 'Map', 'map'), navBtn('custom', 'Style', 'brush'), prep.deals, prep.go)));
-    foot.append(prep.foot);
-
-    patchPrep();
-    prep.live = true;                                       // from here on, Dex's button arrives with a flourish
-    dexLate(prep);                                          // in case his 'ready' never comes
-    showSheet('dock');
-  }
-
-  /** look again every 500 ms until his 'ready' or DEX_WAIT has run on the scene's clock */
-  function dexLate(p) { setTimeout(function () { if (prep !== p) return; if (dexSetUp()) onChange(); else dexLate(p); }, 500); }
-
-  function renderFlavors(st) {
-    var owned = D.flavors.filter(function (f) { return st.flavors && st.flavors.indexOf(f.id) >= 0; });
-    var key = owned.map(function (f) { return f.id; }).join(',') + '|' + st.flavor;
-    if (key === prep.flavorKey) return;
-    prep.flavorKey = key;
-    prep.flavors.textContent = '';
-    prep.flavors.hidden = owned.length < 2;
-    if (owned.length < 2) return;
-    prep.flavors.append(h('span', { class: 'label prep-flavors-l' }, 'Flavor'));
-    owned.forEach(function (f) {
-      var on = f.id === st.flavor;
-      prep.flavors.append(h('button', { class: 'prep-flavor' + (on ? ' is-on' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false',
-        onclick: function () { var S = sim(); SS.sfx('click'); if (S && S.setFlavor) S.setFlavor(f.id); patchPrep(); } },
-        tinted('drink', f.color, 'prep-flavor-ico'), f.name));
-    });
-  }
-
-  function patchPrep() {
-    var st = SS.state, S = sim();
-    if (!prep || !st || st.phase !== 'prep' || !st.market) return;
-    var info = (S && S.prepInfo && safe('prepInfo', S.prepInfo)) ||
-      { cost: 0, cashAfter: num(st.cash), rent: 0, stockAfter: {}, maxCups: 0, limiting: 'lemons', costPerCup: 0, canStart: false, reason: 'The stand is not ready yet.' };
-    var loc = D.byId(D.locations, st.location) || D.locations[0];
-
-    if (prep.locKey !== loc.id) {
-      prep.locKey = loc.id;
-      prep.loc.textContent = '';
-      prep.loc.append(I('loc' + loc.id.charAt(0).toUpperCase() + loc.id.slice(1)), h('span', null, loc.name));
-    }
-
-    D.itemOrder.forEach(function (id) {
-      // the stand's budget: the truck's rent is not held back, the summary says when the cart leaves it parked
-      var row = prep.items[id], it = D.items[id], cart = num(st.cart[id]), more = Math.floor((info.cashAfter + (info.truckShut ? 0 : num(info.truckRent)) + 1e-6) / row.price);
-      var max = SS.clamp(cart + more, cart, 99);
-      row.stepper.set(cart, max);
-      txt(row.stock, int(Math.floor(num(st.stock[id]) + 1e-9)));
-      txt(row.add, cart > 0 ? '+' + int(cart * it.pack) : '');
-      var broke = max <= cart && cart < 99;
-      txt(row.sub, cart > 0 ? int(cart) + ' ' + plural(cart, 'pack') + ' · ' + money(cart * row.price) : broke ? 'Not enough cash' : 'packs to buy');
-      cls(row.sub, 'is-on', cart > 0);
-      cls(row.sub, 'is-broke', broke && cart === 0);
-      cls(row.el, 'is-in-cart', cart > 0);
-    });
-    txt(prep.cartTotal, info.cost > 0 ? 'Cart ' + money(info.cost) : 'Cart is empty');
-    cls(prep.cartTotal, 'chip--lemon', info.cost > 0);
-
-    ['lemons', 'sugar', 'ice'].forEach(function (key) { if (prep.rec[key].get() !== st.recipe[key]) prep.rec[key].set(num(st.recipe[key])); });
-    var flavor = D.byId(D.flavors, st.flavor) || D.flavors[0];
-    prep.glass.update(st.recipe, flavor);
-    renderFlavors(st);
-
-    if (Math.abs(prep.price.get() - st.price) > 1e-9) prep.price.set(num(st.price));
-    var keep = Math.round((st.price - info.costPerCup) * 100) / 100;
-    txt(prep.cpc, money(info.costPerCup));
-    txt(prep.ppc, money(keep));
-    cls(prep.ppc, 'good', keep > 0); cls(prep.ppc, 'bad', keep <= 0);
-
-    var item = D.items[info.limiting] || D.items.lemons;
-    SS.countTo(prep.cups, info.maxCups, { fmt: int, ms: 260, from: 0 });
-    txt(prep.cupsWord, plural(info.maxCups, 'cup') + ' you can make');
-    txt(prep.limit, info.maxCups > 0 ? RUNS_OUT[info.limiting] || '' : 'You need ' + item.name.toLowerCase() + ' first');
-    cls(prep.cups, 'is-zero', info.maxCups < 1);
-    txt(prep.sumCost, info.cost > 0 ? '-' + money(info.cost) : money(0));
-    txt(prep.sumRentL, 'Rent at ' + loc.name);
-    txt(prep.sumRent, info.rent > 0 ? '-' + money(info.rent) : 'Free');
-    prep.sumTruckRow.hidden = !(num(info.truckRent) > 0);
-    txt(prep.sumTruckL, 'Truck rent in ' + (info.truckCity || 'town'));
-    txt(prep.sumTruck, info.truckShut ? 'Short: it stays shut' : '-' + money(num(info.truckRent)));
-    cls(prep.sumTruck, 'bad', !!info.truckShut);
-    txt(prep.sumLeft, money(info.cashAfter));
-    cls(prep.sumLeft, 'bad', info.cashAfter < -0.004);
-
-    prep.go.disabled = !info.canStart;
-    // an empty cart is where every morning starts, not a mistake: a calm nudge. Red is kept for an Open press that fails.
-    // "none" only when stock is the one thing missing: short on rent or an over-budget cart keeps the sim's own words (e.g. "set up on Maple Street")
-    var why = info.reason || 'Not ready yet.', ly = st.lastResult;
-    var ok = !!info.canStart, none = !ok && info.maxCups < 1 && info.cashAfter > -0.005 && why.indexOf('it is free') < 0;   // broke after rent: the sim names the free spot
-    var want = ok && ly && ly.day === st.day - 1 ? Math.round(num(ly.cups) + num(ly.people && ly.people.soldout)) : 0;   // yesterday's cups plus sold-out turn-aways
-    // judged against today's forecast and spot, so a stormy morning after a sunny day never asks for more stock
-    var k = want > 0 ? Math.min(1, pull((st.forecast || {}).type, st.location) / pull(ly.weather && ly.weather.type, ly.location)) : 0;
-    var low = want > 0 && info.maxCups < 0.8 * want * k;
-    var msg = none ? 'Add ' + item.name.toLowerCase() + ' to your cart to open.' + (why.indexOf('Cancelling') >= 0 ? why.slice(why.indexOf('Cancelling')) : '')   // keep sim's truck fuel hint
-      : !ok ? why
-      : low ? 'Only ' + int(info.maxCups) + ' ' + plural(info.maxCups, 'cup') + '. About ' + int(want) + ' people wanted one yesterday, so you may sell out early.'
-      : int(info.maxCups) + ' ' + plural(info.maxCups, 'cup') + ' ready to sell at ' + money(st.price) + ' each.';
-    var ico = none ? item.icon : ok && !low ? 'check' : 'warning';
-    if (prep.reasonKey !== ico) { prep.reasonKey = ico; prep.reasonIco.innerHTML = SS.icon(ico); }
-    if (prep.reasonText._t !== msg) cls(prep.reason, 'is-bad', false);
-    txt(prep.reasonText, msg);
-    var mv = !ok && info.move && info.move !== st.location ? D.byId(D.locations, info.move) : null;
-    prep.moveTo = mv ? mv.id : ''; prep.move.hidden = !mv;
-    if (mv) txt(prep.moveText, 'Move to ' + mv.name);
-    cls(prep.reason, 'is-ok', ok && !low);
-    cls(prep.reason, 'is-warn', low || (!ok && !none));
-    patchPrepDex(st);
-    shopGlow(prep.shop);
-    if (prep.truck) safe('truck card', prep.truck.refresh);
-  }
   /** the Shop button glows gently until the first upgrade is bought (while one is affordable) */
   function firstUp() { var U = SS.UI; return !!(U && U.firstUpgrade && safe('firstUpgrade', U.firstUpgrade)); }
   function shopGlow(b) { if (b) { var on = firstUp(); cls(b, 'is-glow', on); b.setAttribute('aria-label', on ? 'Shop. You can afford your first upgrade' : 'Shop'); } }
-
-  /** how many buyers a spot draws in that weather, relative (the sim's crowd scales with traffic, and buying with thirst) */
-  function pull(wx, loc) { var w = D.weather[wx], l = D.byId(D.locations, loc); return w && l ? w.traffic * w.thirst * l.traffic : 0; }
-
-  /** the Deals button (with a badge while a limited edition is unsold) and today's boost chips */
-  function patchPrepDex(st) {
-    var d = dex(), here = !!(d && d.present), lim = hasLimited(d), show = here && (!prep.deals.hidden || dexSetUp());   // once in, it stays in
-    if (prep.deals.hidden === show) {
-      prep.deals.hidden = !show;
-      if (show && prep.live) dealsArrive(prep.deals);
-    }
-    cls(prep.deals, 'has-limited', lim);
-    prep.deals.setAttribute('aria-label', lim ? 'Dex\'s deals. A limited edition is in today' : 'Dex\'s deals');
-    cls(prep.foot, 'has-deals', here);
-    var act = ((d && d.active) || st.boosts || []).filter(boostDef), key = act.join(',');
-    if (prep.boostKey === key) return;
-    prep.boostKey = key;
-    prep.boosts.textContent = '';
-    prep.boosts.hidden = !act.length;
-    act.forEach(function (id) {
-      var b = boostDef(id);
-      prep.boosts.append(h('span', { class: 'chip prep-boost', role: 'listitem', title: b.desc }, boostDot(b), h('span', null, b.name + ' · today')));
-    });
-  }
-  /** Dex is set up: his button springs into the footer with a glow ring (CSS) and a few twinkles on the FX layer */
-  function dealsArrive(b) {
-    restart(b, 'is-arriving');
-    setTimeout(function () { b.classList.remove('is-arriving'); }, 1500);
-    if (SS.reduced()) return;
-    setTimeout(function () { if (b.isConnected && !b.hidden && !document.querySelector('#modal-root > *')) burstAt(b, 'twinkle', 9, 1.5); }, 330);
-  }
 
   /* ------------------------------------------------------------------ *
    * RESULTS
@@ -581,7 +237,7 @@
     // once this stand made Lemonade mogul: a gold way into Franchise HQ under the title (patchResults shows it)
     res.frT = h('span', { class: 'res-fr-t' });
     res.fr = h('section', { class: 'res-fr', hidden: true }, h('span', { class: 'res-fr-ico' }, I('franchise')),
-      h('div', { class: 'res-fr-text' }, h('b', { class: 'display' }, 'Ready to franchise'), res.frT),
+      h('div', { class: 'res-fr-text' }, h('b', { class: 'display' }, 'Ready to Franchise'), res.frT),
       h('button', { class: 'btn btn--gold res-fr-go', type: 'button', onclick: function () { SS.sfx('click'); open('franchise'); } }, 'Franchise'));
     step(res.fr, 0);
 
@@ -631,7 +287,7 @@
         h('span', { class: 'res-bar-col' }, h('b', { class: 'num res-bar-n' }, n > 0 ? int(n) : ''), h('i')),
         h('span', { class: 'res-bar-l' }, HOURS[i])));
     });
-    var hours = h('section', { class: 'res-sec res-hours' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Cups by the hour'),
+    var hours = h('section', { class: 'res-sec res-hours' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Cups by the Hour'),
       h('div', { class: 'well res-chart-box' }, chart, peak > 0 ? null : h('p', { class: 'res-empty' }, 'No cups sold today.')),
       peak > 0 ? h('p', { class: 'res-note' }, 'Your busiest hour was ' + HOURS[topAt] + ' with ' + int(peak) + ' ' + plural(peak, 'cup') + '.') : null);
     // hours, crowd, rep and regulars sit in the closed "Day details": they get set up with no wait and no sound
@@ -649,7 +305,7 @@
       if (s[2] > 0) bar.append(h('i', { class: 'res-seg res-seg--' + s[0], style: 'flex-grow:' + s[2] }));
       legend.append(h('li', null, h('i', { class: 'res-dot res-seg--' + s[0] }), h('span', null, s[1]), h('b', { class: 'num' }, int(s[2]))));
     });
-    var crowd = h('section', { class: 'res-sec res-crowd' }, h('h3', { class: 'display res-sec-title' }, I('people'), 'The crowd'),
+    var crowd = h('section', { class: 'res-sec res-crowd' }, h('h3', { class: 'display res-sec-title' }, I('people'), 'The Crowd'),
       h('p', { class: 'res-crowd-line' }, passed > 0
         ? [h('b', { class: 'num' }, int(passed)), ' ' + plural(passed, 'person', 'people') + ' walked by and ', h('b', { class: 'num' }, int(p.served)), ' bought a drink' +
           (lost > 0 ? '. You lost ' + int(lost) + ' who wanted one.' : '.')]
@@ -714,7 +370,7 @@
         h('div', { class: 'res-review-main' }, h('p', { class: 'res-review-text' }, '“' + (rv.text || '...') + '”'), h('span', { class: 'label res-review-who' }, kind ? kind.name : 'Customer')));
       reviewEls.push(el); cards.append(el);
     });
-    var reviewsHead = h('h3', { class: 'display res-sec-title' }, I('heart'), 'What people said');
+    var reviewsHead = h('h3', { class: 'display res-sec-title' }, I('heart'), 'What People Said');
     var advice = r.advice ? h('div', { class: 'res-advice' }, h('span', { class: 'res-advice-ico', html: SS.icon('sparkle') }),
       h('div', null, h('span', { class: 'label' }, 'Tip for tomorrow'), h('p', null, r.advice))) : null;
     var reviews = h('section', { class: 'res-sec res-reviews' }, reviewsHead,
@@ -772,17 +428,17 @@
     var st = SS.state, to = st ? st.phase : 'title';
     if (!sheet) return;
     if (st && to === 'prep' && st.market) {
-      if (prep && prep.st === st && prep.day === st.day && !sheet.hidden) patchPrep();
-      else { res = (stopReveal(), null); safe('prep screen', function () { buildPrep(st); }); }
+      if (K.prepIs(st) && !sheet.hidden) K.patchPrep();
+      else { res = (stopReveal(), null); safe('prep screen', function () { K.buildPrep(st); }); }
     } else if (st && to === 'results') {
-      if (!(res && res.st === st && res.raw === st.lastResult && !sheet.hidden)) { prep = null; safe('results screen', function () { buildResults(st); }); }
+      if (!(res && res.st === st && res.raw === st.lastResult && !sheet.hidden)) { K.dropPrep(); safe('results screen', function () { buildResults(st); }); }
     } else hideSheet();
     if (modal) safe('modal refresh', modal.refresh);
   }
   function onChange() {
     var st = SS.state;
     if (!st) return;
-    if (st.phase === 'prep') safe('prep patch', patchPrep);
+    if (st.phase === 'prep') safe('prep patch', K.patchPrep);
     else if (st.phase === 'results') safe('results patch', patchResults);
     if (modal) safe('modal refresh', modal.refresh);
   }
@@ -825,7 +481,7 @@
   function twoTap(btn, textEl, host) {
     var c = { at: 0, lock: 0, base: '', conf: '', label: '', timer: 0 };
     function show() {
-      txt(textEl, c.at ? c.conf : c.base);
+      buyText(textEl, c.at ? c.conf : c.base);
       cls(btn, 'is-confirm', !!c.at); cls(host, 'is-confirm', !!c.at);
       if (c.label) btn.setAttribute('aria-label', c.at ? c.conf + '. ' + c.label : c.label);
     }
@@ -902,7 +558,7 @@
       btn.hidden = !info.next; maxed.hidden = !!info.next;
       if (info.next) {
         txt(nextT, info.next.label);
-        txt(cost, 'Buy for ' + moneyShort(info.next.cost));
+        buyText(cost, 'Buy for ' + moneyShort(info.next.cost));
         btn.setAttribute('aria-disabled', info.canAfford ? 'false' : 'true');
         btn.setAttribute('aria-label', 'Buy ' + info.next.label + ' for ' + money(info.next.cost));
         if (info.canAfford) why.hidden = true;
@@ -953,7 +609,7 @@
         btnI.innerHTML = mode === 'buy' ? SS.icon('coin') : '';
         btn.classList.toggle('btn--primary', mode === 'buy'); btn.classList.toggle('btn--sky', mode === 'own');
       }
-      txt(btnT, mode === 'buy' ? (f.cost > 0 ? 'Unlock for ' + moneyShort(f.cost) : 'Unlock') : 'Pour this');
+      buyText(btnT, mode === 'buy' ? (f.cost > 0 ? 'Unlock for ' + moneyShort(f.cost) : 'Unlock') : 'Pour this');
       btn.setAttribute('aria-label', mode === 'buy' ? 'Unlock ' + f.name + ' for ' + money(f.cost) : 'Pour ' + f.name);
       btn.setAttribute('aria-disabled', mode === 'buy' && !info.canBuy ? 'true' : 'false');
       if (mode !== 'buy' || info.canBuy) why.hidden = true;
@@ -1164,7 +820,7 @@
         here.hidden = !info.current; btn.hidden = info.current; reqs.hidden = info.unlocked;
         reqCost.set(st.cash + 1e-9 >= loc.unlockCost, moneyShort(loc.unlockCost) + ' to unlock');
         reqRep.set(st.reputation + 1e-9 >= loc.repReq, 'Needs ' + stars1(loc.repReq) + ' stars');
-        txt(btnT, mode === 'locked' ? (loc.unlockCost > 0 ? 'Unlock for ' + moneyShort(loc.unlockCost) : 'Unlock') : 'Set up here');
+        buyText(btnT, mode === 'locked' ? (loc.unlockCost > 0 ? 'Unlock for ' + moneyShort(loc.unlockCost) : 'Unlock') : 'Set up here');
         btn.setAttribute('aria-disabled', mode === 'locked' && !info.canUnlock ? 'true' : 'false');
         if (mode !== 'locked' || info.canUnlock) { if (mode !== 'open' || shopOpen(st)) why.hidden = true; }
       });
@@ -1356,7 +1012,7 @@
     function tile(icon, n, label) { return h('div', { class: 'goal-stat' }, I(icon, 'goal-stat-ico'), h('div', { class: 'goal-stat-text' }, n, h('span', { class: 'label' }, label))); }
     var tiles = h('div', { class: 'regs-tiles' }, tile('regular', nN, 'Regulars'), tile('flame', bestN, 'Longest streak ever'), tile('coin', topN, 'Top loyalty bonus'));
     var empty = h('div', { class: 'well regs-empty' }, I('regular', 'regs-empty-ico'),
-      h('strong', { class: 'display regs-empty-title' }, 'No regulars yet'),
+      h('strong', { class: 'display regs-empty-title' }, 'No Regulars Yet'),
       h('p', null, 'Make someone really happy and they might come back tomorrow.'));
     var note = h('p', { class: 'regs-note' }, I('info'), h('span', null, 'Every happy visit in a row adds ' + Math.round(L.step * 100) + '% to what a regular pays, up to ' +
       SS.fmtMult(L.max) + '. One bad visit resets the streak. Two in a row and they stop coming.'));
@@ -1520,7 +1176,7 @@
       'Squeeze Street does not collect, sell or share any personal information. There are no accounts, ads, analytics or trackers in the game.',
       'Your progress and settings are saved only in your browser\'s local storage, on your own device. Starting a new game or clearing your browser data deletes them.',
       'The game does not send anything over the internet. Everything it needs, including its fonts, comes with the game.',
-      'If you play on a game website such as CrazyGames, that website\'s own privacy policy covers what it collects, such as accounts, ads and cloud saves.',
+      'If you play on a game website, that website\'s own privacy policy covers what it collects, such as accounts, ads and cloud saves.',
       'If this policy changes, the new version and its date will appear here.'
     ]],
     ['Terms & Conditions', [
@@ -1605,62 +1261,282 @@
     var c = arcCtl(a, b);
     return 'M' + (a.x * MAP_W).toFixed(1) + ' ' + (a.y * MAP_H).toFixed(1) + 'Q' + (c.x * MAP_W).toFixed(1) + ' ' + (c.y * MAP_H).toFixed(1) + ' ' + (b.x * MAP_W).toFixed(1) + ' ' + (b.y * MAP_H).toFixed(1);
   }
-  /** the country, drawn like the rest of the game (ink outlines, light from the upper left, one shade per form): shallows round a
-   *  sandy shore, a desert with cacti, snowy mountains, pines, a lake and its river, fields, and roads to each town's two nearest neighbours */
+  /** the map's live lines (the trip under way, the plan being looked at); the island itself is painted by mapArt() under them */
   function mapSvg() {
-    var A = SS.ART, P = A.pal, K = P.ink, roads = '', seen = {};
-    var sea = A.tint(P.sky, 0.38), shallow = A.tint(P.sky, 0.64), land = A.tint(P.leaf, 0.6), lit = A.tint(P.leaf, 0.74), sand = A.mix(P.lemonPale, P.wood, 0.16);
-    var rock = A.tint(P.inkSoft, 0.5), rockShade = A.tint(P.inkSoft, 0.22), dune = A.mix(P.lemonDeep, P.wood, 0.45);
+    var P = SS.ART.pal;
+    return '<svg class="camp-svg" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round" fill="none">' +
+      '<path class="camp-trip" d="" stroke="' + P.paper + '" stroke-width="6.5"/><path class="camp-trip camp-trip-in" d="" stroke="' + P.coral + '" stroke-width="3.5"/>' +
+      '<path class="camp-plan" d="" stroke="' + P.coralDeep + '" stroke-width="3" stroke-dasharray="8 7"/></svg>';
+  }
+  /** THE ISLAND, in gouache (baked once, 3 px a map unit): a sea with dry-brush swells, the shallows, a sand shore, the green country
+   *  with its desert, mountains, fields and lake, a dotted road from each town to its two nearest neighbours, and a small painted
+   *  landmark beside every town's pin. Light from the upper left, one violet shade, no outline. Town names are lettered by paintMap() */
+  var LANDP = [30, 40, 70, 23, 130, 20, 170, 14, 230, 15, 280, 20, 322, 26, 362, 40, 375, 62, 371, 82, 379, 114, 372, 150, 358, 190, 330, 222, 290, 238, 250, 245, 210, 240, 165, 247, 130, 249, 95, 240, 55, 229, 31, 206, 26, 180, 33, 150, 31, 126, 25, 104, 17, 72];
+  var campArt = null;
+  function mapArt() {
+    if (campArt) return campArt;
+    var c = campArt = document.createElement('canvas'), P = SS.Paint, A = SS.ART, Z = 3, g, i, j, w, x, y, l, seen = {};
+    c.width = MAP_W * Z; c.height = MAP_H * Z;
+    if (!P || !P.begin || !A || !A.tones || !c.getContext) return c;
+    var PAL = A.pal, mix = A.mix, SAP = A.tones('sap'), VIR = A.tones('viridian'), CR = A.tones('cream'), ST = A.tones('stone'), SI = A.tones('sienna'),
+      WD = A.tones('wood'), CB = A.tones('cobalt'), OC = A.tones('ochre'), RO = A.tones('rose'), CO = A.tones('coral'), SH = A.tones('shade');
+    var sea = mix(PAL.sky, CB[0], 0.3), seaDeep = mix(PAL.sky, PAL.skyDeep, 0.4), foam = A.pig.cerulean.c, grass = mix(SAP[0], VIR[0], 0.3), pineC = mix(VIR[1], VIR[2], 0.3);
+    var rock = mix(ST[0], WD[0], 0.3), brick = [mix(SI[0], PAL.coral, 0.4), mix(SI[1], PAL.coralDeep, 0.3), SI[2]], roadC = PAL.paper, roadSh = mix(WD[1], grass, 0.35);
+    function hh(n) { var v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); }
+    function grow(f, dx, dy) { return LANDP.map(function (v, k) { return k % 2 ? 130 + (v - 130) * f + (dy || 0) : 200 + (v - 200) * f + (dx || 0); }); }
+    function cut(pts, col, seed, tracks, dir) { return P.paint(g, pts, col, { seed: seed, ragPx: 0.7, amp: 0.4, tracks: tracks == null ? 0.25 : tracks, dir: dir || 0 }); }
+    function shad(pts, seed) { P.cast(g, pts, 0.5, { seed: seed, rag: 1.2, amp: 0.6, mul: true }); }
+    function big(x, y, k, fn) { g.save(); g.translate(x, y); g.scale(k, k); g.translate(-x, -y); fn(); g.restore(); }   // a landmark painted larger, standing on the same spot
+    function post(x0, y0, x1, y1, wd, col, seed) { P.dry(g, [x0, y0, x1, y1], wd, col, { seed: seed || 1, den: 'full', amp: 0.2 }); }
+    function house(x, y, w, ht, T, R, seed) {
+      var e = y - ht, m = x + w * 0.46, top = e - ht * 0.72;
+      shad([x + w * 0.5, y + 1.6, x + w, y - 1, x + w + ht * 0.7, y - 3, x + w + ht * 0.6, y + 1.8], seed);
+      cut([x, y, x + 0.5, e, x + w, e - 0.4, x + w - 0.3, y], T[0], seed);
+      cut([x + w * 0.66, y, x + w * 0.66, e, x + w, e - 0.4, x + w - 0.3, y], T[1], seed + 1);
+      cut([x + w * 0.2, y, x + w * 0.2, y - ht * 0.58, x + w * 0.42, y - ht * 0.58, x + w * 0.42, y], T[2], seed + 2, 0);
+      P.mark(g, x + w * 0.76, y - ht * 0.56, w * 0.2, ht * 0.2, 1.57, CB[0]);
+      cut([x - 1.8, e + 0.6, m, top, x + w + 1.8, e + 0.4], R[0], seed + 3, 0.4, 1);
+      cut([m, top, x + w + 1.8, e + 0.4, x + w * 0.62, e + 0.5], R[1], seed + 4, 0.4, 1);
+    }
+    function block(x, y, w, ht, T, seed, win) {
+      var r, k, rows = Math.max(1, Math.floor(ht / 4.2)), cols = Math.max(1, Math.floor(w / 3.4));
+      shad([x + w * 0.5, y + 1.4, x + w, y - 1, x + w + ht * 0.5, y - 3, x + w + ht * 0.45, y + 1.6], seed);
+      cut([x, y, x + 0.4, y - ht, x + w, y - ht + 0.4, x + w - 0.2, y], T[0], seed, 0.35, 1.5);
+      cut([x + w * 0.64, y, x + w * 0.64, y - ht + 0.2, x + w, y - ht + 0.4, x + w - 0.2, y], T[1], seed + 1, 0.35, 1.5);
+      for (r = 0; r < rows; r++) for (k = 0; k < cols; k++) if (hh(seed + r * 7 + k * 3) > 0.25)
+        P.mark(g, x + (k + 0.6) * w / (cols + 0.2), y - ht + 2.6 + r * 4.1 + (hh(seed + k) - 0.5), 2.1, 1.1, 1.57, win[(r + k) % win.length]);
+    }
+    function tree(x, y, seed, mid, lit, r) {
+      r = r || 5.6;
+      post(x, y, x + 0.4, y - r, 1.5, WD[1], seed);
+      P.paint(g, P.blobPts(x, y - r * 1.5, r, r * 0.92, seed, 9, 0.2), mid, { seed: seed, rag: 1, tracks: 0.3, turn: 0.4, soft: true, amp: 0.5 });
+      P.mark(g, x - r * 0.35, y - r * 1.85, r * 0.8, r * 0.3, -0.5, lit); P.mark(g, x - r * 0.05, y - r * 1.35, r * 0.6, r * 0.24, -0.3, lit);
+    }
+    function pine(x, y, seed, s) {
+      s = s || 1;
+      post(x, y, x, y - 3, 1.3, WD[1], seed);
+      cut([x - 5 * s, y - 2, x - 0.4, y - 17 * s, x + 5.5 * s, y - 2], pineC, seed, 0.4, 1.2);
+      P.mark(g, x - 1.7 * s, y - 8 * s, 8 * s, 1.5 * s, -1.2, VIR[0]);
+    }
+    function peak(x, y, s, seed) {
+      var a = x + 16 * s, t = y - 27 * s;
+      cut([x, y, a, t, x + 33 * s, y], rock, seed, 0.5, 1.1);
+      cut([a, t, x + 33 * s, y, x + 21 * s, y, x + 18 * s, y - 11 * s], ST[1], seed + 1, 0.6, 1.1);
+      cut([x + 9.5 * s, y - 16 * s, a, t, x + 22 * s, y - 17 * s, x + 19 * s, y - 19 * s, x + 16 * s, y - 14.5 * s, x + 13 * s, y - 18.5 * s], PAL.paper, seed + 2, 0);
+    }
+    function cactus(x, y, seed) {
+      post(x, y, x, y - 11, 2.6, VIR[1], seed); post(x - 4.5, y - 8, x - 4.5, y - 4.5, 2, VIR[1], seed + 1); post(x - 4.5, y - 4.5, x, y - 4.5, 2, VIR[1], seed + 2);
+      post(x + 4.5, y - 10, x + 4.5, y - 6.5, 2, VIR[1], seed + 3); post(x + 4.5, y - 6.5, x, y - 6.5, 2, VIR[1], seed + 4);
+      P.mark(g, x - 0.6, y - 6, 8, 0.8, 1.57, SAP[0]);
+    }
+    function palm(x, y, seed) {
+      P.dry(g, [x, y, x - 1.2, y - 7, x + 1.5, y - 13], 1.6, WD[0], { seed: seed, den: 'full', amp: 0.2 });
+      [[-7, 1, 2.9], [7, 1.5, 0.3], [-5, -5, 3.8], [5.5, -4.5, -0.75], [0.5, -7, -1.5]].forEach(function (f, k) { P.mark(g, x + 1.5 + f[0] * 0.55, y - 13 + f[1] * 0.55, 9, 2.4, f[2], k % 2 ? VIR[1] : mix(VIR[0], SAP[0], 0.4)); });
+    }
+    function tent(x, y, w, ht, col, seed) {
+      var p;
+      shad([x, y + 1.4, x + w / 2, y - 0.6, x + w / 2 + ht * 0.5, y - 2, x + w / 2 + ht * 0.4, y + 1.6], seed);
+      p = cut([x - w / 2, y, x - w / 2 + 0.6, y - ht * 0.42, x, y - ht, x + w / 2 - 0.6, y - ht * 0.42, x + w / 2, y], PAL.paper, seed, 0);
+      P.inside(g, p, function () {
+        for (var k = 0; k < 3; k++) cut([x, y - ht - 1, x - w * 0.62 + k * w * 0.42, y + 1, x - w * 0.42 + k * w * 0.42, y + 1], col, seed + k, 0);
+        P.cast(g, [x + w * 0.22, y + 1, x + w * 0.08, y - ht, x + w, y - ht, x + w, y + 1], 0.4, { seed: seed, rag: 1, amp: 0.4, mul: true });
+      });
+      post(x, y - ht, x, y - ht - 4, 0.8, WD[1], seed); P.mark(g, x + 2.2, y - ht - 3.2, 4.4, 1.5, 0.1, col);
+    }
+    function wheel(x, y, r) {
+      var ring = [], k, a;
+      post(x - r * 0.72, y + r + 2, x, y, 1.4, WD[1], 31); post(x + r * 0.72, y + r + 2, x, y, 1.4, WD[1], 32);
+      for (k = 0; k < 8; k++) { a = k * Math.PI / 4 + 0.2; post(x, y, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.7, PAL.paper, 40 + k); }
+      for (k = 0; k <= 20; k++) { a = k / 20 * Math.PI * 2; ring.push(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+      P.dry(g, ring, 1.7, PAL.coral, { seed: 39, den: 'full', amp: 0.3, dir: 0.4 });
+      for (k = 0; k < 8; k++) { a = k * Math.PI / 4 + 0.2; P.mark(g, x + Math.cos(a) * r, y + Math.sin(a) * r + 1, 3.2, 1.6, 0, [CB[1], PAL.mustard, RO[0], PAL.paper][k % 4]); }
+    }
+    function boat(x, y, seed) {
+      cut([x - 7, y - 4, x + 8, y - 4.4, x + 5.5, y, x - 5, y], PAL.coral, seed, 0.2);
+      cut([x - 0.5, y - 5, x - 0.2, y - 19, x + 7.5, y - 6], PAL.paper, seed + 1, 0); cut([x - 1.6, y - 5.5, x - 1.4, y - 15, x - 6, y - 6], CR[1], seed + 2, 0);
+      P.dry(g, [x - 10, y + 1.6, x - 2, y + 0.6, x + 9, y + 1.8], 1.2, PAL.paper, { seed: seed, den: 'dry' });
+    }
+    g = c.getContext('2d'); g.setTransform(Z, 0, 0, Z, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round';
+    P.begin(g, Z, 0, 2);
+    /* the sea: one flat blue, deeper water off three corners, swells dragged with a dry brush */
+    P.paint(g, [-8, -8, 408, -8, 408, 268, -8, 268], sea, { seed: 2, ragPx: 0, amp: 0, tracks: 0.7, dir: 0.1 });
+    P.scum(g, [-10, 150, 30, 190, 20, 270, -10, 270], seaDeep, { seed: 3, den: 'thin', dir: 0.2 });
+    P.scum(g, [300, -10, 410, -10, 410, 70, 380, 30], seaDeep, { seed: 4, den: 'thin', dir: 0.1 });
+    P.scum(g, [180, 246, 410, 212, 410, 270, 180, 270], seaDeep, { seed: 5, den: 'thin', dir: -0.1 });
+    for (i = 0; i < 80; i++) {
+      x = hh(i) * 420 - 10; y = hh(i + 60) * 270 - 5; l = 9 + hh(i + 120) * 13;
+      P.dry(g, [x, y, x + l * 0.5, y - 1.4 - hh(i + 9), x + l, y + 0.4], 1 + hh(i + 30) * 1.3, i % 4 ? foam : PAL.paper, { seed: 100 + i, den: i % 3 ? 'dry' : 'thin' });
+    }
+    /* shallows, the island's shade on the water, the sand, the green country */
+    P.paint(g, grow(1.075), mix(sea, foam, 0.6), { seed: 6, rag: 2, tracks: 0.3, soft: true, amp: 2 });
+    P.cast(g, grow(1.03, 3, 4.5), 0.4, { seed: 7, soft: true, mul: true });
+    P.paint(g, grow(1.035), mix(OC[0], PAL.paper, 0.35), { seed: 8, rag: 1, tracks: 0.2, soft: true, amp: 1.2 });
+    w = P.paint(g, LANDP, grass, { seed: 9, rag: 1, under: OC[0], ue: 1.2, tracks: 0.5, dir: 0.3, soft: true, amp: 1.4 });
+    P.inside(g, w, function () {
+      P.scum(g, P.blobPts(160, 118, 64, 34, 12, 12, 0.25), mix(SAP[0], PAL.lemonPale, 0.4), { seed: 12, den: 'dry', dir: 0.4 });
+      P.scum(g, P.blobPts(268, 78, 52, 24, 13, 12, 0.25), mix(SAP[0], PAL.lemonPale, 0.4), { seed: 13, den: 'dry', dir: 0.2 });
+      P.scum(g, [300, 240, 345, 205, 366, 150, 382, 110, 384, 250], VIR[0], { seed: 14, den: 'thin', dir: 1, a: 0.85 });
+      P.scum(g, P.blobPts(92, 106, 40, 22, 15, 11, 0.25), VIR[0], { seed: 15, den: 'dry', dir: 0.6 });
+      P.scum(g, P.blobPts(215, 205, 44, 20, 16, 11, 0.25), VIR[0], { seed: 16, den: 'thin', dir: 0.3, a: 0.7 });
+      P.paint(g, P.blobPts(92, 186, 56, 37, 17, 13, 0.2), OC[0], { seed: 17, rag: 2, tracks: 0.5, dir: 0.2, soft: true, under: SI[0] });
+      P.scum(g, P.blobPts(104, 196, 34, 16, 18, 10, 0.25), mix(OC[0], SI[0], 0.35), { seed: 18, den: 'thin', dir: 0.2 });
+      [[52, 192], [100, 210], [118, 180], [70, 206]].forEach(function (d, k) { P.dry(g, [d[0], d[1], d[0] + 8, d[1] - 3, d[0] + 17, d[1]], 1.3, mix(SI[0], OC[0], 0.3), { seed: 20 + k, den: 'dry' }); });
+    }, true);
+    /* fields south-east of home, the park's pond with its river to the sea, blossom trees on its bank */
+    [mix(OC[0], PAL.paper, 0.2), mix(SAP[0], PAL.paper, 0.15), OC[1], SAP[0]].forEach(function (col, k) {
+      cut([226 + k * 2.2, 172 + k * 5.6, 254 + k * 2.2, 165.5 + k * 5.6, 256.4 + k * 2.2, 170.6 + k * 5.6, 228.4 + k * 2.2, 177.2 + k * 5.6], col, 24 + k, 0.5, -0.23);
+    });
+    P.dry(g, [318, 150, 336, 154, 356, 150, 378, 143], 3.6, sea, { seed: 28, den: 'full', amp: 0.6 });
+    P.paint(g, P.blobPts(300, 150, 21, 11, 29, 11, 0.16), sea, { seed: 29, rag: 1, under: PAL.paper, ue: 1, tracks: 0.3, soft: true });
+    P.dry(g, [288, 147, 296, 145, 305, 147], 1.3, PAL.paper, { seed: 30, den: 'dry' }); P.dry(g, [298, 154, 307, 153, 314, 155], 1, foam, { seed: 31, den: 'dry' });
+    /* the roads: dabs of paper, each with its shade, from every town to its two nearest neighbours */
     D.cities.forEach(function (a) {
       D.cities.filter(function (b) { return b !== a; }).sort(function (p, q) { return Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y); })
         .slice(0, 2).forEach(function (b) {
-          var k = [a.id, b.id].sort().join('-');
-          if (!seen[k]) { seen[k] = 1; roads += '<path d="' + arcD(a, b) + '"/>'; }
+          var key = [a.id, b.id].sort().join('-'), n, k, p, q, ang, s;
+          if (seen[key]) return;
+          seen[key] = 1; n = Math.max(5, Math.round(Math.hypot((b.x - a.x) * MAP_W, (b.y - a.y) * MAP_H) / 6.4));
+          for (k = 2; k < n - 1; k++) {
+            p = arcPt(a, b, k / n); q = arcPt(a, b, (k + 0.3) / n); s = hh(k * 3 + n);
+            ang = Math.atan2((q.y - p.y) * MAP_H, (q.x - p.x) * MAP_W);
+            P.mark(g, p.x * MAP_W + 0.5, p.y * MAP_H + 0.8, 3.6 + s * 1.4, 1.6 + s * 0.5, ang, roadSh);
+            P.mark(g, p.x * MAP_W, p.y * MAP_H, 3.4 + s * 1.4, 1.4 + s * 0.5, ang, roadC);
+          }
         });
     });
-    function wave(x, y) { return '<path d="M' + x + ' ' + y + 'q5-5 10 0t10 0"/>'; }
-    function peak(x, y, s) {
-      var w = 16 * s;
-      return '<path d="M' + x + ' ' + y + 'l' + w + '-26l' + w + ' 26z" fill="' + rock + '" stroke="none"/><path d="M' + (x + w) + ' ' + (y - 26) + 'l' + w + ' 26h' + (-w * 0.7) + 'z" fill="' + rockShade + '" stroke="none"/>' +
-        '<path d="M' + (x + 10 * s) + ' ' + (y - 16) + 'l' + 6 * s + '-10l' + 6 * s + ' 10l-3 2-3-2-3 2z" fill="#fff" stroke-width="2"/><path d="M' + x + ' ' + y + 'l' + w + '-26l' + w + ' 26z"/>';
+    /* the high country round Pinecrest: three peaks, a cabin, pines */
+    peak(66, 82, 0.95, 50); peak(92, 72, 1.2, 53); peak(170, 70, 0.9, 56);
+    [[60, 98, 0.8], [74, 104, 1], [112, 100, 0.9], [122, 108, 0.75], [184, 84, 0.85], [196, 78, 0.7]].forEach(function (d, k) { pine(d[0], d[1], 60 + k, d[2]); });
+    big(160, 83, 1.3, function () { house(153, 83, 13, 7, WD, [pineC, VIR[2]], 70); pine(172, 86, 75, 0.95); });
+    /* Neon Bay: towers */
+    big(66, 57, 1.3, function () {
+    block(57, 55, 8, 19, [mix(CB[0], PAL.grape, 0.35), mix(CB[1], PAL.grape, 0.4), CB[2]], 80, [PAL.warmLight, RO[0], PAL.paper]);
+    block(66, 56, 9, 25, [mix(SH[0], PAL.berry, 0.2), SH[1], SH[2]], 84, [PAL.warmLight, PAL.paper, RO[0]]);
+    block(76, 57, 7, 13, [RO[0], RO[1], RO[2]], 88, [PAL.paper, PAL.warmLight]);
+    });
+    /* Capitol Heights: the dome on its columns, a brick shop beside it */
+    big(314, 46, 1.15, function () {
+    shad([312, 46.5, 324, 44, 331, 41, 330, 46.6], 90);
+    cut([300, 45, 300.4, 36, 323, 36.3, 323, 45], ST[0], 90, 0.2); cut([316, 45, 316, 36.2, 323, 36.3, 323, 45], ST[1], 91, 0.2);
+    for (i = 0; i < 5; i++) post(302.4 + i * 3.1, 44.4, 302.4 + i * 3.1, 37.6, 0.9, i > 3 ? ST[2] : ST[1], 92 + i);
+    cut([298.6, 36.6, 324.4, 36.8, 323.6, 34.4, 299.4, 34.2], PAL.paper, 97, 0);
+    cut([304, 34.4, 305, 29.6, 308.4, 26.8, 312, 26.2, 315.6, 27, 318.4, 29.8, 319.2, 34.5], CB[0], 98, 0.3, 1); cut([312.6, 26.3, 315.6, 27, 318.4, 29.8, 319.2, 34.5, 314.6, 34.5], CB[1], 99, 0.3, 1);
+    post(311.8, 26.4, 311.8, 21.6, 0.7, WD[1], 99); P.mark(g, 314, 22.6, 4.2, 1.5, 0.1, PAL.coral);
+    block(327, 46, 9, 10, brick, 102, [PAL.paper, CB[0]]);
+    });
+    /* Harbor City: brick warehouses, a pier, a crane */
+    big(328, 87.6, 1.3, function () { block(316, 87, 11, 14, brick, 106, [PAL.paper, CB[0]]); block(328, 87.6, 10, 9.5, [CR[0], CR[1], CR[2]], 110, [CB[1], SI[0]]); });
+    /* (the pier and its crane lie north of the pin, the boat south of the boardwalk: the town's name is lettered between them) */
+    cut([371, 66.5, 395, 69, 395, 72.4, 371, 70], WD[0], 112, 0.5, 0.1);
+    for (i = 0; i < 4; i++) post(378 + i * 5.4, 71.6 + i * 0.3, 378 + i * 5.4, 75.6 + i * 0.3, 1.1, WD[2], 113 + i);
+    post(388, 68, 388, 54, 1.3, PAL.coral, 117); post(381.6, 56.4, 395, 54.6, 1.2, PAL.coral, 118); post(383, 56.4, 383, 61, 0.6, WD[2], 119);
+    boat(383, 250, 120);
+    /* Maple Falls: a house under two maples */
+    big(220, 107, 1.3, function () {
+    tree(206, 105, 124, mix(PAL.coral, PAL.mustard, 0.35), PAL.mustard, 5.2); house(213, 106, 13, 8, CR, [SI[0], SI[1]], 126); tree(231, 108, 131, PAL.coral, mix(PAL.coral, PAL.mustard, 0.6), 4.6);
+    });
+    /* home: Maple Street, two houses and a street tree */
+    big(236, 153, 1.3, function () {
+    house(219, 153, 13, 8.5, CR, [mix(SI[0], PAL.coral, 0.5), SI[1]], 134); house(235, 151, 12, 9.5, CB, [SI[0], SI[1]], 140);
+    tree(253, 152, 146, mix(SAP[0], VIR[0], 0.6), SAP[0], 6);
+    });
+    /* the park by the pond: blossom, and green trees through the middle country */
+    tree(281, 147, 148, RO[0], mix(RO[0], PAL.paper, 0.5), 5.2); tree(322, 146, 150, mix(RO[0], PAL.berry, 0.3), mix(RO[0], PAL.paper, 0.5), 4.6); tree(290, 166, 152, RO[0], PAL.paper, 4.2);
+    [[176, 122], [152, 150], [262, 128], [228, 72], [240, 78], [142, 196], [272, 212], [196, 186]].forEach(function (d, k) { tree(d[0], d[1], 154 + k * 2, mix(SAP[0], VIR[0], 0.55 + 0.3 * hh(k)), SAP[0], 4.6 + hh(k + 5) * 1.6); });
+    /* Dustwater Springs: a mesa, a water tower, cacti */
+    big(58, 172, 1.3, function () {
+    shad([62, 173.6, 72, 171, 82, 168.6, 80, 173.8], 170);
+    cut([46, 172, 50, 160.6, 66, 159.6, 71.4, 172], SI[0], 170, 0.5, 0.05); cut([61, 172, 60, 160, 66, 159.6, 71.4, 172], SI[1], 171, 0.5, 0.05);
+    P.dry(g, [48.4, 166, 55, 165.4, 60, 166.2], 0.8, mix(SI[0], PAL.paper, 0.4), { seed: 172, den: 'dry' });
+    });
+    big(108, 171, 1.3, function () {
+    post(105, 171, 106, 162, 0.9, WD[2], 173); post(112, 171, 111, 162, 0.9, WD[2], 174);
+    cut([102.6, 162.4, 103, 154.6, 114, 154.4, 114.2, 162.4], WD[0], 175, 0.4, 1.57); cut([110, 162.4, 110, 154.5, 114, 154.4, 114.2, 162.4], WD[1], 176, 0.4, 1.57);
+    cut([101.6, 155, 108.4, 150.6, 115.2, 155], SI[1], 177, 0.2);
+    });
+    cactus(60, 212, 178); cactus(124, 203, 183); cactus(134, 168, 188);
+    /* Bloomfield Fair: the wheel and striped tents */
+    big(190, 220, 1.25, function () { wheel(190, 204, 10.5); tent(207, 220, 15, 13, PAL.coral, 192); tent(140, 219, 13, 11, CB[1], 196); tent(176, 221, 9, 8, PAL.mustard, 200); });
+    /* Sunport Beach: the lighthouse, the boardwalk out over the water, palms */
+    cut([348, 194.4, 387, 198.4, 387, 201.6, 348, 198], WD[0], 204, 0.5, 0.1);
+    for (i = 0; i < 5; i++) { post(361 + i * 5.6, 200.2 + i * 0.5, 361 + i * 5.6, 204.4 + i * 0.5, 1.1, WD[2], 205 + i); P.line(g, [355 + i * 6.6, 195.4 + i * 0.66, 354.8 + i * 6.6, 198.6 + i * 0.66], WD[1], 0.9, 0.7, 210 + i); }
+    big(344, 194, 1.2, function () {
+    shad([344, 195.4, 348, 193, 362, 187.4, 361, 191.6], 215);
+    cut([339.6, 194, 341.2, 173, 346.6, 173, 348.2, 194], CR[0], 216, 0.15); cut([344.6, 194, 344.6, 173, 346.6, 173, 348.2, 194], CR[1], 217, 0.15);
+    cut([340.1, 188, 348, 188, 347.6, 183.4, 340.5, 183.4], PAL.coral, 218, 0); cut([340.9, 178.6, 347.1, 178.6, 346.8, 175, 341.1, 175], PAL.coral, 219, 0);
+    cut([341.2, 173.2, 346.8, 173.2, 346.6, 168.8, 341.4, 168.8], PAL.warmLight, 220, 0); cut([340, 169.2, 344, 164.6, 348, 169.2], PAL.coralDeep, 221, 0);
+    });
+    palm(300, 200, 222); palm(336, 216, 226);
+    /* the other boat, and the compass in the top right corner, clear of every town's name */
+    boat(22, 240, 230);
+    P.paint(g, P.blobPts(384, 27, 11.5, 11.5, 234, 12, 0.06), PAL.paper, { seed: 234, rag: 0, under: OC[0], ue: 1, tracks: 0.1, soft: true, amp: 0.4 });
+    cut([384, 18.4, 387.4, 27, 380.6, 27], PAL.coral, 235, 0); cut([384, 35.6, 387.4, 27, 380.6, 27], PAL.inkFaint, 236, 0);
+    P.text(g, 'N', 384, 13.6, { size: 8, fill: PAL.ink, block: 0, align: 'center', seed: 4 });
+    P.tooth(g, 0.5, true);
+    P.end();
+    return c;
+  }
+  /** the map's own little pictures in the island's gouache: a town's pin (30 x 34, its point at the bottom), the home stand and the
+   *  truck (32 x 32). Each is painted once and handed out as an <img class="ico">; the old drawn icon if paint is missing */
+  var pinUrl = {};
+  function pinArt(kind) {
+    var P = SS.Paint, A = SS.ART, u = pinUrl[kind], c, pts = [15, 31], i, a;
+    if (!u) {
+      if (!P || !P.begin || !A || !A.tones) return SS.icon(kind);
+      c = cerBake(kind === 'pin' ? 30 : 32, kind === 'pin' ? 34 : 32, 0, 0, function (b) {
+        var L = A.pal, WD = A.tones('wood'), red = L.coral, redD = A.mix(L.coral, L.coralDeep, 0.6);
+        function cut(q, col, seed, tr) { return P.paint(b, q, col, { seed: seed, ragPx: 0.5, amp: 0.25, tracks: tr == null ? 0.25 : tr }); }
+        function round(x, y, rx, ry, col, seed, turn, sh) { P.paint(b, P.blobPts(x, y, rx, ry, seed, 10, 0.04), col, { seed: seed, soft: true, ragPx: 0.5, amp: 0.2, tracks: 0.15, turn: turn || 0, shade: sh }); }
+        if (kind === 'pin') {
+          P.cast(b, P.blobPts(17.5, 31, 6.5, 1.8, 3, 8, 0.1), 0.6, { seed: 3, soft: true, rag: 0.8, amp: 0.3 });
+          for (i = 0; i <= 12; i++) { a = (130 + i * 23.33) * Math.PI / 180; pts.push(15 + Math.cos(a) * 10, 12.5 + Math.sin(a) * 10); }
+          P.paint(b, pts, red, { seed: 4, ragPx: 0.6, amp: 0.25, tracks: 0.3, turn: 0.42, shade: redD });
+          round(15, 12.5, 4, 4, L.paper, 5);
+          P.mark(b, 10.5, 7.5, 7, 1.6, -0.9, A.mix(red, L.paper, 0.5));
+        } else if (kind === 'stand') {
+          P.cast(b, P.blobPts(18, 29.5, 13, 2, 3, 8, 0.1), 0.6, { seed: 3, soft: true, rag: 0.8, amp: 0.3 });
+          P.dry(b, [6.5, 12, 6.5, 21], 1.8, WD[1], { seed: 4, den: 'full', amp: 0.2 }); P.dry(b, [25.5, 12, 25.5, 21], 1.8, WD[1], { seed: 5, den: 'full', amp: 0.2 });
+          cut([4.5, 29, 4.5, 19.5, 27.5, 19.5, 27.5, 29], WD[0], 6); cut([20, 29, 20, 19.5, 27.5, 19.5, 27.5, 29], WD[1], 7);
+          P.mark(b, 12, 21.2, 14, 1, 0, L.paper);
+          round(12, 17, 3, 2.7, L.lemon, 8, 0.4); round(18.5, 17.2, 2.7, 2.5, L.lemon, 9, 0.4);
+          cut([2.5, 13.5, 5.5, 4.5, 26.5, 4.5, 29.5, 13.5], L.paper, 10, 0.1);
+          [0, 2, 4].forEach(function (k) { cut([2.5 + k * 5.4, 13.5, 5.5 + k * 4.2, 4.5, 9.7 + k * 4.2, 4.5, 7.9 + k * 5.4, 13.5], k === 4 ? redD : red, 11 + k, 0.2); });
+        } else {
+          P.cast(b, P.blobPts(17, 26.5, 13.5, 2, 3, 8, 0.1), 0.6, { seed: 3, soft: true, rag: 0.8, amp: 0.3 });
+          cut([3, 23, 3, 9.5, 20, 9.5, 20, 23], L.lemon, 4); cut([20, 23, 20, 13, 25, 13, 29, 17.5, 29, 23], A.mix(L.lemon, L.lemonDeep, 0.45), 5);
+          cut([21.3, 14.5, 24.4, 14.5, 27, 17.6, 21.3, 17.6], L.sky, 6, 0);
+          cut([5.5, 19, 5.5, 13.5, 17, 13.5, 17, 19], L.paper, 7, 0); cut([5.5, 19, 5.5, 17, 17, 17, 17, 19], WD[0], 8, 0);
+          cut([2, 12.5, 2.6, 8, 21, 8, 21, 12.5], L.paper, 9, 0);
+          [0, 2, 4].forEach(function (k) { cut([2.3 + k * 3.8, 12.5, 2.8 + k * 3.8, 8, 6.6 + k * 3.8, 8, 6.1 + k * 3.8, 12.5], red, 10 + k, 0.1); });
+          [9, 23].forEach(function (x, k) { round(x, 23.5, 3.6, 3.6, L.umber, 15 + k); round(x, 23.5, 1.4, 1.4, L.stone, 17 + k); });
+        }
+      }, 3);
+      try { u = pinUrl[kind] = c.toDataURL('image/png'); } catch (e) { return SS.icon(kind); }
     }
-    function tree(x, y) { return '<path d="M' + x + ' ' + y + 'v-4" stroke-width="3"/><circle cx="' + x + '" cy="' + (y - 9) + '" r="6.5" fill="' + P.leaf + '"/><path d="M' + (x - 3.5) + ' ' + (y - 10) + 'a4 4 0 0 1 3.5-3" stroke="#fff" stroke-width="2" opacity=".6"/>'; }
-    function pine(x, y) { return '<path d="M' + x + ' ' + y + 'v-4" stroke-width="3"/><path d="M' + (x - 7) + ' ' + (y - 3) + 'l7-11 7 11z" fill="' + P.leafDeep + '"/><path d="M' + (x - 5) + ' ' + (y - 10) + 'l5-9 5 9z" fill="' + P.leafDeep + '"/>'; }
-    function cased(d, c, w) { return '<path d="' + d + '" stroke-width="' + (w + 3) + '"/><path d="' + d + '" stroke="' + c + '" stroke-width="' + w + '"/>'; }
-    function cactus(x, y) { return cased('M' + x + ' ' + y + 'v-13M' + (x - 6) + ' ' + (y - 10) + 'v4h6M' + (x + 6) + ' ' + (y - 12) + 'v4h-6', P.leaf, 3); }
-    function palm(x, y) { return cased('M' + x + ' ' + y + 'q-2-8 2-14', P.wood, 2.5) + cased('M' + (x + 2) + ' ' + (y - 14) + 'q-8-6-12 1M' + (x + 2) + ' ' + (y - 14) + 'q8-6 12 1M' + (x + 2) + ' ' + (y - 14) + 'q-2-8-8-9M' + (x + 2) + ' ' + (y - 14) + 'q3-8 9-8', P.leafDeep, 2.5); }
-    function tent(x, y) {
-      return '<path d="M' + (x - 9) + ' ' + y + 'l2-9 7-7 7 7 2 9z" fill="' + P.coral + '"/><path d="M' + (x - 2.5) + ' ' + y + 'l2.5-16 2.5 16z" fill="#fff" stroke="none"/>' +
-        '<path d="M' + (x - 9) + ' ' + y + 'l2-9 7-7 7 7 2 9z"/><path d="M' + x + ' ' + (y - 16) + 'v-6"/><path d="M' + x + ' ' + (y - 22) + 'l6 2-6 2z" fill="' + P.lemon + '" stroke-width="1.5"/>';
+    return '<img class="ico" alt="" draggable="false" src="' + u + '">';
+  }
+  /** fit the map's canvas to its box and lay the baked island in it. On a map wide enough to read them, the town names are lettered
+   *  by hand where the pins' labels sit, but for the towns in cv._show (',id,id,': the picked, current and destination towns, whose
+   *  pins show their own label). cv._names says whether names were lettered. Returns true when it repainted */
+  function paintMap(cv) {
+    var w = cv.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1), P = SS.Paint, g, k, s;
+    if (!w || (cv._w === w && cv._d === dpr && cv._k === cv._show)) return false;
+    cv._w = w; cv._d = dpr; cv._k = cv._show; cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr * MAP_H / MAP_W);
+    g = cv.getContext('2d'); k = cv.width / MAP_W; s = w / MAP_W;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(mapArt(), 0, 0, cv.width, cv.height);
+    cv._names = w >= 430 && !!(P && P.text);
+    if (cv._names) {
+      g.setTransform(k, 0, 0, k, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round';
+      P.begin(g, k, 0, dpr);
+      D.cities.forEach(function (c, i) {
+        if (String(cv._show).indexOf(',' + c.id + ',') >= 0) return;   // this pin shows its own label
+        var size = 10.5 / s, tw = P.textW(c.name, size), x = SS.clamp(c.x * MAP_W, tw / 2 + 9 / s, MAP_W - tw / 2 - 9 / s), y = c.y * MAP_H + ((c.id === 'home' ? 14 : 4) + 17) / s;
+        P.dry(g, [x - tw / 2 - 2 / s, y - size * 0.36, x, y - size * 0.44, x + tw / 2 + 2 / s, y - size * 0.32], size * 1.35, SS.ART.pal.paper, { seed: 300 + i, den: 'full', a: 0.85 });
+        P.text(g, c.name, x, y, { size: size, fill: SS.ART.pal.ink, block: 0, bold: 0.2, align: 'center', seed: 310 + i });
+      });
+      P.end();
     }
-    function farm(x, y) {
-      return '<path d="M' + x + ' ' + y + 'l26-6 6 14-26 6z" fill="' + P.lemonPale + '"/><path d="M' + (x + 2) + ' ' + (y + 4.7) + 'l26-6 2 4.6-26 6z" fill="' + A.tint(P.leaf, 0.35) + '" stroke="none"/><path d="M' + x + ' ' + y + 'l26-6 6 14-26 6z"/>';
-    }
-    return '<svg class="camp-svg" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" aria-hidden="true" stroke="' + K + '" stroke-linecap="round" stroke-linejoin="round" fill="none">' +
-      '<defs><clipPath id="camp-land"><path d="' + LAND + '"/></clipPath></defs>' +
-      '<rect x="-4" y="-4" width="408" height="268" fill="' + sea + '" stroke="none"/>' +
-      '<path d="' + LAND + '" stroke="' + shallow + '" stroke-width="16"/>' +
-      '<g stroke="#fff" stroke-width="2.5" opacity=".75">' + wave(372, 14) + wave(6, 226) + wave(368, 244) + wave(4, 132) + wave(196, 254) + wave(60, 8) + '</g>' +
-      '<path d="' + LAND + '" transform="translate(0 6)" fill="' + K + '" opacity=".16" stroke="none"/>' +
-      '<path d="' + LAND + '" fill="' + land + '" stroke="none"/>' +
-      '<g clip-path="url(#camp-land)" stroke="none"><path d="' + LAND + '" transform="translate(-5 -6)" fill="' + lit + '"/>' +
-      '<path d="' + LAND + '" fill="none" stroke="' + sand + '" stroke-width="9"/>' +
-      '<ellipse cx="92" cy="184" rx="52" ry="35" fill="' + sand + '"/></g>' +
-      '<path d="' + LAND + '" stroke-width="3"/>' +
-      '<g stroke="' + dune + '" stroke-width="2.5"><path d="M56 188q8-5 16 0M100 206q8-5 16 0M108 168q8-5 16 0"/></g>' +
-      '<g stroke-width="2">' + farm(236, 160) + '</g>' +
-      '<g stroke-width="2.5">' + peak(92, 72, 1) + peak(150, 66, 1) + peak(176, 74, 0.8) + '</g>' +
-      '<g stroke-width="2">' + pine(64, 90) + pine(76, 96) + pine(192, 92) + tree(276, 128) + tree(289, 120) + tree(264, 138) + tree(214, 82) + tree(226, 76) + tree(152, 134) + tree(240, 200) +
-      cactus(62, 210) + cactus(134, 166) + palm(344, 186) + tent(206, 208) + '</g>' +
-      '<path d="M320 152Q350 162 372 152" stroke-width="7"/><path d="M320 152Q350 162 372 152" stroke="' + sea + '" stroke-width="3"/>' +
-      '<ellipse cx="300" cy="150" rx="22" ry="12" fill="' + sea + '" stroke-width="2.5"/><path d="M288 147q4-3 8 0" stroke="#fff" stroke-width="2" opacity=".8"/>' +
-      '<g class="camp-roads" stroke="' + A.alpha(K, 0.32) + '" stroke-width="6">' + roads + '</g><g class="camp-roads" stroke="' + P.lemonPale + '" stroke-width="3">' + roads + '</g>' +
-      '<path class="camp-trip" d="" stroke="' + K + '" stroke-width="7"/><path class="camp-trip camp-trip-in" d="" stroke="' + P.coral + '" stroke-width="3.5"/>' +
-      '<path class="camp-plan" d="" stroke="' + K + '" stroke-width="3" stroke-dasharray="8 7"/>' +
-      '<g stroke-width="2"><path d="M14 240h18l-3 6H17z" fill="' + P.coral + '"/><path d="M23 238v-15l9 13z" fill="#fff"/></g>' +
-      '<g transform="translate(378 212)" stroke-width="2.5"><circle r="12" fill="#fff"/><path d="M0-9l4 9h-8z" fill="' + P.coral + '"/><path d="M0 9l4-9h-8z" fill="' + P.inkFaint + '"/>' +
-      '<path d="M-3 -19v-6l6 6v-6" stroke-width="2"/></g>' +
-      '</svg>';
+    return true;
   }
 
   /** size the canvas backing store to its CSS box (only when that changes) and return a cleared, dpr-scaled context */
@@ -1723,12 +1599,13 @@
     var why = h('p', { class: 'shop-why', role: 'alert', hidden: true });
     var reqU = reqChip('lock', ''), reqC = reqChip('coin', '');
     reqU.classList.add('camp-req'); reqC.classList.add('camp-req');
-    var btn = h('button', { class: 'btn btn--go btn--lg camp-buy', type: 'button', onclick: buy }, 'Buy for ' + moneyShort(cost));
+    var buyT = h('span'); buyText(buyT, 'Buy for ' + moneyShort(cost));
+    var btn = h('button', { class: 'btn btn--go btn--lg camp-buy', type: 'button', onclick: buy }, buyT);
     var card = h('article', { class: 'panel camp-show' },
       h('div', { class: 'camp-show-art' }, cv),
       h('div', { class: 'camp-show-main' },
         h('span', { class: 'label' }, 'For sale'),
-        h('h3', { class: 'display camp-show-title' }, 'A food truck of your own'),
+        h('h3', { class: 'display camp-show-title' }, 'A Food Truck of Your Own'),
         h('p', { class: 'camp-show-p' }, 'A second business on wheels. Drive it from town to town, sell where people are thirsty, and pay each town\'s rent on the days you trade.'),
         h('ul', { class: 'camp-show-facts' },
           h('li', null, I('cup'), 'Sells up to ' + int(T.capacity || 0) + ' cups a day with your recipe and flavor'),
@@ -1743,7 +1620,7 @@
       var st = SS.state;
       if (!call('truckUnlocked')) { refuse(card, why, 'Unlock ' + (loc ? loc.name : 'a bigger spot') + ' or sell ' + moneyShort(T.unlockLifetime) + ' in total first.'); return; }
       if (num(st.cash) + 1e-9 < cost) { refuse(card, why, 'You need ' + money(cost - num(st.cash)) + ' more.'); return; }
-      var ask = SS.UI && SS.UI.confirm ? SS.UI.confirm({ title: 'Buy the food truck?', text: 'It costs ' + money(cost) + '. You will have ' + money(num(st.cash) - cost) + ' left for the stand.', yes: 'Buy it', no: 'Not yet' }) : Promise.resolve(true);
+      var ask = SS.UI && SS.UI.confirm ? SS.UI.confirm({ title: 'Buy The Food Truck?', text: 'It costs ' + money(cost) + '. You will have ' + money(num(st.cash) - cost) + ' left for the stand.', yes: 'Buy it', no: 'Not yet' }) : Promise.resolve(true);
       Promise.resolve(ask).then(function (yes) {
         if (!yes) return;
         var r = call('buyTruck');
@@ -1781,13 +1658,15 @@
 
     /* map */
     var map = h('div', { class: 'camp-map', role: 'group', 'aria-label': 'Map of the country. Pick a town to see what trading there is like.', html: mapSvg() });
+    var art = h('canvas', { class: 'camp-art', 'aria-hidden': 'true', style: 'position:absolute;inset:0;width:100%;height:100%;display:block' });
+    map.prepend(art);
     var plan = map.querySelector('.camp-plan'), trips = map.querySelectorAll('.camp-trip');
-    var marker = h('span', { class: 'camp-marker', 'aria-hidden': 'true' }, h('span', { class: 'camp-marker-in', html: SS.icon('truck') }));
+    var marker = h('span', { class: 'camp-marker', 'aria-hidden': 'true' }, h('span', { class: 'camp-marker-in', html: pinArt('truck') }));
     var pins = {};
     D.cities.forEach(function (c) {
       var b = h('button', { class: 'camp-pin' + (c.id === 'home' ? ' is-home' : ''), type: 'button', style: 'left:' + (c.x * 100).toFixed(2) + '%;top:' + (c.y * 100).toFixed(2) + '%',
         onclick: function () { if (campSel !== c.id) { SS.sfx('click'); campSel = c.id; refresh(); } } },
-        h('span', { class: 'camp-pin-dot', html: SS.icon(c.id === 'home' ? 'stand' : 'pin') }), h('span', { class: 'camp-pin-l' }, c.name),
+        h('span', { class: 'camp-pin-dot', html: pinArt(c.id === 'home' ? 'stand' : 'pin') }), h('span', { class: 'camp-pin-l' }, c.name),
         h('span', { class: 'camp-pin-s', 'aria-hidden': 'true' }, initials(c.name)));   // the short tag a narrow map shows instead
       pins[c.id] = b; map.append(b);
     });
@@ -1807,8 +1686,8 @@
     /* campaign book */
     var totals = h('dl', { class: 'camp-totals' }), stamps = h('ul', { class: 'camp-stamps' });
     var book = h('section', { class: 'camp-book' },
-      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Campaign so far'), totals),
-      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('pin'), 'Towns visited'), stamps));
+      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('chart'), 'Campaign So Far'), totals),
+      h('div', { class: 'camp-book-part' }, h('h3', { class: 'display res-sec-title' }, I('pin'), 'Towns Visited'), stamps));
 
     function go(id) {
       var r = call('truckGo', id);
@@ -1835,9 +1714,12 @@
       note.hidden = !nt; txt(note.lastChild, nt);
 
       /* pins and lines */
+      art._show = ',' + [campSel, away ? '' : at.id, dest || ''].join(',') + ',';
+      paintMap(art);
       D.cities.forEach(function (c) {
         var b = pins[c.id], visited = (tr.visited || []).indexOf(c.id) >= 0;
         cls(b, 'is-sel', c.id === campSel); cls(b, 'is-here', !away && c.id === at.id); cls(b, 'is-dest', c.id === dest); cls(b, 'is-visited', visited);
+        b.children[1].style.display = art._names && art._show.indexOf(',' + c.id + ',') < 0 ? 'none' : '';   // its name is lettered on the map
         b.setAttribute('aria-pressed', String(c.id === campSel));
         b.setAttribute('aria-label', c.name + (!away && c.id === at.id ? ', the truck is here' : c.id === dest ? ', the truck is heading here' : '') +
           (c.rent > 0 ? ', rent ' + moneyShort(c.rent) + ' a day' : '') + (visited && c.id !== 'home' ? ', visited' : ''));
@@ -1938,6 +1820,7 @@
       frame: function (t) {
         var st = SS.state, tr = truckOf(st);
         if (!tr) return;
+        if (paintMap(art)) refresh(st);
         var sel = cityOf(campSel) || cityOf('home');
         paintPostcard(cv, sel.id, t, sel.id === 'home' ? null : cityWx(sel.id, num(st.day)));
         var s = truckSpot(st, tr), k = (s.x * 100).toFixed(2) + '|' + (s.y * 100).toFixed(2) + '|' + s.flip + '|' + s.parked;
@@ -1978,7 +1861,7 @@
       var T = D.truck || {};
       return { el: h('section', { class: 'panel prep-truck prep-truck--sale' },
         h('span', { class: 'prep-truck-ico', html: SS.icon('truck') }),
-        h('div', { class: 'prep-truck-main' }, h('span', { class: 'label' }, 'For sale'), h('strong', { class: 'prep-truck-title' }, 'A food truck of your own'),
+        h('div', { class: 'prep-truck-main' }, h('span', { class: 'label' }, 'For sale'), h('strong', { class: 'prep-truck-title' }, 'A Food Truck of Your Own'),
           h('p', { class: 'prep-truck-line' }, 'Take your lemonade on a road trip for ' + moneyShort(num(T.cost)) + '.')),
         mapBtn('Take a look')) };
     }
@@ -2226,7 +2109,7 @@
       var S = sim(), T = D.truck, loc = D.byId(D.locations, T.unlockLocation);
       var can = S && S.truckUnlocked ? !!safe('truckUnlocked', S.truckUnlocked) : false;
       return h('div', { class: 'panel cus-teaser' }, squeezy('wow'),
-        h('h3', { class: 'display cus-teaser-title' }, 'Your own food truck'),
+        h('h3', { class: 'display cus-teaser-title' }, 'Your Own Food Truck'),
         h('p', null, 'Paint it, wrap it, string up lights and crown it with a giant lemon. Then take it on the road.'),
         h('p', { class: 'cus-hint' }, can ? 'It is ready to buy for ' + moneyShort(T.cost) + '.' : 'Unlocks when you open at ' + (loc ? loc.name : 'Downtown') + ' or reach ' + moneyShort(T.unlockLifetime) + ' in sales.'),
         MODALS.campaign ? h('button', { class: 'btn btn--go', type: 'button', onclick: function () { SS.sfx('click'); open('campaign'); } }, I('truck'), can ? 'Get the truck' : 'See the truck') : null);
@@ -2293,7 +2176,7 @@
         if (v.tryKey !== key) { v.tryKey = key; tryArt.replaceChildren(optArt(t.slot, t.o, pv)); restart(tryBar, 'cus-try-in'); }
         txt(tryName, t.o.label + (SWATCH[t.slot] && t.slot !== 'wrap' ? ' ' + SLOT[t.slot][0].toLowerCase() : ''));
         txt(tryNote, lock || (short ? 'You have ' + money(cash) + '. Keep selling!' : 'Cash ' + money(cash) + ' → ' + money(cash - t.o.cost)));
-        txt(buyT, locked ? 'Locked' : lock ? 'Later' : 'Buy for ' + moneyShort(t.o.cost));
+        buyText(buyT, locked ? 'Locked' : lock ? 'Later' : 'Buy for ' + moneyShort(t.o.cost));
         buyBtn.setAttribute('aria-disabled', lock || short ? 'true' : 'false');
         buyBtn.setAttribute('aria-label', 'Buy ' + t.o.label + ' for ' + money(t.o.cost));
         cls(tryBar, 'is-locked', !!lock);
@@ -2364,23 +2247,27 @@
   function ch2On() { var f = frInfo(); return !!(f ? f.ch2 : frState().ch2); }
   function canFranchise() { var S = sim(); return !!S && typeof S.franchise === 'function' && typeof S.franchiseInfo === 'function'; }
   function zestBal(f) { return num(f && f.zest != null ? f.zest : frState().zest); }
-  /** the gold seal: a scalloped medal, "#n" in the middle, words round the rim. Gradient ids are unique per copy. */
+  /** the gold seal: a scalloped medal, "#n" in the middle, words round the rim. The rim paths' ids are unique per copy. */
   function sealSvg(n, top, bottom) {
     var id = 'ss-seal' + (++sealN), pts = [], i, a, r, label = '#' + int(n);
     for (i = 0; i < 128; i++) { a = i / 128 * Math.PI * 2; r = 46.5 + 2.4 * Math.cos(a * 18); pts.push((50 + r * Math.cos(a)).toFixed(2) + ',' + (50 + r * Math.sin(a)).toFixed(2)); }
     var fs = label.length > 3 ? 19 : label.length > 2 ? 24 : 29;
-    var rim = function (pid, d, s) { return s ? '<path id="' + pid + '" d="' + d + '" fill="none"/><text font-family="Bagel Fat One, sans-serif" font-size="8" letter-spacing=".8" fill="#5a3b00"><textPath href="#' + pid + '" startOffset="50%" text-anchor="middle">' + s + '</textPath></text>' : ''; };
-    return '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><defs>' +
-      '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7cf"/><stop offset=".28" stop-color="#ffd94a"/><stop offset=".52" stop-color="#e9a400"/><stop offset=".7" stop-color="#ffe58a"/><stop offset="1" stop-color="#b97a00"/></linearGradient>' +
-      '<linearGradient id="' + id + 'b" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe89a"/><stop offset=".45" stop-color="#f2b81c"/><stop offset="1" stop-color="#c98a00"/></linearGradient></defs>' +
-      '<polygon points="' + pts.join(' ') + '" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="3" stroke-linejoin="round"/>' +
-      '<circle cx="50" cy="50" r="37.5" fill="url(#' + id + 'b)" stroke="#8a5a00" stroke-width="1.4"/>' +
-      '<circle cx="50" cy="50" r="35" fill="none" stroke="#fff3b0" stroke-width=".9" stroke-dasharray="1.6 2.2" opacity=".9"/>' +
+    var rim = function (pid, d, s) { return s ? '<path id="' + pid + '" d="' + d + '" fill="none"/><text font-family="Bagel Fat One, sans-serif" font-size="8" letter-spacing=".8" fill="#5b3a2e"><textPath href="#' + pid + '" startOffset="50%" text-anchor="middle">' + s + '</textPath></text>' : ''; };
+    /* flat gouache: a gold medal, one deeper gold dragged dry across its lower right, pale dry touches upper left; no gradient, no gloss */
+    var L = SS.ART.pal, mx = SS.ART.mix, g0 = L.gold, g1 = mx(L.gold, L.goldDeep, 0.42), g2 = mx(L.gold, L.goldPale, 0.45), sh = [], lit = mx(L.gold, L.goldPale, 0.75);
+    for (i = 0; i <= 40; i++) { a = -0.25 + i / 40 * 2.2; r = 46.5 + 2.4 * Math.cos(a * 18); sh.push((50 + r * Math.cos(a)).toFixed(2) + ',' + (50 + r * Math.sin(a)).toFixed(2)); }
+    for (i = 40; i >= 0; i--) { a = -0.25 + i / 40 * 2.2; sh.push((46.5 + 41 * Math.cos(a)).toFixed(2) + ',' + (46.5 + 41 * Math.sin(a)).toFixed(2)); }
+    var dry = function (d, col, w, dash) { return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + w + '" stroke-dasharray="' + dash + '"/>'; };
+    return '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<polygon points="' + pts.join(' ') + '" fill="' + g0 + '"/><polygon points="' + sh.join(' ') + '" fill="' + g1 + '"/>' +
+      dry('M88 38A40 40 0 0 1 36 87.5', g1, 2.2, '7 3 13 4 3 5') + dry('M12.5 37A40 40 0 0 1 37 12.5', lit, 2.4, '9 3 4 4') +
+      '<circle cx="50" cy="50" r="37.5" fill="' + g2 + '"/>' +
+      dry('M84 54A34 34 0 0 1 47 84', g0, 4.5, '11 3 6 2 15 4') + dry('M80 62A31 31 0 0 1 58 80', g0, 3, '5 4 9 3') +
+      '<circle cx="50" cy="50" r="35" fill="none" stroke="' + g1 + '" stroke-width=".9" stroke-dasharray="1.6 2.2"/>' +
       rim(id + 't', 'M22 50a28 28 0 0 1 56 0', top) + rim(id + 'u', 'M15.5 50a34.5 34.5 0 0 0 69 0', bottom) +
-      '<circle cx="50" cy="50" r="22" fill="url(#' + id + 'a)" stroke="#1b1f3b" stroke-width="2.6"/>' +
-      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="#1b1f3b">' + label + '</text>' +
-      '<path d="M10.5 35.6Q17.2 17.2 35.6 10.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>' +   // on the outer ring, clear of the rim words
-      '<path d="M37 36Q42 31 49 30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>';
+      '<circle cx="50.8" cy="51" r="23.2" fill="' + g1 + '"/><circle cx="50" cy="50" r="22" fill="' + g0 + '"/>' +
+      dry('M68 56A19 19 0 0 1 52 69', g1, 3, '8 3 5 2 9 4') + dry('M33 43A18.5 18.5 0 0 1 44 32.5', lit, 2, '6 3 4 3') +
+      '<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-family="Bagel Fat One, sans-serif" font-size="' + fs + '" fill="' + L.umber + '">' + label + '</text></svg>';
   }
   /** "Franchise now" from anywhere (HQ, the win card): ask first, then franchise; the ceremony follows the 'franchise' event */
   function franchiseNow() {
@@ -2389,7 +2276,7 @@
     if (!f.ready) { if (U && U.toast) U.toast(SS.state && SS.state.phase === 'day' ? 'Close up for the day first, then franchise.' : 'Reach Lemonade mogul in this town first.', 'info', 'franchise'); return false; }
     var seed = num(call('perkLevel', 'seed')) * num((D.byId(D.perks || [], 'seed') || {}).per);
     var ask = U && U.confirm ? U.confirm({
-      title: 'Franchise this stand?', icon: 'franchise', gold: true,
+      title: 'Franchise This Stand?', icon: 'franchise', gold: true,
       text: 'A franchisee takes over here for +' + int(f.zestNow) + ' Golden Zest, and Franchise #' + (num(f.number) + 1) + ' opens on day 1 in a fresh town with ' + moneyShort(D.startCash + seed) +
         '. You keep every look, your Zest and perks, Chapter 2 goals and career totals. Cash, stars, spots, upgrades, the truck and Chapter 1 goals start over.',
       yes: 'Franchise it', no: 'Not yet'
@@ -2517,7 +2404,7 @@
       cls(hand, 'is-ready', ready);
       go.hidden = !ready;
       if (ready) {
-        txt(handT, 'Ready to franchise');
+        txt(handT, 'Ready to Franchise');
         txt(handP, 'This stand made Lemonade mogul. Hand it to a franchisee and open Franchise #' + int(n + 1) + ' in a fresh town.');
         txt(goT, 'Franchise for +' + int(f.zestNow) + '\u00a0Zest');   // a narrow button wraps before the amount, never before "Zest"
         var z = num(f.zestNow), lo = Math.pow(z / K, 2) * P, hi = num(f.nextAt) || Math.pow((z + 1) / K, 2) * P;
@@ -2526,7 +2413,7 @@
         progM.style.setProperty('--v', SS.clamp((L - lo) / Math.max(1, hi - lo), 0, 1).toFixed(3));
       } else {
         var pr = call('milestoneProgress', 'mogul') || { value: L, target: 10000, pct: 0 };
-        txt(handT, mogul && st.phase === 'day' ? 'Close up first' : !canFranchise() ? 'Coming soon' : 'On the way to mogul');
+        txt(handT, mogul && st.phase === 'day' ? 'Close Up First' : !canFranchise() ? 'Coming Soon' : 'On the Way to Mogul');
         txt(handP, mogul && st.phase === 'day' ? 'You can franchise once today\'s stand is closed.'
           : 'Reach Lemonade mogul (' + moneyShort(num(pr.target) || 10000) + ' in sales in this town) to hand the stand to a franchisee for Golden Zest.');
         txt(progL, 'Sales this run');
@@ -2568,9 +2455,8 @@
    * just drops the class); a small canvas draws Squeezy, the ribbon and the scissors on the same clock. */
   var cer = null;
   var CUT = 1.36;                                          // s: the snip
-  var TAILS = '<svg viewBox="0 0 100 70" aria-hidden="true"><g stroke="#1b1f3b" stroke-width="3" stroke-linejoin="round">' +
-    '<path d="M34 0 19 64l11-9 9 13 13-64z" fill="#ff4458"/><path d="M66 0l15 64-11-9-9 13-13-64z" fill="#e0304a"/></g>' +
-    '<path d="M36 6 26 50M64 6l10 44" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".45"/></svg>';
+  var TAILS = '<svg viewBox="0 0 100 70" aria-hidden="true"><path d="M34 0 19 64l11-9 9 13 13-64z" fill="#e9765c"/><path d="M66 0l15 64-11-9-9 13-13-64z" fill="#a63d2a"/>' +
+    '<path d="M36 6 26 50" stroke="#fbf4e6" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="12 5 6 8" opacity=".6"/></svg>';
   function ceremony(p) {
     var host = document.getElementById('ui');
     if (!host) return;
@@ -2589,7 +2475,7 @@
     var cert = h('div', { class: 'fc-cert' },
       h('span', { class: 'fc-seal' }, h('span', { class: 'fc-tails', html: TAILS }), h('span', { class: 'fc-seal-in', html: sealSvg(n, 'FRANCHISE', 'SQUEEZE ST') }),
         h('i', { class: 'fc-glint' }), h('i', { class: 'fc-ring' })),
-      h('span', { class: 'label fc-kicker' }, 'Grand opening'),
+      h('span', { class: 'label fc-kicker' }, 'Grand Opening'),
       h('h2', { class: 'display fc-title' }, 'Franchise #' + int(n)),
       h('p', { class: 'fc-zest' }, I('zest', 'fc-zest-ico'), zestN, h('span', { class: 'fc-zest-l' }, 'Golden Zest', h('small', { class: 'num' }, int(bal) + ' to spend'))),
       h('p', { class: 'fc-sub' }, 'A fresh town, ' + cash + ' in the till and ' + stars + ' stars. Everything you wear comes along.'));
@@ -2600,8 +2486,8 @@
         return h('i', { class: 'fc-tw', 'aria-hidden': 'true', style: 'left:' + q[0] + '%;top:' + q[1] + '%;animation-delay:' + q[2] + 's' });
       }),
       h('div', { class: 'fc-main' }, h('div', { class: 'fc-stage' }, cv), h('div', { class: 'fc-side' }, cert, h('div', { class: 'fc-actions' }, go, spend))),
-      h('i', { class: 'fc-curtain fc-curtain--l', 'aria-hidden': 'true' }), h('i', { class: 'fc-curtain fc-curtain--r', 'aria-hidden': 'true' }),
-      h('i', { class: 'fc-valance', 'aria-hidden': 'true' }), skip);
+      h('i', { class: 'fc-curtain fc-curtain--l', 'aria-hidden': 'true', style: velvet() }), h('i', { class: 'fc-curtain fc-curtain--r', 'aria-hidden': 'true', style: velvet() }),
+      h('i', { class: 'fc-valance', 'aria-hidden': 'true' }, velvet() ? h('i', { style: PELMET }) : null), skip);
     host.append(root);
     SS.emit('ui:open', { name: 'ceremony' });
     try { root.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ }
@@ -2698,54 +2584,131 @@
     return n * (x -= 2.625 / d) * x + 0.984375;
   }
   function seg(t, a, b) { return SS.clamp((t - a) / (b - a), 0, 1); }
-  var INK = '#1b1f3b';
-  /** polished gold along a line; made once per canvas and reused every frame (the art contract: no gradients built per frame) */
-  function goldFill(g, x0, y0, x1, y1) {
-    var m = g._gold || (g._gold = {}), k = x0 + ',' + y0 + ',' + x1 + ',' + y1, gr = m[k];
-    if (gr) return gr;
-    gr = m[k] = g.createLinearGradient(x0, y0, x1, y1);
-    gr.addColorStop(0, '#fff7cf'); gr.addColorStop(0.3, '#ffd94a'); gr.addColorStop(0.55, '#e9a400'); gr.addColorStop(0.75, '#ffe58a'); gr.addColorStop(1, '#b97a00');
-    return gr;
+  /* THE CEREMONY IN GOUACHE: flat opaque paint, a violet shade, no outline. What stands still (floor, carpet, posts, podium) and
+   * what only turns (the bow, one scissor half) is baked once per canvas with SS.Paint at 3 px a unit; a frame only lays those
+   * down and strokes the ribbon. */
+  function cerPal() {
+    var A = SS.ART, L = A.pal, m = A.mix;
+    return { r0: L.coral, r1: m(L.coral, L.coralDeep, 0.5), r2: L.coralDeep, rl: m(L.coral, L.paper, 0.45), g0: L.gold, g1: m(L.gold, L.goldDeep, 0.45), gl: L.goldPale,
+      floor: m(L.grape, L.goldPale, 0.6), sh: 'rgba(70,52,96,.34)', paper: L.paper };
+  }
+  function cerBake(w, ht, ox, oy, fn, px) {
+    var c = document.createElement('canvas'), P = SS.Paint, Z = 3, b;
+    c.width = w * Z; c.height = ht * Z;
+    if (!P || !P.begin || !SS.ART || !c.getContext) return c;
+    b = c.getContext('2d'); b.setTransform(Z, 0, 0, Z, ox * Z, oy * Z); b.lineJoin = 'round'; b.lineCap = 'round';
+    P.begin(b, Z, 0, px || 2); fn(b, P, cerPal()); P.end();
+    return c;
+  }
+  /** the curtains as a background: deep red velvet in painted folds (a lit ridge, the cloth, a shaded valley), a plum hem. The cloth is
+   *  drawn ten times too wide, because the parted curtain is squeezed to a tenth; '' (the stylesheet's stripes) if paint is missing */
+  var velvetCss = null;
+  /* the pelmet in the same velvet, cut to the stylesheet's scallops and laid over its own paint */
+  var PELMET_MASK = 'radial-gradient(circle at 50% 0, #000 22px, transparent 22.5px) 0 23px / 46px 23px repeat-x, linear-gradient(#000, #000) 0 0 / 100% 24px no-repeat';
+  var PELMET = 'position:absolute;inset:0;background:linear-gradient(180deg, #641a2c 0 9px, #8f2230 9px);-webkit-mask:' + PELMET_MASK + ';mask:' + PELMET_MASK;
+  function velvet() {
+    if (velvetCss == null) {
+      velvetCss = '';
+      safe('velvet', function () {
+        var W = 300, H = 240, F = 5, fw = W / F, c = cerBake(W, H, 0, 0, function (b, P) {
+          var mx = SS.ART.mix, L = SS.ART.pal, mid = '#8f2230', lit = '#b8403c', deep = '#641a2c', hem = mx(deep, L.indigo, 0.3), i, x, k, y, q;
+          function fold(x0, x1, col, seed, sway) {          // a band from top to hem whose edges wander like hanging cloth
+            var l = [], r = [];
+            for (k = 0; k <= 8; k++) { y = -4 + k * (H + 8) / 8; q = Math.sin(seed * 1.7 + k * 0.9) * sway; l.push(x0 + q, y); r.unshift(y); r.unshift(x1 + q * 0.6 + Math.sin(seed + k * 1.3) * sway * 0.5); }
+            P.paint(b, l.concat(r), col, { seed: seed, ragPx: 0.6, tracks: 0.45, dir: 1.57, amp: 0.3 });
+          }
+          P.paint(b, [-4, -4, W + 4, -4, W + 4, H + 4, -4, H + 4], mid, { seed: 60, rag: 0, tracks: 0.5, dir: 1.57, amp: 0.3 });
+          for (i = 0; i < F; i++) {
+            x = i * fw;
+            fold(x + fw * 0.08, x + fw * 0.34, lit, 61 + i * 3, fw * 0.05);
+            fold(x + fw * 0.62, x + fw * 1.0, deep, 62 + i * 3, fw * 0.06);
+            P.dry(b, [x + fw * 0.2, 10 + i * 7, x + fw * 0.21, H * 0.55, x + fw * 0.19, H - 30], fw * 0.05, mx(lit, L.coral, 0.4), { seed: 63 + i * 3, den: 'dry', amp: 0.3 });
+          }
+          P.paint(b, [-4, H - 9, W * 0.3, H - 10.5, W * 0.7, H - 8.5, W + 4, H - 10, W + 4, H + 4, -4, H + 4], hem, { seed: 80, rag: 0, tracks: 0, amp: 0.2 });
+        });
+        velvetCss = 'background:url(' + c.toDataURL('image/png') + ') 0 0/100% 100% no-repeat';
+      });
+    }
+    return velvetCss;
+  }
+  /** the floor's pool of light, the carpet, the two posts and the podium with "#N" lettered on its front */
+  function stageArt(g, n) {
+    if (g._stage && g._stage._n === n) return g._stage;
+    var A = { x: 58, y: 206 }, B = { x: 342, y: 206 }, floor = 262;
+    g._stage = cerBake(400, 300, 0, 0, function (b, P, C) {
+      P.paint(b, P.blobPts(200, 260, 190, 38, 5, 28, 0.03), C.floor, { seed: 5, rag: 1, soft: true, tracks: 0.5, dir: 0.05, amp: 0.4 });
+      P.paint(b, [160, 236, 240, 236, 300, 300, 100, 300], C.r1, { seed: 7, rag: 1, tracks: 0.35, dir: 1.57, amp: 0.5 });
+      P.dry(b, [167, 240, 111, 300], 2.4, C.g0, { seed: 8, den: 'full', amp: 0.3 }); P.dry(b, [233, 240, 289, 300], 2.4, C.g0, { seed: 9, den: 'full', amp: 0.3 });
+      [A, B].forEach(function (p, k) {
+        P.cast(b, P.blobPts(p.x + 7, floor + 3, 22, 5.5, 11 + k, 10, 0.1), 0.5, { seed: 11 + k, soft: true, mul: true, rag: 1.5 });
+        P.paint(b, P.blobPts(p.x, floor - 2, 18, 6, 13 + k, 10, 0.05), C.g0, { seed: 13 + k, soft: true, ragPx: 0.7, tracks: 0.2, turn: 0.5, amp: 0.3 });
+        P.paint(b, [p.x - 5.5, floor - 3, p.x - 5.5, p.y + 5, p.x + 5.5, p.y + 5, p.x + 5.5, floor - 3], C.g0, { seed: 15 + k, ragPx: 0.7, tracks: 0.25, dir: 1.57, amp: 0.3 });
+        P.paint(b, [p.x + 1.5, floor - 3, p.x + 1.5, p.y + 5, p.x + 5.5, p.y + 5, p.x + 5.5, floor - 3], C.g1, { seed: 17 + k, ragPx: 0.5, tracks: 0, amp: 0.3 });
+        P.paint(b, P.blobPts(p.x, p.y, 11, 11, 19 + k, 12, 0.04), C.g0, { seed: 19 + k, soft: true, ragPx: 0.7, tracks: 0.2, turn: 0.5, shade: C.g1, amp: 0.3 });
+        P.mark(b, p.x - 3.5, p.y - 4, 8, 2.2, -0.7, C.gl); P.mark(b, p.x - 3, p.y + 40, 30, 1.2, 1.57, C.gl);
+      });
+      P.paint(b, [130, 254, 130, 213, 246, 213, 246, 254], C.r1, { seed: 23, ragPx: 0.8, tracks: 0.5, dir: 1.57, amp: 0.5 });
+      P.paint(b, [212, 254, 212, 213, 246, 213, 246, 254], C.r2, { seed: 24, ragPx: 0.6, tracks: 0.4, dir: 1.57, amp: 0.4 });
+      P.paint(b, [126, 216, 126.5, 205, 250, 205, 249.5, 216], C.r0, { seed: 25, ragPx: 0.8, tracks: 0.3, amp: 0.5 });
+      P.mark(b, 176, 208, 80, 1.4, 0.01, C.rl);
+      P.dry(b, [132, 220.5, 244, 220.5], 3, C.g0, { seed: 26, den: 'full', amp: 0.3 }); P.dry(b, [132, 249, 244, 249], 2.4, C.g0, { seed: 27, den: 'full', amp: 0.3 });
+      /* "#N" by hand: the lettering has no hash sign, so it is four strokes of the same brush */
+      var str = String(int(n || 1)), sz = 19, hw = sz * 0.62, x = 188 - (hw + sz * 0.2 + P.textW(str, sz)) / 2, y = 243;
+      [[C.r2, 1.3, 1.6], [C.gl, 0, 0]].forEach(function (q) {
+        [[0.3, 0, 0.14, 1], [0.76, 0, 0.6, 1], [0.04, 0.34, 0.98, 0.34], [0, 0.7, 0.92, 0.7]].forEach(function (l, k) {
+          P.dry(b, [x + l[0] * hw + q[1], y - sz + l[1] * sz + q[2], x + l[2] * hw + q[1], y - sz + l[3] * sz + q[2]], sz * 0.17, q[0], { seed: 30 + k, den: 'full', amp: 0.2 });
+        });
+      });
+      P.text(b, str, x + hw + sz * 0.2, y, { size: sz, fill: C.gl, block: C.r2, bold: 0.19, seed: 33 });
+    });
+    g._stage._n = n;
+    return g._stage;
+  }
+  /** the bow, its knot at (40, 34) of an 80 x 76 sprite */
+  function bowArt(g) {
+    return g._bow || (g._bow = cerBake(80, 76, 40, 34, function (b, P, C) {
+      [-1, 1].forEach(function (s, k) {                     // two tails with a swallow cut, two loops pinched at the knot
+        P.paint(b, [s * 1, 3, s * 8, 3, s * 21, 35, s * 14.5, 30, s * 9.5, 38], k ? C.r2 : C.r1, { seed: 40 + k, ragPx: 0.4, tracks: 0.25, dir: 1.2, amp: 0.15 });
+        P.paint(b, [0, -3.5, s * 11, -12, s * 24, -15.5, s * 33, -11, s * 35.5, 0, s * 33, 10, s * 24, 13.5, s * 11, 10, 0, 3.5], C.r0, { seed: 42 + k, soft: true, ragPx: 0.4, tracks: 0.3, dir: s * 0.3, amp: 0.12 });
+        P.paint(b, [s * 3, 2.5, s * 13, 5.5, s * 25, 7.5, s * 34.5, 4, s * 33, 10, s * 24, 13.5, s * 11, 10, 0, 3.5], C.r1, { seed: 46 + k, soft: true, ragPx: 0.4, tracks: 0.2, amp: 0.1 });
+        P.dry(b, [s * 6, -1.5, s * 17, -5.5], 1.5, C.r2, { seed: 48 + k, den: 'full', amp: 0.15 }); P.dry(b, [s * 6, 1.5, s * 15, 3], 1.3, C.r2, { seed: 50 + k, den: 'full', amp: 0.15 });
+        P.mark(b, s * 21, -11.5, 12, 1.6, s * 0.12, C.rl);
+      });
+      P.paint(b, [-5.5, -7, 5.5, -7.5, 6.5, 7, -6, 7.5], C.r0, { seed: 44, soft: true, ragPx: 0.4, tracks: 0.2, dir: 1.57, amp: 0.12 });
+      P.paint(b, [1.5, -7.2, 5.5, -7.5, 6.5, 7, 2, 7.3], C.r2, { seed: 45, ragPx: 0.3, tracks: 0, amp: 0.1 });
+      P.mark(b, -2.5, -3, 5, 1.5, 1.4, C.rl);
+    }));
+  }
+  /** one half of the scissors (oval finger loop, shank, gold blade), its pivot at (64, 18) of a 164 x 44 sprite */
+  function bladeArt(g) {
+    return g._blade || (g._blade = cerBake(164, 44, 64, 18, function (b, P, C) {
+      P.paint(b, [-3, -4, -3, 4.5, -25, 9.5, -27, 3.5], C.r0, { seed: 50, ragPx: 0.4, tracks: 0.2, amp: 0.15 });   // the shank, widening into the bow
+      /* an oval finger loop: a slim ring of paint, shaded along its lower side, the hole cut clean through */
+      b.save(); b.translate(-41, 10.5); b.rotate(-0.16);
+      P.paint(b, P.blobPts(0, 0, 19.5, 10.6, 51, 16, 0.015), C.r0, { seed: 51, soft: true, ragPx: 0.4, tracks: 0.2, amp: 0.1 });
+      b.save(); b.beginPath(); b.rect(-22, 2.5, 44, 12); b.clip(); P.paint(b, P.blobPts(0, 0, 19.5, 10.6, 51, 16, 0.015), C.r2, { seed: 54, soft: true, ragPx: 0.4, tracks: 0.2, amp: 0.1 }); b.restore();
+      b.globalCompositeOperation = 'destination-out'; b.beginPath(); b.ellipse(0.5, 0, 14.6, 6.2, 0, 0, Math.PI * 2); b.fill(); b.globalCompositeOperation = 'source-over';
+      P.mark(b, -5, -8.4, 15, 1.3, -0.05, C.rl);
+      b.restore();
+      P.paint(b, [-8, -6.5, 34, -7, 72, -4.4, 97, 0.6, 72, 3.2, 34, 5.4, -8, 6], C.g0, { seed: 52, ragPx: 0.5, tracks: 0.25, amp: 0.2 });
+      P.paint(b, [-8, 1.6, 40, 1.4, 97, 0.6, 72, 3.2, 34, 5.4, -8, 6], C.g1, { seed: 53, ragPx: 0.4, tracks: 0, amp: 0.15 });
+      P.mark(b, 36, -4.2, 62, 1.4, 0.03, C.gl);
+    }));
   }
   /** t: the ceremony clock (99 = the final pose); idle: a clock that keeps running for the little loops after it; n: the franchise number */
   function drawStage(g, t, idle, n) {
     var A = { x: 58, y: 206 }, B = { x: 342, y: 206 }, C = { x: 200, y: 246 }, uc = 0.7;   // ribbon: post tops, sag control, cut point (bezier t)
-    var floor = 262;
-    /* light pool and red carpet */
-    var pool = g._pool;
-    if (!pool) { pool = g._pool = g.createRadialGradient(200, 258, 10, 200, 258, 190); pool.addColorStop(0, 'rgba(255,226,122,.55)'); pool.addColorStop(1, 'rgba(255,226,122,0)'); }
-    g.fillStyle = pool; g.beginPath(); g.ellipse(200, 258, 190, 42, 0, 0, Math.PI * 2); g.fill();
+    var floor = 262, K = cerPal();
     g.lineJoin = 'round'; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(160, 236); g.lineTo(240, 236); g.lineTo(300, 300); g.lineTo(100, 300); g.closePath();
-    g.fillStyle = '#d8283a'; g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
-    g.strokeStyle = '#ffd94a'; g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(167, 240); g.lineTo(111, 300); g.moveTo(233, 240); g.lineTo(289, 300); g.stroke();
-    /* posts */
-    [A, B].forEach(function (p) {
-      g.fillStyle = 'rgba(27,31,59,.28)'; g.beginPath(); g.ellipse(p.x, floor + 3, 22, 6, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = goldFill(g, p.x - 16, 0, p.x + 16, 0); g.strokeStyle = INK; g.lineWidth = 3;
-      g.beginPath(); g.ellipse(p.x, floor - 2, 18, 6, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.beginPath(); g.rect(p.x - 6, p.y + 6, 12, floor - p.y - 8); g.fill(); g.stroke();
-      g.beginPath(); g.arc(p.x, p.y, 11, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x - 3, p.y - 3, 5, Math.PI * 1.05, Math.PI * 1.6); g.stroke();
-    });
-    /* Squeezy: anticipation squat, a stretchy hop on the snip, a squashy landing, then a happy bob */
-    /* the podium Squeezy stands on, "#N" on its front (the ribbon hides it until the snip) */
-    var pg = g._pod;
-    if (!pg) { pg = g._pod = g.createLinearGradient(0, 214, 0, 254); pg.addColorStop(0, '#e7395a'); pg.addColorStop(1, '#a3102a'); }
-    g.lineWidth = 3; g.strokeStyle = INK;
-    g.fillStyle = pg; g.beginPath(); g.roundRect ? g.roundRect(130, 213, 116, 41, 6) : g.rect(130, 213, 116, 41); g.fill(); g.stroke();
-    g.fillStyle = '#ff6b7f'; g.beginPath(); g.roundRect ? g.roundRect(126, 205, 124, 11, 5) : g.rect(126, 205, 124, 11); g.fill(); g.stroke();
-    g.fillStyle = goldFill(g, 130, 0, 246, 0); g.fillRect(132, 218, 112, 4); g.fillRect(132, 247, 112, 3);
-    g.font = '400 24px "Bagel Fat One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = 5; g.strokeText('#' + int(n || 1), 188, 235); g.fillStyle = goldFill(g, 170, 222, 206, 248); g.fillText('#' + int(n || 1), 188, 235);
+    g.drawImage(stageArt(g, n), 0, 0, 400, 300);
+    /* Squeezy: anticipation squat, a stretchy hop on the snip, a squashy landing, then a happy bob (he stands on the podium) */
     var S = 150, sx = 1, sy = 1, hop = 0, rot = 0, cx = 188, feet = 208;
     if (t < 1.06) { sy = 1 + 0.025 * Math.sin(t * 5); sx = 2 - sy; }
     else if (t < CUT) { var a = SS.ease.inOutCubic(seg(t, 1.06, CUT)); sy = 1 - 0.13 * a; sx = 1 + 0.09 * a; rot = -0.06 * a; }
     else if (t < 1.7) { var b = seg(t, CUT, 1.7); hop = 26 * Math.sin(b * Math.PI); sy = 0.87 + 0.3 * Math.sin(Math.min(1, b * 2.2) * Math.PI * 0.5) - 0.12 * b; sx = 2 - sy; rot = 0.08 * Math.sin(b * Math.PI); }
     else if (t < 2.15) { var c = seg(t, 1.7, 2.15); sy = 1 - 0.14 * Math.sin(c * Math.PI) * (1 - c); sx = 2 - sy; }
     else { var k = idle - 2.15; sy = 1 + 0.02 * Math.sin(k * 4.2); sx = 2 - sy; rot = 0.05 * Math.sin(k * 2.1); }
-    g.fillStyle = 'rgba(27,31,59,.3)'; g.beginPath(); g.ellipse(cx, feet + 2, 54 * (1 - hop / 90), 9 * (1 - hop / 90), 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = K.sh; g.beginPath(); g.ellipse(cx, feet + 2, 54 * (1 - hop / 90), 9 * (1 - hop / 90), 0, 0, Math.PI * 2); g.fill();
     /* he talks through the build-up, cheers as the ribbon falls and ends standing proud; a pose still loading keeps the last one */
     var M = SS.Mascot, pose = t < CUT ? 'talk' : t < 2.7 ? 'cheer' : 'proud';
     if (M && M.draw) {
@@ -2756,21 +2719,14 @@
     /* the ribbon: whole until the snip, then each half drops from its post and settles on the carpet */
     function q(p0, p1, p2, u) { var v = 1 - u; return { x: v * v * p0.x + 2 * v * u * p1.x + u * u * p2.x, y: v * v * p0.y + 2 * v * u * p1.y + u * u * p2.y }; }
     function lerpP(p, r, k) { return { x: SS.lerp(p.x, r.x, k), y: SS.lerp(p.y, r.y, k) }; }
-    function ribbon(p0, p1, p2) {
-      [[17, INK], [12, '#b5162f'], [8, '#ff4458']].forEach(function (w) { g.lineWidth = w[0]; g.strokeStyle = w[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(p0.x, p0.y); g.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y); g.stroke(); });
-      g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.moveTo(p0.x, p0.y - 3); g.quadraticCurveTo(p1.x, p1.y - 3, p2.x, p2.y - 3); g.stroke();
-    }
-    function bow(p, spin) {
-      g.save(); g.translate(p.x, p.y); g.rotate(spin);
-      g.lineWidth = 3; g.strokeStyle = INK;
-      [[-1, -0.35], [1, 0.35]].forEach(function (s) {
-        g.fillStyle = '#ff4458'; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(s[0] * 10, -26, s[0] * 34, -18, s[0] * 30, 0); g.bezierCurveTo(s[0] * 34, 16, s[0] * 10, 22, 0, 0); g.fill(); g.stroke();
-        g.fillStyle = '#b5162f'; g.beginPath(); g.moveTo(s[0] * 3, 4); g.lineTo(s[0] * 14, 34); g.lineTo(s[0] * 8, 30); g.lineTo(s[0] * 5, 36); g.lineTo(0, 6); g.closePath(); g.fill(); g.stroke();
+    function ribbon(p0, p1, p2) {                           // the shade below, the red over it, a broken pale touch along the top
+      [[12, K.r2, 2, 0], [10.5, K.r0, 0, 0], [1.8, K.rl, -3, 1]].forEach(function (w) {
+        g.lineWidth = w[0]; g.strokeStyle = w[1]; g.lineCap = 'butt'; g.setLineDash(w[3] ? [15, 6, 7, 9] : []);
+        g.beginPath(); g.moveTo(p0.x, p0.y + w[2]); g.quadraticCurveTo(p1.x, p1.y + w[2], p2.x, p2.y + w[2]); g.stroke();
       });
-      g.fillStyle = '#ff4458'; g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.beginPath(); g.arc(-2, -2, 3.5, Math.PI, Math.PI * 1.6); g.stroke();
-      g.restore();
+      g.setLineDash([]);
     }
+    function bow(p, spin) { g.save(); g.translate(p.x, p.y); g.rotate(spin); g.drawImage(bowArt(g), -40, -34, 80, 76); g.restore(); }
     var cut = q(A, C, B, uc);
     if (t < CUT) {
       ribbon(A, C, B);
@@ -2799,33 +2755,20 @@
     if (fs > 0 && fs < 1) {
       var r = 34 * Math.sin(fs * Math.PI);
       g.save(); g.translate(cut.x, cut.y); g.rotate(fs * 0.8);
-      g.fillStyle = '#fffbe0'; g.strokeStyle = INK; g.lineWidth = 2.5;
+      g.fillStyle = K.paper;
       g.beginPath();
       for (var i = 0; i < 8; i++) { var rr = i % 2 ? r * 0.28 : r, aa = i / 8 * Math.PI * 2; g.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr); }
-      g.closePath(); g.fill(); g.stroke(); g.restore();
+      g.closePath(); g.fill(); g.restore();
     }
   }
   /** scissors at their pivot, pointing along ang; open = half the angle between the blades */
   function scissors(g, x, y, ang, open) {
+    var K = cerPal(), art = bladeArt(g);
     g.save(); g.translate(x, y); g.rotate(ang);
-    g.lineJoin = 'round'; g.lineCap = 'round';
-    [1, -1].forEach(function (side) {
-      g.save(); g.scale(1, side); g.rotate(-open);
-      /* handle loop (an ink ring with a red ring inside) and the shank */
-      g.strokeStyle = INK; g.lineWidth = 15; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-30, 3); g.stroke();
-      g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = '#ff4458'; g.lineWidth = 8.5; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-30, 3); g.stroke();
-      g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(-44, 9, 15, 11, -0.25, Math.PI * 1.1, Math.PI * 1.55); g.stroke();
-      /* the blade: polished gold with a bright edge */
-      g.fillStyle = goldFill(g, 0, -8, 0, 8); g.strokeStyle = INK; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(-8, -7); g.quadraticCurveTo(40, -8, 92, -1); g.lineTo(88, 3); g.quadraticCurveTo(40, 6, -8, 6); g.closePath(); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(6, -3.5); g.quadraticCurveTo(42, -4.5, 76, -1.5); g.stroke();
-      g.restore();
-    });
-    g.fillStyle = goldFill(g, -6, -6, 6, 6); g.strokeStyle = INK; g.lineWidth = 2.5;
-    g.beginPath(); g.arc(0, 0, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = INK; g.beginPath(); g.arc(0, 0, 2, 0, Math.PI * 2); g.fill();
+    [1, -1].forEach(function (side) { g.save(); g.scale(1, side); g.rotate(-open); g.drawImage(art, -64, -18, 164, 44); g.restore(); });
+    g.fillStyle = K.g1; g.beginPath(); g.arc(0.6, 0.8, 6.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = K.g0; g.beginPath(); g.arc(0, 0, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = K.gl; g.beginPath(); g.arc(-1.5, -1.8, 1.8, 0, Math.PI * 2); g.fill();
     g.restore();
   }
 
@@ -2987,14 +2930,14 @@
    * ------------------------------------------------------------------ */
   var MODALS = {
     shop: { title: 'Shop', icon: 'shop', build: buildShop },
-    map: { title: 'Town map', icon: 'map', build: buildMap },
+    map: { title: 'Town Map', icon: 'map', build: buildMap },
     goals: { title: 'Goals', icon: 'trophy', build: buildGoals },
     dealer: { title: 'Dex\'s Deals', icon: 'dealer', build: buildDealer },
-    campaign: { title: 'Food truck', icon: 'truck', build: buildCampaign },
+    campaign: { title: 'Food Truck', icon: 'truck', build: buildCampaign },
     custom: { title: 'Customise', icon: 'brush', build: buildCustom },
     franchise: { title: 'Franchise HQ', icon: 'franchise', build: buildFranchise },
-    greet: { title: 'Welcome back!', icon: 'gift', build: buildGreet, narrow: true },
-    carwash: { title: 'Odd job', icon: 'drop', build: buildCarWash, narrow: true },
+    greet: { title: 'Welcome Back!', icon: 'gift', build: buildGreet, narrow: true },
+    carwash: { title: 'Odd Job', icon: 'drop', build: buildCarWash, narrow: true },
     legal: { title: 'Privacy & Terms', icon: 'info', build: buildLegal, any: true }   // any: works on the title screen too, with no game loaded
   };
   /** used only when ui.js is not there: a plain panel in #modal-root */
@@ -3050,13 +2993,141 @@
     return true;
   }
 
+  /* ------------------------------------------------------------------ *
+   * THE TITLE'S PAINT AND THE SQUEEZER CHOICE
+   * js/ui.js builds the title and owns its buttons; this part only dresses it: it bakes the painted logo (js/logo.js) into
+   * the canvases ui.js placed, answers a tap on Squeezy, writes the title's buttons in Title Case, and puts one question in
+   * front of a new game: who squeezes, Olivia (state.settings.squeezer 'female', the default) or Oliver ('male'). The pick is
+   * a look only; it is written once the new game exists, so backing out of "Start a new game?" leaves the saved stand as it was.
+   * Settings gets one row to change it later ('ui:open' of 'settings').
+   * ------------------------------------------------------------------ */
+  var WHO = { female: 'Olivia', male: 'Oliver' }, TCASE = { 'New game': 'New Game', 'How to play': 'How to Play' }, sqzPass = false, sqzWant = null;
+  var SQUISH = [{ transform: 'scale(1, 1)' }, { transform: 'scale(1.08, .9)', offset: 0.2 }, { transform: 'scale(.96, 1.05)', offset: 0.48 }, { transform: 'scale(1.02, .98)', offset: 0.74 }, { transform: 'scale(1, 1)' }];
+  function squeezerNow() { var s = SS.state && SS.state.settings; return s && s.squeezer === 'male' ? 'male' : 'female'; }
+  function setSqueezer(v) { var s = sim(); return !!(s && s.setSetting && s.setSetting('squeezer', v) === true); }
+  /** one Squeezer's portrait: the dark hedge behind the stand, the Squeezer from the waist up in the scene's own paint, the name brushed under */
+  function portrait(v) {
+    var c = h('canvas', { class: 'sqz-art', 'aria-hidden': 'true' }), P = SS.Paint, A = SS.ART, AK = SS.ActorKit, draw = SS.Actors && SS.Actors.drawPerson;
+    var z = 2, W = 168, H = 200, male = v === 'male', g, PAL, G, w;
+    c.width = W * z; c.height = H * z;
+    if (!P || !P.begin || !A || !AK || !draw || !AK.VENDOR_F || !c.getContext) return c;
+    g = c.getContext('2d'); g.setTransform(z, 0, 0, z, 0, 0); g.lineJoin = 'round'; g.lineCap = 'round'; PAL = A.pal; G = A.tones('viridian');
+    P.begin(g, z, 0, z);
+    w = P.paint(g, [4, 7, 164, 3, 166, 150, 3, 153], G[1], { seed: male ? 71 : 61, rag: 1, amp: 1.2, under: A.pig.ochre.c, ue: 1.2, tracks: 0.7, dir: male ? 0.9 : -0.9 });
+    P.inside(g, w, function () {
+      P.scum(g, [-6, 20, 40, 4, 70, 30, 44, 70, 0, 78], G[2], { seed: male ? 72 : 62, den: 'dry', dir: 0.8 });
+      P.scum(g, [110, 96, 150, 70, 176, 100, 170, 150, 120, 150], G[2], { seed: male ? 73 : 63, den: 'dry', dir: -0.6 });
+      P.scum(g, [96, 6, 150, 2, 170, 34, 130, 50], A.pig.sap.c, { seed: male ? 74 : 64, den: 'thin', dir: 0.5, a: 0.7 });
+    });
+    P.end();
+    g.save(); g.beginPath(); g.rect(0, 0, W, 151); g.clip();
+    g.translate(male ? 88 : 92, 249); g.scale(male ? -2.1 : 2.1, 2.1);
+    draw(g, male ? AK.VENDOR_M : AK.VENDOR_F, { kind: 'vendor', expr: 'smile', lit: male ? 1 : -1 });
+    g.restore(); g.setTransform(z, 0, 0, z, 0, 0);
+    P.begin(g, z, 0, z);
+    P.paint(g, [2, 149, 166, 146, 167, 196, 3, 198], PAL.paper, { seed: male ? 75 : 65, rag: 0, amp: 0.8, under: A.pig.ochre.c, ue: 1.2, tracks: 0.1 });
+    P.dry(g, [34, 180, 70, 175, 104, 178, 136, 173], 20, PAL.lemon, { seed: male ? 76 : 66, den: 'full', a: 0.92 });
+    P.text(g, WHO[v], 84, 185, { size: 27, fill: PAL.ink, block: PAL.lemonDeep, align: 'center', seed: male ? 9 : 6 });
+    P.tooth(g, 0.42);
+    P.end();
+    return c;
+  }
+  /** the question before a new game; go() runs once Start is pressed, never when the card is closed another way */
+  function chooseSqueezer(go) {
+    var pick = sqzWant || squeezerNow(), cards = {}, close = null;
+    function choose(v) { var k; pick = v; for (k in cards) cards[k].setAttribute('aria-checked', String(k === v)); SS.sfx('squeezer', { kind: v }); }
+    function card(v) {
+      return (cards[v] = h('button', { class: 'sqz-card', type: 'button', role: 'radio', 'aria-checked': String(v === pick), 'aria-label': WHO[v], onclick: function () { choose(v); } }, portrait(v)));
+    }
+    var el = h('div', { class: 'sqz' },
+      h('div', { class: 'sqz-pair', role: 'radiogroup', 'aria-label': 'Your Squeezer' }, card('female'), card('male')),
+      h('p', { class: 'sqz-note' }, 'A look only. You can change it later in Settings.'),
+      h('button', { class: 'btn btn--go btn--lg sqz-go', type: 'button', 'data-autofocus': '', onclick: function () { SS.sfx('click'); sqzWant = pick; if (close) close(); go(); } }, I('play'), 'Start'));
+    var UI = SS.UI;
+    if (!UI || !UI.openModal) { sqzWant = pick; go(); return; }
+    close = UI.openModal({ id: 'squeezer', title: 'Who Squeezes?', icon: 'people', body: el });
+  }
+  function titleClick(e) {
+    var t = e.target && e.target.closest ? e.target : null, b = t && t.closest('.title-actions .btn'), c = t && t.closest('canvas.lg');
+    if (c) { safe('squeeze the logo', function () { squeezeLogo(c, e); }); return; }
+    if (!b || sqzPass || b.classList.contains('title-how')) return;
+    if (b.classList.contains('title-continue')) { sqzWant = null; return; }     // Continue keeps the saved Squeezer
+    e.stopPropagation(); e.preventDefault();
+    SS.sfx('click');
+    chooseSqueezer(function () {
+      var again = document.querySelector('#title .title-actions .btn:not(.title-continue):not(.title-how)');
+      if (!again) return;
+      sqzPass = true; try { again.click(); } finally { sqzPass = false; }       // on to ui.js's own New Game (which asks before replacing a save)
+    });
+  }
+  /** tapping Squeezy: a squish, a spray of juice */
+  function squeezeLogo(c, e) {
+    var r = c.getBoundingClientRect(), L = SS.LOGO && SS.LOGO.lemon ? SS.LOGO.lemon(c) : null, k, x, y, FX = SS.FX, cv = document.getElementById('fx'), f;
+    if (!L || !c.width || !r.width) return;
+    k = Math.min(r.width / c.width, r.height / c.height);                       // the picture is fitted inside its box (object-fit: contain)
+    x = r.left + r.width / 2 + (L[0] - 0.5) * c.width * k; y = r.top + r.height / 2 + (L[1] - 0.5) * c.height * k;
+    if (Math.abs(e.clientX - x) > L[2] * c.width * k || Math.abs(e.clientY - y) > L[2] * c.width * k * 0.8) return;
+    if (c.getAnimations && c.getAnimations().length) return;
+    SS.sfx('squish');
+    if (SS.reduced() || !c.animate) return;
+    c.animate(SQUISH, { duration: 560, easing: 'ease-out' });
+    f = cv && cv.getBoundingClientRect();
+    if (FX && FX.burst && f) { FX.burst('drop', x - f.left, y - f.top, { count: 12, power: 1.2 }); FX.burst('slice', x - f.left, y - f.top, { count: 3 }); FX.burst('spark', x - f.left, y - f.top, { count: 6 }); }
+  }
+  function titleCase(acts) {
+    var n = acts.querySelectorAll('.btn'), i, j, k;
+    for (i = 0; i < n.length; i++) for (j = 0; j < n[i].childNodes.length; j++) { k = n[i].childNodes[j]; if (k.nodeType === 3 && TCASE[k.nodeValue]) k.nodeValue = TCASE[k.nodeValue]; }
+  }
+  function titleSetup() {
+    var t = document.getElementById('title'), acts = t && t.querySelector('.title-actions');
+    if (!t) return;
+    if (SS.LOGO && SS.LOGO.paint) safe('paint the logo', function () { SS.LOGO.paint(t); });
+    t.addEventListener('click', titleClick, true);
+    if (acts) { titleCase(acts); if (window.MutationObserver) new MutationObserver(function () { titleCase(acts); }).observe(acts, { childList: true }); }
+    SS.on('phase', function () {                                                // the new game exists now: write the pick into it
+      var st = SS.state;
+      if (!sqzWant || !st || st.phase === 'title') return;
+      if (squeezerNow() !== sqzWant) setSqueezer(sqzWant);
+      sqzWant = null;
+    });
+    SS.on('ui:open', function (p) { if (p && p.name === 'settings') safe('squeezer setting', settingsRow); });
+  }
+  /** Settings: one row, two names */
+  function settingsRow() {
+    var body = document.querySelector('[data-modal="settings"] .set-body'), acts = body && body.querySelector('.set-actions'), bs = {};
+    if (!body || body.querySelector('.sqz-set') || !SS.state) return;
+    function one(v) {
+      return (bs[v] = h('button', { class: 'sqz-opt', type: 'button', 'aria-pressed': String(squeezerNow() === v), onclick: function () {
+        var k; SS.sfx('click');
+        if (squeezerNow() !== v && !setSqueezer(v)) return;
+        for (k in bs) bs[k].setAttribute('aria-pressed', String(k === v));
+      } }, WHO[v]));
+    }
+    body.insertBefore(h('div', { class: 'set-row sqz-set', role: 'group', 'aria-label': 'Squeezer' }, I('people', 'ico--lg'),
+      h('span', { class: 'set-text' }, h('b', null, 'Squeezer'), h('span', { class: 'set-desc' }, 'Who runs the stand. A look only.')),
+      h('span', { class: 'sqz-opts' }, one('female'), one('male'))), acts);
+  }
+
+  /* What this file shares with the screens split out of it (screens-prep.js so far), as SS.Screens.kit.
+   * To share one more helper, add its name here and take it at the top of the other file (var x = K.x).
+   * body and foot join in init(); the other file hangs its own functions on the kit when it loads
+   * (buildPrep, patchPrep, prepIs, dropPrep), and they are only ever called after init(). */
+  var K = {
+    sim: sim, I: I, money: money, int: int, num: num, plural: plural, txt: txt, cls: cls, restart: restart, safe: safe,
+    tinted: tinted, burstAt: burstAt, mixHex: mixHex, dex: dex, boostDef: boostDef, boostDot: boostDot,
+    showSheet: showSheet, navBtn: navBtn, secHead: secHead, shopGlow: shopGlow, truckPrepSlot: truckPrepSlot, open: open, onChange: onChange,
+    body: null, foot: null
+  };
+
   SS.Screens = {
+    kit: K,
     carWash: carWash,
     init: function () {
       sheet = document.getElementById('sheet');
       if (!sheet) return;
       body = sheet.querySelector('.sheet-body') || sheet.appendChild(h('div', { class: 'sheet-body' }));
       foot = sheet.querySelector('.sheet-foot') || sheet.appendChild(h('div', { class: 'sheet-foot' }));
+      K.body = body; K.foot = foot;
       SS.on('phase', onPhase);
       ['cart', 'recipe', 'price', 'cash', 'gift', 'rescue', 'daily:claim', 'upgrade:buy', 'flavor:buy', 'flavor:set', 'location:set', 'location:unlock', 'reputation', 'milestone',
         'dealer:buy', 'boost:on', 'regular:new', 'regular:lost', 'perk:buy', 'franchise:ready', 'chapter', 'legend', 'item:get', 'item:swap', 'item:exchange']
@@ -3066,6 +3137,7 @@
       SS.on('greet', function (p) { safe('welcome back', function () { onGreet(p); }); });
       var legal = document.getElementById('legal-link');
       if (legal) legal.addEventListener('click', function () { open('legal'); });
+      safe('title', titleSetup);
       onPhase();
     },
     open: function (name, opt) { return safe('open ' + name, function () { return open(name, opt); }); },

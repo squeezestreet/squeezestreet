@@ -1,64 +1,83 @@
 /* Squeeze Street — base.css
- * Layout: one full-bleed living scene (canvas) with chunky sticker-style UI floating on top.
+ * Layout: one full-bleed living scene (canvas) with the stand's own stationery floating on top: paper cards, kraft tags,
+ * flat painted card buttons. One light (upper left) and one shadow (plum, hard, falling down and to the right), as in the scene.
  * This file owns tokens, the page frame and the shared components.
- * ui.css and screens.css build on it and must not redefine anything here.
- * Single deliberate look (a sunny cartoon world), so there is no light/dark split.
+ * ui.css, screens.css and prep.css build on it and must not redefine anything here.
+ * Single deliberate look, so there is no light/dark split.
  */
 
-/* Fonts ship with the game (fonts/, SIL Open Font License), so it makes no outside requests. Figtree is one variable file for 500-900. */
-@font-face { font-family: 'Bagel Fat One'; font-style: normal; font-weight: 400; font-display: swap; src: url(../fonts/BagelFatOne-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Bagel Fat One'; font-style: normal; font-weight: 400; font-display: swap; src: url(../fonts/BagelFatOne-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+/* Fonts ship with the game (fonts/, SIL Open Font License, each beside its OFL-<Name>.txt), so it makes no outside requests.
+   Fraunces is ONE static cut (opsz 144, wght 700, SOFT 100, WONK 1) declared for 400-900, so no weight ever makes a faux bold.
+   Patrick Hand is one weight. Figtree is one variable file for 500-900. Latin only for the two new faces: a letter outside it
+   falls to the next family in the stack. */
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(../fonts/Fraunces-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Patrick Hand'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(../fonts/PatrickHand-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* shortcut: the old display family's NAME now loads Fraunces, because canvas text in js/ (fx, vehicles, actors, screens, SS.ART.font) still asks for it by name; delete this line when no js file names it (it costs the single-file build one more copy of the font, about 24 KB). */
+@font-face { font-family: 'Bagel Fat One'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(../fonts/Fraunces-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Figtree'; font-style: normal; font-weight: 500 900; font-display: swap; src: url(../fonts/Figtree-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Figtree'; font-style: normal; font-weight: 500 900; font-display: swap; src: url(../fonts/Figtree-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 :root {
-  /* colour */
-  --ink: #1b1f3b;            /* outlines and text */
-  --ink-soft: #5a5f85;       /* secondary text */
-  --ink-faint: #c9cde6;      /* hairlines, disabled */
-  --paper: #ffffff;
-  --paper-2: #f1f4ff;        /* cool tint for wells */
-  --lemon: #ffd83d;
-  --lemon-deep: #f2ae00;
-  --lemon-pale: #fff4b8;
-  --leaf: #35c977;
-  --leaf-deep: #1c9655;
-  --coral: #ff6257;
-  --coral-deep: #d83a30;
-  --berry: #ff5d8f;
-  --sky: #4cc3f0;
-  --sky-deep: #2487d1;
-  --grape: #7a5cff;
-  --night: #131a3a;          /* page ground behind the canvas */
+  /* colour: "Gouache in Lemon Light" (art bible 2.1 and 2.3). The same values as SS.ART.pal in js/paint.js: tools/check-palette.js
+     fails if one differs. No #000 and no #fff anywhere: paper is the only white, ink the darkest text. */
+  --ink: #3b2c35;            /* text, eyes, lettering */
+  --ink-soft: #5f4b55;       /* secondary text */
+  --ink-faint: #dccdb8;      /* hairlines, disabled */
+  --paper: #fbf4e6;          /* the only white */
+  --paper-2: #f3e6cf;        /* wells, the second sheet */
+  --kraft: #e4cfad;          /* tags, parcels, chips */
+  --lemon: #f5cd55;          /* ours: lemons, the awning, the Squeezers' caps, the Buy button, sunlight */
+  --lemon-deep: #d2941b;     /* the amber every yellow shades to */
+  --lemon-pale: #fbedbb;     /* the sun: veil, haze, the rim on people */
+  --leaf: #8dbb6c;           /* go, open, money in (ink text on it; paper text only on -deep tones) */
+  --leaf-deep: #3f6e39;
+  --coral: #e9765c;          /* warnings, sold out, money out */
+  --coral-deep: #a63d2a;
+  --berry: #dc7391;
+  --sky: #86c2d6;
+  --sky-deep: #2f6a87;
+  --grape: #6a55b0;          /* Dex, deals, the focus ring */
+  --night: #2b2438;          /* page ground behind the canvas and the scrim's base: nothing is darker */
   --good: var(--leaf-deep);
   --bad: var(--coral-deep);
-  /* gold: franchising, Golden Zest and Chapter 2 "Empire" */
-  --gold: #f2c230;
-  --gold-deep: #b07a00;
-  --gold-pale: #fff3c4;
-  --gold-ink: #5a3b00;       /* text on pale gold */
-  --royal: #4b2378;
-  --royal-deep: #24104a;
-  --gold-metal: linear-gradient(160deg, #fff6c9 0%, #ffd94a 24%, #f2ae00 50%, #ffe27a 64%, #d99a00 84%, #ffeaa0 100%);
-  /* soft tints of the palette (SS.ART.tint) for chips, banners, toasts and wells */
-  --leaf-pale: #cdf2dd;
-  --coral-pale: #ffdcda;
-  --sky-pale: #d8f2fc;
-  --grape-pale: #ebe7ff;
-  --berry-pale: #ffe2eb;
-  --off: #e6e8f4;            /* a disabled control's fill */
-  --off-ink: #8b8fad;        /* and its ink */
-  --scrim: rgba(19, 26, 58, .58);   /* the dim behind a card that takes over the screen */
-  /* the scene's materials and lights (the rest of SS.ART.pal) */
-  --wood: #c98f55;
-  --wood-deep: #96633a;
-  --stone: #cfd6c4;
-  --asphalt: #4a4f66;
-  --warm-light: #ffd27a;
-  --cool-shade: #2a3566;
+  /* gold: franchising, Golden Zest and Chapter 2 "Empire". Painted gold leaf: matte, never a metal gradient */
+  --gold: #e0b040;
+  --gold-deep: #8a5d10;
+  --gold-pale: #f7e8bf;
+  --gold-ink: #5b3a2e;       /* text on pale gold (umber) */
+  --royal: #5a4391;
+  --royal-deep: #2e2a5e;     /* indigo */
+  --gold-metal: linear-gradient(#e0b040, #e0b040);   /* flat gold; kept as an image so every background that uses it still parses */
+  /* soft tints of the palette (SS.ART.tint(c, 0.72): toward paper) for chips, banners, toasts and wells */
+  --leaf-pale: #dce4c4;
+  --coral-pale: #f6d1bf;
+  --sky-pale: #dae6e2;
+  --grape-pale: #d2c7d7;
+  --berry-pale: #f2d0ce;
+  --off: #e8dac4;            /* a disabled control's fill */
+  --off-ink: #a19292;        /* and its ink */
+  --scrim: rgba(43, 36, 56, .58);   /* the dim behind a card that takes over the screen (night) */
+  --edge: rgba(59, 44, 53, .34);    /* the interface's pencil edge (ink) */
+  --shade: rgba(70, 52, 96, .24);   /* the interface's one shadow colour: plum, from the scene's violet */
+  /* the scene's materials, lights and pencils (the rest of SS.ART.pal) */
+  --wood: #b98558;
+  --wood-deep: #80543a;
+  --stone: #ebe2d8;
+  --asphalt: #9a90ac;        /* the road is violet-grey, never navy */
+  --warm-light: #ffd98a;     /* every lamp */
+  --cool-shade: #4d4790;     /* every cast and contact shadow */
+  --umber: #5b3a2e;
+  --pencil: #6b5548;         /* hatching in sun */
+  --pencil-cool: #1d5f66;    /* hatching in shade */
+  --indigo: #2e2a5e;         /* the night's own colour */
+  --mustard: #e3b95a;        /* every customer "yellow": lemon is never worn */
+  --lime: #b9cf5c;           /* Sour Sam only */
+  --plum: #7a4a78;           /* Sour Sam only */
 
-  /* type */
-  --font-display: 'Bagel Fat One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
+  /* type: display = headings, big numbers; body = everything read; hand = notes, tags, chalk (never instructions).
+     Body copy is 500, emphasis 700, 800 for the one number that matters in a row. The display face is always its one cut. */
+  --font-display: 'Fraunces', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
   --font-body: 'Figtree', ui-rounded, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-hand: 'Patrick Hand', 'Segoe Print', 'Bradley Hand', cursive;
   --fs-xs: 0.75rem;
   --fs-sm: 0.875rem;
   --fs-md: 1rem;
@@ -67,29 +86,52 @@
   --fs-2xl: 2.25rem;
   --fs-3xl: 3.25rem;
 
-  /* shape */
-  --line: 3px;
+  /* line: three weights only. None (most things); the pencil edge (cards, secondary buttons, inputs);
+     the ring on whatever floats on the painted street (HUD, day bar, banners, toasts, coach bubble, the sheet). One ring per stack. */
+  --line: 1.5px;                     /* border: var(--line) solid var(--edge) */
+  --line-float: 2px;                 /* border: var(--line-float) solid var(--ring) */
+  --ring: rgba(59, 44, 53, .55);     /* ink at 55% */
+  /* shape: the three radii are plain lengths (safe in calc and in corner lists). --r-card is hand-cut and is for panels wider
+     than 120 px only; never put it in calc() or a corner list. */
   --r-sm: 10px;
   --r-md: 16px;
   --r-lg: 24px;
-  --drop: 0 4px 0 var(--ink);
-  --drop-sm: 0 3px 0 var(--ink);
-  --drop-lg: 0 7px 0 var(--ink);
-  /* the one soft highlight and the one soft shade a sticker form gets: the light comes from above */
-  --sheen: linear-gradient(180deg, rgba(255, 255, 255, .36) 0%, rgba(255, 255, 255, 0) 46%, rgba(27, 31, 59, 0) 60%, rgba(27, 31, 59, .1) 100%);
+  --r-card: 22px 27px 24px 29px / 27px 22px 29px 24px;
+  /* shadow: ONE hard block of --shade falling down and to the right. Never blurred, never ink, never two levels on one thing.
+     sm = chips, steppers; base = cards, buttons, HUD, day bar; lg = the sheet, modals, the results card.
+     A thing with thickness adds a lip in its own -deep tone in front of the block:
+       box-shadow: 0 2px 0 var(--lip), var(--drop);      (set --lip on the element; paper's lip is the default) */
+  --drop-sm: 2px 3px 0 var(--shade);
+  --drop: 3px 5px 0 var(--shade);
+  --drop-lg: 5px 8px 0 var(--shade);
+  --lip: var(--ink-faint);
+  /* sheen: the flat paper edge a painted card shows on its top and left. Never a ramp, never a dome.
+     A painted button wears it as its top and left border (colour --sheen-c). --sheen-in is the same edge for box-shadow, on
+     a thing with no border. --sheen is the same edge as two flat background layers, for the older rules written as
+     `background: var(--sheen), <colour>`. */
+  --sheen-c: rgba(251, 244, 230, .5);
+  --sheen-in: inset 1.5px 1.5px 0 var(--sheen-c);
+  --sheen: linear-gradient(var(--sheen-c), var(--sheen-c)) 0 0 / 100% 2px no-repeat, linear-gradient(var(--sheen-c), var(--sheen-c)) 0 0 / 2px 100% no-repeat;
+  /* paper grain: --paper-tex is set once at boot from SS.Paint.paperURL() (the scene's own paper, an opaque --paper tile,
+     so only --paper surfaces take it). Until it is set, paper is flat. It never moves and never scales.
+     Paper surfaces read --paper-bg, never the tile itself: the tile under a flat half-coat of paper, so a panel's tooth is
+     half the scene's (it lies behind text and has to stay a quiet passage). */
+  --paper-bg: linear-gradient(rgba(251, 244, 230, .5), rgba(251, 244, 230, .5)), var(--paper-tex, none);
+  --paper-size: 192px 192px;
   --focus: 3px solid var(--grape);
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 40px;
 
   --hud-h: 60px;
   --hud-top: max(10px, env(safe-area-inset-top, 0px));   /* clears the notch / Dynamic Island in fullscreen */
   --gutter-l: max(16px, env(safe-area-inset-left, 0px));
   --gutter-r: max(16px, env(safe-area-inset-right, 0px));
-  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --spring: cubic-bezier(.3, 1.25, .6, 1);   /* about 3% over: only for a thing the player just caused */
   --swift: cubic-bezier(.2, .8, .2, 1);
-  /* motion (SS.ART.time): a press, most transitions, screens and big reveals. Things arrive easing out and leave easing in. */
-  --t-ui: .12s;
-  --t-base: .22s;
-  --t-slow: .42s;
+  /* motion (SS.ART.time): a press, most transitions, screens and big reveals. Things arrive easing out and leave easing in;
+     leaving takes about 60% of arriving. Transform and opacity only over the canvas. */
+  --t-ui: .14s;
+  --t-base: .26s;
+  --t-slow: .5s;
   --ease-out: var(--swift);
   --ease-in: cubic-bezier(.5, 0, .9, .4);
 
@@ -105,8 +147,8 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
+  font-weight: 500;
+  line-height: 1.4;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -135,33 +177,33 @@ button { cursor: pointer; }
 
 /* The phase panel. Narrow screens: bottom sheet. Wide screens: docked on the right.
    data-mode="center" is a centred card (results). Put scrolling content in .sheet-body
-   and an always-visible action row in .sheet-foot. */
+   and an always-visible action row in .sheet-foot.
+   It floats on the street, so it is opaque paper with the ring. render.js measures this box: do not move it. */
 #sheet {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
   max-height: 64%;
   display: flex; flex-direction: column;
-  background: var(--paper);
-  border: var(--line) solid var(--ink); border-bottom: 0;
+  background-color: var(--paper); background-image: var(--paper-bg); background-size: var(--paper-size);
+  border: var(--line-float) solid var(--ring); border-bottom: 0;
   border-radius: var(--r-lg) var(--r-lg) 0 0;
-  box-shadow: 0 -6px 0 rgba(19, 26, 58, .18);
   overflow: hidden;
 }
 #sheet[data-mode="center"] {
   top: calc(var(--hud-top) + var(--hud-h) + 12px); bottom: 12px; max-height: none;
   left: var(--gutter-l); right: var(--gutter-r);
   width: auto; max-width: 780px; margin-inline: auto;
-  border-bottom: var(--line) solid var(--ink); border-radius: var(--r-lg);
+  border-bottom: var(--line-float) solid var(--ring); border-radius: var(--r-card);
   box-shadow: var(--drop-lg);
 }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s4); padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
-.sheet-foot { flex: 0 0 auto; padding: var(--s3) var(--gutter-r) max(var(--s3), env(safe-area-inset-bottom, 0px)) var(--gutter-l); border-top: var(--line) solid var(--ink); background: var(--paper-2); display: flex; gap: var(--s3); align-items: center; }
+.sheet-foot { flex: 0 0 auto; padding: var(--s3) var(--gutter-r) max(var(--s3), env(safe-area-inset-bottom, 0px)) var(--gutter-l); border-top: var(--line) solid var(--edge); background: var(--paper-2); display: flex; gap: var(--s3); align-items: center; }
 #sheet[data-mode="center"] .sheet-body, #sheet[data-mode="center"] .sheet-foot { padding-left: var(--s4); padding-right: var(--s4); }
 
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
   #sheet[data-mode="dock"] {
     top: calc(var(--hud-top) + var(--hud-h) + 12px); bottom: 16px; left: auto; right: var(--gutter-r);
     width: min(460px, 40%); max-height: none;
-    border-bottom: var(--line) solid var(--ink); border-radius: var(--r-lg);
+    border-bottom: var(--line-float) solid var(--ring); border-radius: var(--r-card);
     box-shadow: var(--drop-lg);
   }
   #sheet[data-mode="dock"] .sheet-body, #sheet[data-mode="dock"] .sheet-foot { padding-left: var(--s4); padding-right: var(--s4); }
@@ -179,8 +221,10 @@ button { cursor: pointer; }
 :where(button, a, input, [role="switch"], [role="tab"], [tabindex]):focus-visible { outline: var(--focus); outline-offset: 3px; }
 
 /* ---------- type ---------- */
-.display { font-family: var(--font-display); font-weight: 400; letter-spacing: .01em; line-height: 1.05; text-wrap: balance; }
-.label { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+/* Major headings are written in Title Case in the strings themselves (never by a CSS transform, which would also capitalise "of" and "for"); sentences stay sentences. */
+.display { font-family: var(--font-display); font-weight: 700; letter-spacing: .01em; line-height: 1.1; text-wrap: balance; }
+.hand { font-family: var(--font-hand); font-weight: 400; letter-spacing: .01em; }
+.label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .01em; color: var(--ink-soft); }   /* a quiet eyebrow: no capitals, no tracking */
 .num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
 .muted { color: var(--ink-soft); }
 .good { color: var(--good); }
@@ -192,84 +236,87 @@ button { cursor: pointer; }
 .ico--lg { width: 2em; height: 2em; }
 .ico--xl { width: 3em; height: 3em; }
 
-/* ---------- button ---------- */
+/* ---------- button: a flat painted card. One tube colour, the paper edge top-left, a lip in the colour's -deep tone,
+   the plum block behind. No dome, no ramp, no gloss, never round. A press goes down by the lip and the lip closes. ---------- */
 .btn {
-  --btn-bg: var(--paper); --btn-sheen: var(--sheen);
+  --btn-bg: var(--paper); --lip: var(--ink-faint); --lip-h: 2px; --blk: var(--drop);
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
   min-height: 44px; padding: 8px 16px;
-  font-weight: 800; font-size: var(--fs-md); line-height: 1.1; text-align: center; white-space: nowrap;
-  background: var(--btn-sheen), var(--btn-bg); color: var(--ink);
-  border: var(--line) solid var(--ink); border-radius: var(--r-md);
-  box-shadow: var(--drop);
+  font-weight: 700; font-size: var(--fs-md); line-height: 1.1; text-align: center; white-space: nowrap;
+  background: var(--btn-bg); color: var(--ink);
+  border: var(--line) solid var(--edge); border-radius: 12px;
+  box-shadow: 0 var(--lip-h) 0 var(--lip), var(--blk);
   transform: translateY(0);
-  transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), filter .15s;
+  transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), background-color var(--t-ui);
 }
 /* a lift under the pointer only: on a touch screen :hover sticks to the last button tapped */
 @media (hover: hover) {
-  .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 0 var(--ink); filter: brightness(1.04); }
+  .btn:hover { --lip-h: 3px; --blk: 3px 6px 0 var(--shade); transform: translateY(-1px); }
+  .btn--lg:hover { --lip-h: 4px; --blk: 5px 9px 0 var(--shade); }
   .btn--ghost:hover { --btn-bg: var(--paper-2); box-shadow: none; transform: none; }
-  .btn--lg:hover { box-shadow: 0 9px 0 var(--ink); }
 }
-.btn:active, .btn.is-pressed { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); filter: none; }
+.btn:active, .btn.is-pressed { --lip-h: 0px; --blk: 1px 1px 0 var(--shade); transform: translateY(2px); }
 .btn:focus-visible, .stepper-btn:focus-visible, .range:focus-visible { outline: var(--focus); outline-offset: 3px; }
-.btn[disabled], .btn[aria-disabled="true"] { --btn-bg: var(--off); --btn-sheen: none; color: var(--off-ink); border-color: var(--off-ink); box-shadow: 0 4px 0 var(--off-ink); cursor: not-allowed; transform: none; filter: none; }
-.btn--primary { --btn-bg: var(--lemon); }
-.btn--go { --btn-bg: var(--leaf); color: #06311a; }
-.btn--danger { --btn-bg: var(--coral); color: #fff; }
-.btn--sky { --btn-bg: var(--sky); }
-/* real gold: a metal gradient with a glint that sweeps across now and then */
-.btn--gold { --btn-bg: var(--gold-metal); --btn-sheen: none; position: relative; overflow: hidden; isolation: isolate; text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
-.btn--gold::after { content: ''; position: absolute; z-index: -1; top: -30%; bottom: -30%; left: -60px; width: 34px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .9), rgba(255, 255, 255, 0)); transform: translateX(0) skewX(-20deg); animation: gold-sheen 3.6s ease-in-out .8s infinite; pointer-events: none; }
-.btn--gold[aria-disabled="true"]::after, .btn--gold[disabled]::after { display: none; }
-@keyframes gold-sheen { 0%, 62% { transform: translateX(0) skewX(-20deg); } 100% { transform: translateX(900px) skewX(-20deg); } }
-/* gold lettering: the metal's light bands drift across the letters (background-size wider than the text) */
-@keyframes gold-flow { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }
-.btn--ghost { --btn-bg: transparent; --btn-sheen: none; box-shadow: none; border-color: transparent; }
+/* cannot press now: faded paper, no lip, no block. The reason is always written nearby. */
+.btn[disabled], .btn[aria-disabled="true"] { --btn-bg: var(--off); color: var(--off-ink); border-color: transparent; box-shadow: none; cursor: not-allowed; transform: none; }
+/* a painted button has no line: only the paper one above keeps the pencil edge. Its border is the sheen instead, the flat paper
+   edge on the top and left, and clear on the other two sides (so every size stays the same) */
+.btn--primary, .btn--go, .btn--danger, .btn--sky, .btn--gold { border-color: var(--sheen-c) transparent transparent var(--sheen-c); }
+.btn--primary { --btn-bg: var(--lemon); --lip: var(--lemon-deep); }
+.btn--go { --btn-bg: var(--leaf); --lip: var(--leaf-deep); }                /* ink text on leaf (5.9:1); paper text only on -deep tones */
+.btn--danger { --btn-bg: var(--coral); --lip: var(--coral-deep); }          /* ink text on coral (4.5:1) */
+.btn--sky { --btn-bg: var(--sky); --lip: var(--sky-deep); }
+.btn--gold { --btn-bg: var(--gold); --lip: var(--gold-deep); position: relative; }   /* painted gold leaf: flat, nothing sweeps across it */
+@keyframes gold-flow { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }   /* screens.css still names it */
+.btn--ghost { --btn-bg: transparent; box-shadow: none; border-color: transparent; text-decoration: underline; text-decoration-color: var(--edge); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 .btn--sm { min-height: 36px; padding: 5px 12px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
-.btn--lg { min-height: 56px; padding: 12px 24px; font-family: var(--font-display); font-weight: 400; font-size: var(--fs-lg); letter-spacing: .02em; border-radius: 20px; box-shadow: var(--drop-lg); }
-.btn--lg:active { transform: translateY(7px); box-shadow: 0 0 0 var(--ink); }
+.btn--lg { --lip-h: 3px; --blk: var(--drop-lg); min-height: 56px; padding: 12px 24px; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); letter-spacing: .01em; border-radius: 14px; }
+.btn--lg:active, .btn--lg.is-pressed { --lip-h: 0px; --blk: 2px 2px 0 var(--shade); transform: translateY(3px); }
 .btn--icon { width: 44px; min-width: 44px; padding: 0; }
 .btn--icon.btn--sm { width: 36px; min-width: 36px; }
 .btn--block { display: flex; width: 100%; }
 
-/* ---------- surfaces ---------- */
-.panel { background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); }
-.well { background: var(--paper-2); border: 2px solid var(--ink-faint); border-radius: var(--r-md); }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; min-height: 28px; font-size: var(--fs-sm); font-weight: 800; white-space: nowrap; background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; }
+/* ---------- surfaces: at most two levels, a panel and the cards or wells inside it. A panel's children have no ring. ---------- */
+.panel { background-color: var(--paper); background-image: var(--paper-bg); background-size: var(--paper-size); border: var(--line) solid var(--edge); border-radius: var(--r-md); box-shadow: var(--drop); }
+.well { background: var(--paper-2); border: 2px solid transparent; border-radius: var(--r-md); box-shadow: inset 1.5px 1.5px 0 var(--shade); }   /* pressed into the page: its top-left rim throws the shade inward */
+/* a chip is a kraft paper tag: no ring (the clear border only keeps its old size), the small block behind */
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; min-height: 28px; font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; color: var(--ink); background: var(--kraft); border: 2px solid transparent; border-radius: 7px; box-shadow: var(--drop-sm); }
 .chip--lemon { background: var(--lemon); }
-.chip--good { background: var(--leaf-pale); }
-.chip--bad { background: var(--coral-pale); }
-.chip--sky { background: var(--sky-pale); }
-.chip--gold { background: var(--gold-metal); }
+.chip--good { background: var(--leaf-pale); color: var(--leaf-deep); }
+.chip--bad { background: var(--coral-pale); color: color-mix(in srgb, var(--coral-deep) 78%, var(--ink)); }   /* coral-deep alone is 4.45:1 on this tint */
+.chip--sky { background: var(--sky-pale); color: var(--sky-deep); }
+.chip--gold { background: var(--gold); color: var(--gold-ink); }
 
-/* ---------- tabs: <div class="tabs" role="tablist"><button class="tab is-on" role="tab">…</button></div> ---------- */
+/* ---------- tabs: index-card dividers. <div class="tabs" role="tablist"><button class="tab is-on" role="tab">…</button></div>
+   The chosen one is the card in front: paper, a lemon top edge, its block. The others are faded card, 2 px lower. No ring on either. ---------- */
 .tabs { display: flex; gap: var(--s2); }
-.tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 14px; font-weight: 800; color: var(--ink); background: var(--sheen), var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-md); box-shadow: var(--drop); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), background-color .15s; }
-.tab.is-on, .tab[aria-selected="true"] { background: var(--sheen), var(--lemon); transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
+.tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 14px; font-weight: 700; color: var(--ink-soft); background: var(--off); border: var(--line) solid transparent; border-radius: 12px 12px 5px 5px; transform: translateY(2px); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), background-color var(--t-ui), color var(--t-ui); }
+.tab.is-on, .tab[aria-selected="true"] { color: var(--ink); background: var(--paper); transform: translateY(0); box-shadow: inset 0 3px 0 var(--lemon), var(--drop-sm); }
+@media (hover: hover) { .tab:hover { color: var(--ink); } }
 
-/* ---------- stepper (built by SS.stepper) ---------- */
+/* ---------- stepper (built by SS.stepper): two small painted cards and the number between them in the display face ---------- */
 .stepper { display: inline-flex; align-items: center; gap: 6px; }
 /* manipulation, not none: a thumb swipe that starts on a button still scrolls the sheet (the browser then cancels the press) */
-.stepper-btn { position: relative; width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; font-family: var(--font-display); font-size: 1.4rem; line-height: 1; background: var(--sheen), var(--lemon); border: var(--line) solid var(--ink); border-radius: 12px; box-shadow: var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); touch-action: manipulation; }
+.stepper-btn { position: relative; width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; font-family: var(--font-body); font-weight: 800; font-size: 1.5rem; line-height: 1; color: var(--ink); background: var(--lemon); border: var(--line) solid transparent; border-top-color: var(--sheen-c); border-left-color: var(--sheen-c); border-radius: 13px; box-shadow: 0 2px 0 var(--lemon-deep), var(--drop-sm); transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); touch-action: manipulation; }
 .stepper-btn::after { content: ''; position: absolute; inset: -4px; }   /* 48 x 48 touch target */
-.stepper-btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
-.stepper-btn[disabled] { background: var(--off); color: var(--off-ink); border-color: var(--off-ink); box-shadow: 0 3px 0 var(--off-ink); cursor: not-allowed; transform: none; }
-.stepper-val { min-width: 3.2ch; text-align: center; font-weight: 900; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.stepper-btn:active { transform: translateY(2px); box-shadow: 0 0 0 var(--lemon-deep), 1px 1px 0 var(--shade); }
+.stepper-btn[disabled] { background: var(--off); color: var(--off-ink); border-color: transparent; box-shadow: none; cursor: not-allowed; transform: none; }
+.stepper-val { min-width: 3.2ch; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); line-height: 1.1; font-variant-numeric: tabular-nums lining-nums; }
 .stepper-val.bump { animation: ss-bump var(--t-base) var(--ease-out); }
 
-/* ---------- range ---------- */
+/* ---------- range: a pencil-ruled track and a painted thumb ---------- */
 .range { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
-.range::-webkit-slider-runnable-track { height: 12px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 999px; }
-.range::-moz-range-track { height: 6px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 999px; }
-.range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; background: var(--sheen), var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: var(--drop-sm); }
-.range::-moz-range-thumb { width: 22px; height: 22px; background: var(--lemon); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
+.range::-webkit-slider-runnable-track { height: 12px; background: var(--paper-2); border: var(--line) solid var(--edge); border-radius: 999px; }
+.range::-moz-range-track { height: 6px; background: var(--paper-2); border: var(--line) solid var(--edge); border-radius: 999px; }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -9.5px; background: var(--lemon); border: var(--line) solid var(--edge); border-radius: 50%; box-shadow: 0 2px 0 var(--lemon-deep), var(--drop-sm); }
+.range::-moz-range-thumb { width: 22px; height: 22px; background: var(--lemon); border: var(--line) solid var(--edge); border-radius: 50%; box-shadow: 0 2px 0 var(--lemon-deep), var(--drop-sm); }
 .range::-webkit-slider-thumb { transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
-.range:active::-webkit-slider-thumb { transform: translateY(2px) scale(1.08); box-shadow: 0 1px 0 var(--ink); }
-.range:active::-moz-range-thumb { transform: scale(1.08); }
+.range:active::-webkit-slider-thumb { transform: translateY(2px); box-shadow: 0 0 0 var(--lemon-deep), 1px 1px 0 var(--shade); }
+.range:active::-moz-range-thumb { transform: translateY(2px); }
 
-/* ---------- meter: <div class="meter" style="--v:.6"><i></i></div> ---------- */
-.meter { position: relative; height: 14px; background: var(--paper-2); border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
-.meter > i { position: absolute; inset: 0; width: calc(var(--v, 0) * 100%); background: var(--meter-fill, var(--leaf)); border-right: 2px solid var(--ink); border-radius: 999px 0 0 999px; transition: width .5s var(--swift); }
+/* ---------- meter: <div class="meter" style="--v:.6"><i></i></div>  a ruled track, a flat painted fill, no ring ---------- */
+.meter { position: relative; height: 14px; background: var(--paper-2); border-radius: 999px; box-shadow: inset 0 1.5px 0 var(--shade); overflow: hidden; }
+.meter > i { position: absolute; inset: 0; width: calc(var(--v, 0) * 100%); background: var(--meter-fill, var(--leaf)); border-radius: 999px; transition: width .5s var(--swift); }
 
 /* ---------- stars (built by SS.starsHTML) ---------- */
 .stars { position: relative; display: inline-flex; white-space: nowrap; line-height: 1; vertical-align: middle; }
@@ -277,20 +324,21 @@ button { cursor: pointer; }
 .stars-on { position: absolute; left: 0; top: 0; display: inline-flex; overflow: hidden; transition: width .6s var(--swift); }
 .stars .ico { width: 1.15em; height: 1.15em; vertical-align: 0; }
 
-/* ---------- shared motion ---------- */
-@keyframes ss-bump { 0% { transform: scale(1); } 40% { transform: scale(1.28); } 100% { transform: scale(1); } }
-@keyframes ss-pop-in { 0% { opacity: 0; transform: scale(.7); } 60% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
-@keyframes ss-rise { 0% { opacity: 0; transform: translateY(22px); } 100% { opacity: 1; transform: translateY(0); } }
-@keyframes ss-drop { 0% { opacity: 0; transform: translateY(-22px); } 100% { opacity: 1; transform: translateY(0); } }
-@keyframes ss-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-5deg); } 75% { transform: rotate(5deg); } }
-@keyframes ss-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
-@keyframes ss-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
-@keyframes ss-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+/* ---------- shared motion: small and soft. A card arrives like a card laid on a table; nothing pops from nothing.
+   Ambient loops (pulse, float, wiggle) move 2 px or 1.5 degrees at most; a screen shows two of them at most. ---------- */
+@keyframes ss-bump { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes ss-pop-in { 0% { opacity: 0; transform: translateY(10px) rotate(-.5deg); } 100% { opacity: 1; transform: translateY(0) rotate(0); } }
+@keyframes ss-rise { 0% { opacity: 0; transform: translateY(12px); } 100% { opacity: 1; transform: translateY(0); } }
+@keyframes ss-drop { 0% { opacity: 0; transform: translateY(-12px); } 100% { opacity: 1; transform: translateY(0); } }
+@keyframes ss-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-1.5deg); } 75% { transform: rotate(1.5deg); } }
+@keyframes ss-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+@keyframes ss-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+@keyframes ss-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes ss-spin { to { transform: rotate(360deg); } }
 @keyframes ss-fade-in { from { opacity: 0; } }
 /* the goodbye every shell piece shares: ui.js adds .is-out, then hides it (see show() there) */
-@keyframes ss-out { to { opacity: 0; transform: translateY(6px) scale(.97); } }
-@keyframes ss-out-up { to { opacity: 0; transform: translateY(-8px) scale(.97); } }
+@keyframes ss-out { to { opacity: 0; transform: translateY(6px); } }
+@keyframes ss-out-up { to { opacity: 0; transform: translateY(-8px); } }
 
 /* Tone everything down when asked. #game gets .reduced from the setting too. */
 @media (prefers-reduced-motion: reduce) {

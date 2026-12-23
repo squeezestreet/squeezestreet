@@ -49,6 +49,8 @@
     if (hit.type === 'dealer') pressDex = true;
     else if (st.phase !== 'day') return;
     else if (hit.type === 'tip') SS.Sim.collectTip(hit.id);
+    else if (hit.type === 'snatcher') SS.Sim.tapSnatcher(hit.id);   // one tap shoos it (after the grab the loot comes back)
+    else if (hit.type === 'dog') SS.emit('dog:pet', {});              // art and sound only: it changes no odds
     else if (hit.type === 'stand' && !SS.Sim.tapStand()) {   // nothing to squeeze: a softer squish, so a tap is never silent
       if (SS.Actors.poke) SS.Actors.poke();
       SS.sfx('squish', { gain: 0.4, pitch: 0.75 });
@@ -92,6 +94,8 @@
   }
 
   function boot() {
+    // paper surfaces of the page take the scene's own grain (css/base.css reads --paper-tex; flat paper if this fails)
+    try { document.documentElement.style.setProperty('--paper-tex', 'url(' + SS.Paint.paperURL(192 * Math.min(2, Math.round(window.devicePixelRatio || 1))) + ')'); } catch (e) { console.error('[SS] paper grain failed', e); }
     tryInit('Render', SS.Render);
     tryInit('Sim', SS.Sim);
     document.getElementById('game').classList.toggle('reduced', SS.reduced());   // Render.init ran before Sim loaded the saved settings

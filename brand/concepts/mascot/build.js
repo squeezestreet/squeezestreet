@@ -21,7 +21,7 @@ const OUT = __dirname;
 
 /* one palette and one lemon for the game and the brand: js/core.js (SS.ART.pal) and js/mascot.js (the model sheet) */
 globalThis.window = globalThis;
-require(path.join(ROOT, 'js', 'core.js')); require(path.join(ROOT, 'js', 'mascot.js'));
+require(path.join(ROOT, 'js', 'core.js')); require(path.join(ROOT, 'js', 'paint.js')); require(path.join(ROOT, 'js', 'mascot.js'));
 const ART = globalThis.SS.ART, P = ART.pal, MASCOT = globalThis.SS.Mascot;
 const C = {
   ink: P.ink, lemon: P.lemon, lemonDeep: P.lemonDeep, lemonPale: P.lemonPale, cream: ART.tint(P.lemonPale, 0.8), creamDeep: ART.mix(P.inkFaint, P.lemonPale, 0.3),
