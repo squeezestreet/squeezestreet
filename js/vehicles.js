@@ -11,15 +11,19 @@
  *   SS.Vehicles.update / draw (called by render.js between the actors and the front props): the truck parked by the
  *       stand at home, its departure and return, and Mom's grocery run.
  */
+/* Painted in the look of Maple Street (SS.Paint): every built thing is baked once into a sprite (its shapes of opaque paint,
+ * their brushed edges, the tooth), keyed by its look and the size it is drawn at, re-lit by the hour with Paint.tone, and
+ * blitted each frame. What moves (wheels, awning, toppers, doors, people, lamps) is a sprite under a transform or a plain
+ * cut fill. No outline anywhere, no font on the truck, no gradient made in a frame. */
 (function () {
   'use strict';
-  var SS = window.SS, W = SS.W, DATA = SS.DATA, ART = SS.ART, PAL = ART.pal, INK = ART.ink, TAU = Math.PI * 2;
-  var mix = ART.mix, tint = ART.tint, shade = ART.shade, clamp = SS.clamp, lerp = SS.lerp, hash = SS.hash;
-  var FONT = '"Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif', BODY_FONT = 'Figtree, system-ui, sans-serif';
-  // materials: the same tyre, metal and glass on the truck, the car and the postcards
-  var TYRE = mix(INK, PAL.asphalt, 0.35), TREAD = mix(INK, PAL.asphalt, 0.95), WELL = mix(INK, PAL.coolShade, 0.25), METAL = PAL.inkFaint, METAL_LO = shade(PAL.inkFaint, 0.5);
-  var GLASS = tint(PAL.sky, 0.62), GLASS_NIGHT = mix(PAL.coolShade, PAL.sky, 0.22), CABIN = mix(PAL.coolShade, PAL.grape, 0.18), LAMP = '#fff1bf', SMOKE = mix(PAL.paper2, PAL.inkFaint, 0.9);
-  var HI = 'rgba(255,255,255,.42)', HI_WARM = 'rgba(255,232,186,.5)', SHADE = 'rgba(27,31,59,.16)';
+  var SS = window.SS, W = SS.W, DATA = SS.DATA, ART = SS.ART, PAL = ART.pal, PIG = ART.pig, P = SS.Paint, H = P.H, TAU = Math.PI * 2;
+  var mix = ART.mix, tint = ART.tint, clamp = SS.clamp, lerp = SS.lerp, hash = SS.hash;
+  var PAPER = PAL.paper, ST = ART.tones('stone'), CE = ART.tones('cobalt'), WO = ART.tones('wood'), DARK = ART.tones('shade')[2], VIOLET = PAL.coolShade, UNDER = PIG.ochre.c;
+  // materials: the same tyre, metal and glass as the cars of Maple Street (backdrops-kit.js)
+  var TYRE = mix(PAL.umber, PAL.indigo, 0.5), METAL = ST[1], METAL_LO = mix(ST[1], PAL.indigo, 0.4), CABIN = DARK, LAMP = PAL.warmLight, SMOKE = mix(PAL.paper2, PAL.asphalt, 0.35);
+  var SLATE = mix(PIG.viridian.d, PAL.indigo, 0.45), PAPER_SH = mix(PAPER, PIG.shade.c, 0.5), GOLD_SH = mix(PAL.gold, PAL.goldDeep, 0.55);
+  var SHEEN = ART.alpha(PAPER, 0.3), GLINT = ART.alpha(PAPER, 0.6);
 
   /* ------------------------------------------------------------------ drawing kit (world units) */
   function rr(ctx, x, y, w, h, r) {
@@ -27,13 +31,71 @@
     ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
-  function ink(ctx, fill, lw) { if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.strokeStyle = INK; ctx.lineWidth = lw || 3; ctx.stroke(); }
-  function box(ctx, x, y, w, h, r, fill, lw) { rr(ctx, x, y, w, h, r); ink(ctx, fill, lw); }
-  function circ(ctx, x, y, r, fill, lw) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); if (lw === 0) { ctx.fillStyle = fill; ctx.fill(); } else ink(ctx, fill, lw); }
+  function fr(ctx, x, y, w, h, r, col) { rr(ctx, x, y, w, h, r); ctx.fillStyle = col; ctx.fill(); }
+  function rect(ctx, x, y, w, h, col) { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); }
+  function poly(ctx, p, col) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); for (var i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); if (col) { ctx.fillStyle = col; ctx.fill(); } }
+  function disc(ctx, x, y, r, col) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = col; ctx.fill(); }
   function line(ctx, x1, y1, x2, y2, col, lw) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke(); }
   function lum(hex) { var n = parseInt(hex.slice(1, 7), 16); return (0.3 * (n >> 16 & 255) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255)) / 255; }
+  /** a rectangle cut by hand: every corner up to j / 2 off (a plain crisp fill: metal, frames, lamps) */
+  function quad(g, x, y, w, h, c, sd, j) {
+    j = j == null ? 0.6 : j; g.fillStyle = c; g.beginPath();
+    g.moveTo(x + (H(sd, 1) - 0.5) * j, y + (H(sd, 2) - 0.5) * j); g.lineTo(x + w + (H(sd, 3) - 0.5) * j, y + (H(sd, 4) - 0.5) * j);
+    g.lineTo(x + w + (H(sd, 5) - 0.5) * j, y + h + (H(sd, 6) - 0.5) * j); g.lineTo(x + (H(sd, 7) - 0.5) * j, y + h + (H(sd, 8) - 0.5) * j); g.fill();
+  }
+  /** BAKE. a cut shape: plain paint, a clean edge, the hand's wobble */
+  function cut(g, pts, col, sd, amp) { return P.paint(g, pts, col, { seed: sd, ragPx: 0, amp: amp == null ? 0.5 : amp, tracks: 0 }); }
+  /** a customisation colour as a tube of gouache: white is paper, the darkest is ink, the rest lose their neon */
+  var gouM = {};
+  function gou(c) {
+    var s = String(c || '').toLowerCase(), l;
+    if (gouM[s]) return gouM[s];
+    if (!/^#[0-9a-f]{6}$/.test(s)) return PAPER;
+    l = lum(s);
+    return (gouM[s] = l > 0.93 ? PAPER : l < 0.2 ? PAL.ink : mix(s, PAL.kraft, 0.22));
+  }
+
+  /* ---- the sprite bank: bake once, blit per frame ---- */
+  var bank = {}, bankN = 0, LP = null, SC = 0, tlM = {}, tlK = '';
+  function scaleOf(ctx) { var m = ctx.getTransform(); return Math.sqrt(m.a * m.a + m.b * m.b) || 1; }
+  /** a live colour under the hour's light (the baked sprites get the same from Paint.tone) */
+  function tl(c) {
+    if (!LP || !LP.mul) return c;
+    if (tlK !== LP.key) { tlM = {}; tlK = LP.key; }
+    var v = tlM[c], a, b;
+    if (v) return v;
+    a = parseInt(c.slice(1, 7), 16); b = parseInt(LP.mul.slice(1, 7), 16);
+    v = '#' + (0x1000000 + (((a >> 16) * (b >> 16) / 255) << 16) + ((((a >> 8) & 255) * ((b >> 8) & 255) / 255) << 8) + (((a & 255) * (b & 255) / 255) | 0)).toString(16).slice(1);
+    if (LP.liftA > 0) v = mix(v, LP.lift, LP.liftA);
+    return (tlM[c] = v);
+  }
+  /** the picture `fn(g)` paints in the box (x0, y0, w, h) of the caller's units, drawn there: baked the first time it is
+      asked for at this size, toned for the light LP when that changes */
+  function spr(ctx, key, x0, y0, w, h, fn) {
+    var q = clamp(Math.ceil((SC || scaleOf(ctx)) * 8) / 8, 0.25, 4), k = key + '@' + q, e = bank[k], g, keep = LP, dpr = (SS.view && SS.view.dpr) || 1, src;
+    if (!e) {
+      if (++bankN > 72) { for (g in bank) { bank[g].c.width = 0; if (bank[g].t) bank[g].t.width = 0; } bank = {}; bankN = 1; }
+      e = bank[k] = { c: document.createElement('canvas'), t: null, tk: '' };
+      e.c.width = Math.ceil(w * q); e.c.height = Math.ceil(h * q);
+      g = e.c.getContext('2d'); g.setTransform(q, 0, 0, q, -x0 * q, -y0 * q); g.lineJoin = g.lineCap = 'round';
+      LP = null; P.begin(g, q, x0, dpr);
+      try { fn(g); P.tooth(g, 0.42); } finally { P.end(); LP = keep; }
+    }
+    src = e.c;
+    if (LP && (LP.mul || LP.liftA > 0)) {
+      if (e.tk !== LP.key) {
+        if (!e.t) { e.t = document.createElement('canvas'); e.t.width = e.c.width; e.t.height = e.c.height; }
+        g = e.t.getContext('2d'); P.begin(g, q, x0, dpr);
+        try { P.tone(g, e.c, LP, 1); } finally { P.end(); }
+        e.tk = LP.key;
+      }
+      src = e.t;
+    }
+    ctx.drawImage(src, x0, y0, e.c.width / q, e.c.height / q);
+  }
+
   var sprites = {};
-  /** a soft round sprite, painted once per colour (never shadowBlur or a gradient per frame): 'g' a hot-centred glow, 'p' a full puff */
+  /** a soft round dab, painted once per colour (never shadowBlur or a gradient per frame): 'g' a hot-centred light, 'p' a full puff */
   function softSpr(col, kind) {
     var key = kind + col, c = sprites[key], g, gr;
     if (c) return c;
@@ -44,13 +106,11 @@
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     return (sprites[key] = c);
   }
-  /** light added to the scene (lamps, neon, lit windows) */
+  /** lamp light laid on the scene as a dab of warm paint (lamps, neon, lit windows) */
   function glow(ctx, col, x, y, r, a) {
     if (a <= 0.01) return;
-    var op = ctx.globalCompositeOperation, ga = ctx.globalAlpha;
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ga * Math.min(1, a);
-    ctx.drawImage(softSpr(col, 'g'), x - r, y - r, r * 2, r * 2);
-    ctx.globalCompositeOperation = op; ctx.globalAlpha = ga;
+    var ga = ctx.globalAlpha;
+    ctx.globalAlpha = ga * Math.min(1, a); ctx.drawImage(softSpr(col, 'g'), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = ga;
   }
   /** a soft blob of colour (exhaust, spray, colours smeared on a wet road) */
   function puff(ctx, col, x, y, rx, ry, a) {
@@ -59,17 +119,21 @@
     ctx.globalAlpha = ga * Math.min(1, a); ctx.drawImage(softSpr(col, 'p'), x - rx, y - ry, rx * 2, ry * 2); ctx.globalAlpha = ga;
   }
   function heart(ctx, x, y, r, fill) {
-    ctx.beginPath(); ctx.moveTo(x, y + r * 0.9);
-    ctx.bezierCurveTo(x - r * 1.6, y - r * 0.1, x - r * 0.7, y - r * 1.3, x, y - r * 0.45);
-    ctx.bezierCurveTo(x + r * 0.7, y - r * 1.3, x + r * 1.6, y - r * 0.1, x, y + r * 0.9);
-    ctx.closePath(); ink(ctx, fill, 2.5);
-    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.ellipse(x - r * 0.5, y - r * 0.35, r * 0.22, r * 0.14, -0.6, 0, TAU); ctx.fill();
+    var i;
+    for (i = 0; i < 2; i++) {                                         // the deeper tone shows on the lower right only
+      ctx.beginPath(); ctx.moveTo(x + (i ? 0 : 1), y + r * 0.9 + (i ? 0 : 1.2));
+      ctx.bezierCurveTo(x - r * 1.6, y - r * 0.1, x - r * 0.7, y - r * 1.3, x, y - r * 0.45);
+      ctx.bezierCurveTo(x + r * 0.7 + (i ? 0 : 1), y - r * 1.3, x + r * 1.6 + (i ? 0 : 1.4), y - r * 0.1, x + (i ? 0 : 1), y + r * 0.9 + (i ? 0 : 1.2));
+      ctx.closePath(); ctx.fillStyle = i ? fill : ART.rim(fill); ctx.fill();
+    }
+    ctx.fillStyle = ART.alpha(PAPER, 0.7); ctx.beginPath(); ctx.ellipse(x - r * 0.5, y - r * 0.35, r * 0.22, r * 0.14, -0.6, 0, TAU); ctx.fill();
   }
+  /** a slice of lemon: pith, flesh, six pale spokes (plain shapes: it serves the bakes and the live counter alike) */
   function lemonSlice(ctx, x, y, r, rot) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
-    circ(ctx, 0, 0, r, PAL.lemonPale, 2.2); circ(ctx, 0, 0, r * 0.78, PAL.lemon, 0);
-    ctx.strokeStyle = PAL.lemonPale; ctx.lineWidth = Math.max(1, r * 0.12); ctx.beginPath();
-    for (var i = 0; i < 6; i++) { ctx.moveTo(0, 0); ctx.lineTo(Math.cos(i * TAU / 6) * r * 0.74, Math.sin(i * TAU / 6) * r * 0.74); }
+    disc(ctx, 0, 0, r, tl(PAL.lemonPale)); disc(ctx, 0.03 * r, 0.02 * r, r * 0.8, tl(PAL.lemon));
+    ctx.strokeStyle = tl(PAL.lemonPale); ctx.lineWidth = Math.max(1, r * 0.12); ctx.beginPath();
+    for (var i = 0; i < 6; i++) { ctx.moveTo(0, 0); ctx.lineTo(Math.cos(i * TAU / 6 + 0.1 * (i % 2)) * r * 0.76, Math.sin(i * TAU / 6 + 0.1 * (i % 2)) * r * 0.76); }
     ctx.stroke(); ctx.restore();
   }
   /** a damped spring: s {p, v} chases `to` and overshoots a little (suspension, things bolted to a roof) */
@@ -78,43 +142,20 @@
     s.v += ((to - s.p) * k - s.v * c) * dt; s.p += s.v * dt;
     return s.p;
   }
-  /* ---- gold (Chapter 2 rewards): polished gradients made once per context and span, a sweeping glint, twinkles ---- */
-  var AU = [0, '#fff4c4', 0.18, '#ffd94a', 0.44, '#e2a118', 0.5, '#b87406', 0.58, '#f2bd34', 0.8, '#ffe27a', 1, '#c98a12'];
-  var AU_DEEP = [0, '#f8d45c', 0.4, '#d39418', 0.52, '#94570a', 0.64, '#e3a82c', 1, '#9f6208'];
-  var auMaps = typeof WeakMap === 'function' ? new WeakMap() : null;
-  function goldFill(ctx, y0, y1, deep) {
-    var m = auMaps && auMaps.get(ctx), k = y0 + '|' + y1 + (deep ? 'd' : ''), g, st, i;
-    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
-    if (m && (g = m.get(k))) return g;
-    st = deep ? AU_DEEP : AU; g = ctx.createLinearGradient(0, y0, 0, y1);
-    for (i = 0; i < st.length; i += 2) g.addColorStop(st[i], st[i + 1]);
-    if (m) { if (m.size > 60) m.clear(); m.set(k, g); }
-    return g;
-  }
-  // the body is tall: a richer ramp so it stays gold (not cream) at postcard size, the dark band just under the window
-  var AU_BODY = [0, '#ffe36e', 0.1, '#ffd23f', 0.32, '#f0b52a', 0.5, '#d9971a', 0.56, '#a86605', 0.61, '#f0b52a', 0.76, '#ffd95c', 0.88, '#e8a821', 1, '#9f6208'];
-  function goldBody(ctx) {
-    var m = auMaps && auMaps.get(ctx), g, i;
-    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
-    if (m && (g = m.get('body'))) return g;
-    g = ctx.createLinearGradient(0, -212, 0, -36);
-    for (i = 0; i < AU_BODY.length; i += 2) g.addColorStop(AU_BODY[i], AU_BODY[i + 1]);
-    if (m) m.set('body', g);
-    return g;
-  }
-  /** a bright streak sweeping across whatever is clipped, once every `per` seconds */
+  /* ---- gold (Chapter 2 rewards): a sweeping streak of light and twinkles over flat gold paint ---- */
+  /** a pale streak sweeping across whatever is clipped, once every `per` seconds */
   function sweep(ctx, t, red, per, x0, x1, y0, y1, ph) {
     if (red) return;
     var h = y1 - y0, u = ((t + (ph || 0)) % per) / per * 1.7 - 0.35, x = x0 - h + u * (x1 - x0 + h), w = Math.max(10, h * 0.22);
     if (u < 0 || u > 1) return;
     ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.6, y0); ctx.lineTo(x + h * 0.6, y0); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fill();
+    ctx.fillStyle = SHEEN; ctx.fill();
     x += w * 1.35; w *= 0.3;
     ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x + w, y1); ctx.lineTo(x + w + h * 0.6, y0); ctx.lineTo(x + h * 0.6, y0); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,.58)'; ctx.fill();
+    ctx.fillStyle = GLINT; ctx.fill();
   }
   function twinkle(ctx, x, y, r) {
-    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x + r * 0.17, y - r * 0.17, x + r, y); ctx.quadraticCurveTo(x + r * 0.17, y + r * 0.17, x, y + r);
+    ctx.fillStyle = PAPER; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x + r * 0.17, y - r * 0.17, x + r, y); ctx.quadraticCurveTo(x + r * 0.17, y + r * 0.17, x, y + r);
     ctx.quadraticCurveTo(x - r * 0.17, y + r * 0.17, x - r, y); ctx.quadraticCurveTo(x - r * 0.17, y - r * 0.17, x, y - r); ctx.fill();
   }
   /** four-point glints that swell and vanish in turn at fixed spots (pts = [x, y, ...]) */
@@ -122,52 +163,42 @@
     for (var i = 0; i < pts.length; i += 2) {
       var k = red ? (i ? 0 : 0.8) : Math.pow(Math.max(0, Math.sin(t * 1.9 + i * 1.37 + (ph || 0))), 6);
       if (k < 0.05) continue;
-      glow(ctx, '#ffe9a8', pts[i], pts[i + 1], r * 2.4 * k, 0.7 * k);
+      glow(ctx, PAL.goldPale, pts[i], pts[i + 1], r * 2.4 * k, 0.7 * k);
       twinkle(ctx, pts[i], pts[i + 1], r * k);
     }
   }
-  /* Gold flames, hot-rod style: fat licks rooted at the nose, each an S-curved teardrop, white-hot at the root and
-     deepening to orange gold at the tip, overlapping like a real flame decal; the tips curl up and stay clear of the
-     serving window. [root y, tip x, tip y, half-width], drawn back to front. */
-  var LICKS = [[-44, 52, -50, 12], [-68, -46, -80, 20], [-94, 34, -92, 19], [-122, 74, -134, 17], [-150, 118, -166, 13]];
-  function lick(ctx, f, k, hk) {
-    var rx = 206, ry = f[0], dx = (f[1] - rx) * k, dy = (f[2] - ry) * k, h = f[3] * hk;
-    ctx.moveTo(rx, ry - h);
-    ctx.bezierCurveTo(rx + dx * 0.3, ry + dy * 0.3 - h * 1.25, rx + dx * 0.86, ry + dy * 0.86 - h * 0.95, rx + dx, ry + dy);
-    ctx.bezierCurveTo(rx + dx * 0.8, ry + dy * 0.8 + h * 0.7, rx + dx * 0.3, ry + dy * 0.3 + h * 1.45, rx, ry + h);
-    ctx.closePath();
+  /* Gold flames, hot-rod style: fat licks rooted at the nose, each an S-curved teardrop of three flat paints (amber, gold,
+     a pale core), overlapping like a real flame decal; the tips curl up and stay clear of the serving window.
+     [root y, tip x, tip y, half-width], painted back to front. */
+  var LICKS = [[-44, 52, -50, 12], [-68, -46, -80, 20], [-94, 34, -92, 19], [-122, 74, -134, 17], [-150, 118, -166, 13]], FLAME = mix(PAL.coral, PAL.lemonDeep, 0.45);
+  function bez(p, x0, y0, x1, y1, x2, y2, x3, y3) {
+    for (var i = 1, u, v; i <= 8; i++) { u = i / 8; v = 1 - u; p.push(v * v * v * x0 + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * x3, v * v * v * y0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * y3); }
   }
-  function flameFill(ctx) {
-    var m = auMaps && auMaps.get(ctx), g;
-    if (!m && auMaps) auMaps.set(ctx, (m = new Map()));
-    if (m && (g = m.get('flame'))) return g;
-    g = ctx.createLinearGradient(206, 0, -50, 0);
-    g.addColorStop(0, '#fff1b0'); g.addColorStop(0.25, '#ffd23f'); g.addColorStop(0.55, '#f5a614'); g.addColorStop(0.85, '#e07800'); g.addColorStop(1, '#c45f00');   // deep amber tips read on gold paint too
-    if (m) m.set('flame', g);
-    return g;
+  function lickPts(f, k, hk) {
+    var rx = 206, ry = f[0], dx = (f[1] - rx) * k, dy = (f[2] - ry) * k, h = f[3] * hk, p = [rx, ry - h];
+    bez(p, rx, ry - h, rx + dx * 0.3, ry + dy * 0.3 - h * 1.25, rx + dx * 0.86, ry + dy * 0.86 - h * 0.95, rx + dx, ry + dy);
+    bez(p, rx + dx, ry + dy, rx + dx * 0.8, ry + dy * 0.8 + h * 0.7, rx + dx * 0.3, ry + dy * 0.3 + h * 1.45, rx, ry + h);
+    return p;
   }
-  function flames(ctx, t, red) {
-    var i, f;
-    for (i = 0; i < LICKS.length; i++) {
-      f = LICKS[i];
-      ctx.beginPath(); lick(ctx, f, 1, 1); ctx.fillStyle = flameFill(ctx); ctx.fill();
-      ctx.strokeStyle = INK; ctx.lineWidth = 2.8; ctx.lineJoin = 'round'; ctx.stroke();
-      ctx.beginPath(); lick(ctx, f, 0.5, 0.42); ctx.fillStyle = '#fffbe8'; ctx.fill();
+  function flames(g) {
+    for (var i = 0, f, a; i < LICKS.length; i++) {
+      f = LICKS[i]; a = Math.atan2(f[2] - f[0], f[1] - 206);
+      P.paint(g, lickPts(f, 1, 1), FLAME, { seed: 130 + i, rag: 1, amp: 0.5, tracks: 0.25, dir: a });
+      P.paint(g, lickPts(f, 0.76, 0.7), PAL.lemon, { seed: 136 + i, ragPx: 0.6, amp: 0.4, tracks: 0 });
+      cut(g, lickPts(f, 0.5, 0.4), PAL.lemonPale, 142 + i, 0.3);
     }
-    ctx.save(); ctx.beginPath(); for (i = 0; i < LICKS.length; i++) lick(ctx, LICKS[i], 1, 1); ctx.clip();
-    sweep(ctx, t, red, 2.8, -60, 210, -170, -30, 1.1); ctx.restore();
   }
   function opt(list, id, fallback) {
     for (var i = 0; list && i < list.length; i++) if (list[i].id === id) return list[i];
     return fallback ? opt(list, fallback) : null;
   }
-  /** a look's ids resolved to colours, read defensively (old saves, half-made looks, unknown ids) */
+  /** a look's ids resolved to paints, read defensively (old saves, half-made looks, unknown ids) */
   var DEFS = null;
   function resolve(look) {
     var C = (DATA.custom && DATA.custom.truck) || {}, d = DEFS || (DEFS = DATA.customDefaults ? DATA.customDefaults().truck : {}), l = look || {};
     var paint = opt(C.paint, l.paint, d.paint), acc = opt(C.accent, l.accent, d.accent), aw = opt(C.awning, l.awning, d.awning);
-    var name = typeof l.name === 'string' ? l.name : (d.name || 'SQUEEZE STREET');
-    return { paint: (paint && paint.color) || PAL.lemon, gold: !!(paint && paint.id === 'gold'), accent: (acc && acc.color) || '#ffffff', awning: (aw && aw.colors) || [PAL.coral, '#ffffff'],
+    var name = typeof l.name === 'string' ? l.name : (d.name || 'SQUEEZE STREET'), cols = (aw && aw.colors) || [PAL.coral, PAPER];
+    return { paint: gou((paint && paint.color) || PAL.lemon), gold: !!(paint && paint.id === 'gold'), accent: gou((acc && acc.color) || PAPER), awning: [gou(cols[0]), gou(cols[1] || PAPER)],
       wrap: (opt(C.wrap, l.wrap, 'none') || {}).id || 'none', topper: (opt(C.topper, l.topper, 'none') || {}).id || 'none',
       lights: (opt(C.lights, l.lights, 'none') || {}).id || 'none', name: name.trim().toUpperCase() };
   }
@@ -180,86 +211,89 @@
     if (!A || typeof A.drawPerson !== 'function') return 0;
     try { return A.drawPerson(ctx, f, o) || 0; } catch (e) { return 0; }
   }
-  // the Squeezy uniform, like the stand crew; the cap takes the truck's accent
-  var CREW = { skin: '#f2c29b', hair: '#a8672e', shirt: PAL.lemon, pants: '#2f3a6b', s: 0.82, cap: PAL.coral, apron: '#ffffff', blush: true };
+  // the hired crew wear the stand helpers' kit: a cream apron over a sky shirt, and a cap in the truck's accent (lemon when that is plain)
+  var CREW = { skin: '#f2c29b', hair: '#a8672e', shirt: PAL.sky, pants: PAL.skyDeep, s: 0.82, cap: PAL.lemon, apron: PIG.cream.c, blush: true };
   var CREW_O = { kind: 'vendor', mood: 1, hideLegs: true, breath: 0, armUp: 0 };
   function crew(ctx, L, breath, armUp) {
-    CREW.cap = L.accent === '#ffffff' ? PAL.coral : L.accent; CREW_O.breath = breath; CREW_O.armUp = armUp;
+    CREW.cap = L.accent === PAPER || L.accent === PAL.ink ? PAL.lemon : L.accent; CREW_O.breath = breath; CREW_O.armUp = armUp;
     person(ctx, CREW, CREW_O);
   }
-  var MOM = { skin: '#e3ab7f', hair: '#6b3b22', shirt: '#ff9ec4', shirt2: '#ffffff', pants: PAL.grape, s: 1, style: 'long', wear: 'jacket', legs: 'skirt', blush: true };
-  var MOM_O = { kind: 'parent', mood: 1, phase: null, breath: 0, armUp: 0, hideLegs: false }, HAT = '#f4d58d';
+  var MOM = { skin: '#e3ab7f', hair: '#6b3b22', shirt: PIG.rose.c, shirt2: PAPER, pants: PAL.grape, s: 1, style: 'long', wear: 'jacket', legs: 'skirt', blush: true };
+  var MOM_O = { kind: 'parent', mood: 1, phase: null, breath: 0, armUp: 0, hideLegs: false }, HAT = PIG.ochre.c;
   /** Mom: the shared rig in her cardigan and skirt, and on top of it her sunhat; origin at the feet, facing +x.
       s size (1 = on foot), phase (walk radians or null), carry, wave 0..1, seated (in the car: no legs). Returns her head-top height. */
   function momFigure(ctx, s, phase, breath, carry, wave, seated) {
-    var H = W.CHAR_H * s, r = 0.165 * H, top, cy, by;
+    var Hh = W.CHAR_H * s, r = 0.165 * Hh, top, cy, by, hat = tl(HAT);
     MOM.s = s; MOM_O.phase = phase; MOM_O.breath = breath; MOM_O.hideLegs = !!seated;
     MOM_O.armUp = carry ? 0.42 : wave ? 0.78 + 0.22 * Math.sin(wave * 8) : 0;
-    top = person(ctx, MOM, MOM_O) || 0.99 * H;
+    top = person(ctx, MOM, MOM_O) || 0.99 * Hh;
     if (carry) {                                                     // hugged to her chest, a hand round the front; they bounce a beat after her step
       by = phase != null ? Math.abs(Math.cos(phase - 0.5)) * 3 : 0;
-      groceryBags(ctx, 0.05 * H, -0.36 * H - by, H);
-      circ(ctx, 0.27 * H, -0.5 * H - by, 0.045 * H, MOM.skin, 2.5);
+      groceryBags(ctx, 0.05 * Hh, -0.36 * Hh - by, Hh);
+      disc(ctx, 0.27 * Hh, -0.5 * Hh - by, 0.045 * Hh, tl(MOM.skin));
     }
     cy = -top + r * 1.08 + 3.5; by = cy - 0.56 * r;                  // the rig's head centre (hair lifts the top by 0.08 r)
-    rr(ctx, -0.96 * r, -top - 9 * s, 1.92 * r, by + top + 9 * s + 2, 0.5 * r); ink(ctx, HAT, 3);
-    ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.ellipse(-0.4 * r, -top - 3 * s, 0.34 * r, 0.14 * r, -0.3, 0, TAU); ctx.fill();
-    rr(ctx, -0.96 * r, by - 0.3 * r, 1.92 * r, 0.24 * r, 0.05 * r); ink(ctx, PAL.coral, 2);
-    ctx.beginPath(); ctx.ellipse(0.12 * r, by, 1.78 * r, 0.33 * r, -0.05, 0, TAU); ink(ctx, HAT, 3);
-    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0.12 * r, by, 1.4 * r, 0.16 * r, -0.05, Math.PI * 1.1, Math.PI * 1.5); ctx.stroke();
-    circ(ctx, -0.62 * r, by - 0.2 * r, 0.2 * r, '#ffffff', 2); circ(ctx, -0.62 * r, by - 0.2 * r, 0.07 * r, PAL.lemon, 0);
+    // the sunhat, cut from straw: a soft crown with a coral band, a wide brim whose underside shows lower right, a paper flower
+    fr(ctx, -0.96 * r, -top - 9 * s, 1.92 * r, by + top + 9 * s + 2, 0.5 * r, hat);
+    fr(ctx, 0.3 * r, -top - 7 * s, 0.6 * r, by + top + 7 * s, 0.3 * r, tl(ART.rim(HAT)));
+    fr(ctx, -0.96 * r, by - 0.3 * r, 1.92 * r, 0.24 * r, 0.05 * r, tl(PAL.coral));
+    ctx.fillStyle = tl(ART.rim(HAT)); ctx.beginPath(); ctx.ellipse(0.2 * r, by + 0.07 * r, 1.74 * r, 0.33 * r, -0.05, 0, TAU); ctx.fill();
+    ctx.fillStyle = hat; ctx.beginPath(); ctx.ellipse(0.1 * r, by - 0.02 * r, 1.78 * r, 0.3 * r, -0.07, 0, TAU); ctx.fill();
+    disc(ctx, -0.62 * r, by - 0.2 * r, 0.2 * r, tl(PAPER)); disc(ctx, -0.62 * r, by - 0.2 * r, 0.07 * r, tl(PAL.mustard));
     return top + 9 * s;
   }
   /** two paper bags overflowing with lemons, sugar, ice and cups; bottom-left at (x, y) */
-  function groceryBags(ctx, x, y, H) {
-    var k = H / 110, i;
+  function paintBags(g) {
+    var KR = PAL.kraft, KD = P.shaded(KR, 0.6), i;
+    quad(g, 4, -64, 13, 30, PAPER, 151, 1); rect(g, 5.5, -52, 10, 4, PAL.coral);                                 // sugar sack
+    for (i = 0; i < 4; i++) quad(g, 26 - i * 0.5, -60 + i * 5, 12, 4, i % 2 ? PAPER_SH : PAPER, 152 + i, 0.6);      // a stack of cups
+    poly(g, P.blobPts(12, -48, 6.5, 6.3, 156, 10, 0.05), PAL.lemon); poly(g, P.blobPts(21, -51, 6, 6, 157, 10, 0.05), PAL.lemon); poly(g, P.blobPts(4, -44, 6, 5.8, 158, 10, 0.05), PAL.lemonDeep);
+    poly(g, [14, -54, 17, -61, 25, -63, 21, -56], PAL.leaf);
+    quad(g, 30, -46, 15, 16, PIG.cerulean.c, 159, 1); rect(g, 33, -42, 4, 4, PAPER); rect(g, 39, -39, 4, 4, PAPER);  // ice
+    P.paint(g, [-4, -42, 26, -42.6, 28, 0, -6, 0], KR, { seed: 160, ragPx: 0.5, amp: 0.5, tracks: 0.35, dir: 1.5 });  // the bags: kraft with a folded rim, lit from the left
+    P.paint(g, [20, -36, 46, -36.5, 47, 2, 19, 2], mix(KR, WO[0], 0.45), { seed: 161, ragPx: 0.5, amp: 0.5, tracks: 0.35, dir: 1.5 });
+    poly(g, [39, -35, 46, -36, 47, 2, 40, 2], mix(KD, WO[1], 0.4)); poly(g, [19, -41, 26, -42, 27.6, -3, 20, -2], KD);
+    P.dry(g, [-3, -36.5, 10, -37, 19, -36.4], 1.5, KD, { seed: 162, den: 'full' }); P.dry(g, [21, -30.4, 33, -31, 39, -30.5], 1.5, WO[1], { seed: 163, den: 'full' });
+  }
+  function groceryBags(ctx, x, y, Hh) {
+    var k = Hh / 110;
     ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
-    // what pokes out of the bags, back to front
-    box(ctx, 4, -64, 13, 30, 3, '#ffffff', 2.2); ctx.fillStyle = PAL.coral; ctx.fillRect(5.5, -52, 10, 4);       // sugar sack
-    for (i = 0; i < 4; i++) box(ctx, 26 - i * 0.5, -60 + i * 5, 12, 9, 2, '#ffffff', 2);                          // a stack of cups
-    circ(ctx, 12, -48, 6.5, PAL.lemon, 2.2); circ(ctx, 21, -51, 6, PAL.lemon, 2.2); circ(ctx, 4, -44, 6, PAL.lemonDeep, 2.2);   // lemons
-    ctx.beginPath(); ctx.moveTo(14, -54); ctx.quadraticCurveTo(18, -64, 25, -63); ctx.quadraticCurveTo(20, -55, 14, -54); ink(ctx, PAL.leaf, 2);
-    box(ctx, 30, -46, 15, 16, 5, 'rgba(205,238,255,.95)', 2.2); ctx.fillStyle = '#ffffff'; ctx.fillRect(33, -42, 4, 4); ctx.fillRect(39, -39, 4, 4);   // ice
-    // the bags: paper with a folded rim, lit from the left
-    ctx.beginPath(); ctx.moveTo(-4, -42); ctx.lineTo(26, -42); ctx.lineTo(28, 0); ctx.lineTo(-6, 0); ctx.closePath(); ink(ctx, tint(PAL.wood, 0.25), 2.6);
-    ctx.beginPath(); ctx.moveTo(20, -36); ctx.lineTo(46, -36); ctx.lineTo(47, 2); ctx.lineTo(19, 2); ctx.closePath(); ink(ctx, PAL.wood, 2.6);
-    ctx.fillStyle = SHADE; ctx.fillRect(38, -34, 7, 34); ctx.fillRect(18, -40, 8, 38);
-    ctx.strokeStyle = 'rgba(27,31,59,.35)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-3, -36); ctx.lineTo(25, -36); ctx.moveTo(21, -30); ctx.lineTo(45, -30); ctx.moveTo(4, -30); ctx.lineTo(3, -6); ctx.stroke();
+    spr(ctx, 'bags', -9, -68, 60, 72, paintBags);
     ctx.restore();
   }
 
   /* ------------------------------------------------------------------ parts every vehicle shares */
-  /** a wheel standing on y = 0: the tread and the rim's holes turn with it, the highlights stay put (the light does not turn) */
-  var treads = {}, SOLID = [];
+  /** a wheel standing on y = 0: the rim's holes turn with it, the tyre's lit side and the hub's shade stay put (the light does not turn) */
   function wheel(ctx, x, r, rot, hub) {
     var y = -r, i, a;
-    circ(ctx, x, y, r, TYRE, 3.5);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
-    ctx.setLineDash(treads[r] || (treads[r] = [TAU * r * 0.84 / 28, TAU * r * 0.84 / 28])); ctx.lineCap = 'butt'; ctx.strokeStyle = TREAD; ctx.lineWidth = r * 0.14;   // 14 blocks round the tyre
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.84, 0, TAU); ctx.stroke(); ctx.setLineDash(SOLID); ctx.lineCap = 'round';
-    circ(ctx, 0, 0, r * 0.56, hub, 2.5);
-    ctx.fillStyle = TYRE; ctx.beginPath();
-    for (i = 0; i < 5; i++) { a = i * TAU / 5; ctx.moveTo(Math.cos(a) * r * 0.34 + r * 0.1, Math.sin(a) * r * 0.34); ctx.arc(Math.cos(a) * r * 0.34, Math.sin(a) * r * 0.34, r * 0.1, 0, TAU); }
+    hub = hub || ST[0];
+    ctx.save(); ctx.translate(x, y); ctx.scale(r / 27, r / 27);
+    spr(ctx, 'wh' + hub, -30, -30, 60, 60, function (g) {
+      P.paint(g, P.blobPts(0, 0, 27, 27, 33, 18, 0.025), TYRE, { seed: 33, rag: 1, tracks: 0.3, dir: 0.6, amp: 0.4 });
+      P.dry(g, [-21, -9, -17, -17, -9, -22], 2.6, mix(TYRE, ST[1], 0.4), { seed: 34, den: 'dry' });               // the tyre's lit shoulder
+      poly(g, P.blobPts(0, 0, 15.2, 15, 35, 14, 0.03), hub);
+      poly(g, [-14.6, 3.6, -5, 7, 5, 2, 14.4, -5.4, 14, 5, 9, 12, 1, 15, -8, 12.6], P.shaded(hub, 0.75));          // the hub's lower half is turned from the sun
+    });
+    ctx.rotate(rot);
+    ctx.fillStyle = tl(mix(P.shaded(hub, 1.1), TYRE, 0.3)); ctx.beginPath();
+    for (i = 0; i < 5; i++) { a = i * TAU / 5; ctx.moveTo(Math.cos(a) * 9.2 + 2.7, Math.sin(a) * 9.2); ctx.arc(Math.cos(a) * 9.2, Math.sin(a) * 9.2, 2.7, 0, TAU); }
     ctx.fill();
-    circ(ctx, 0, 0, r * 0.13, tint(hub, 0.55), 2);
+    disc(ctx, 0, 0, 3.4, tl(P.tinted(hub, 0.5)));
     ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 0.46, Math.PI * 1.06, Math.PI * 1.5); ctx.stroke();        // metal: a bright rim
-    ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = r * 0.1; ctx.beginPath(); ctx.arc(x, y, r * 0.7, Math.PI * 1.05, Math.PI * 1.45); ctx.stroke();   // the tyre's sheen
   }
-  /** the shared contact shadow, flattened to lie under a long vehicle, and a darker patch where each tyre meets the road */
+  /** the shared contact shadow, flattened to lie under a long vehicle, and a darker violet patch where each tyre meets the road */
   function carShadow(ctx, w, wheels, r, env) {
     var wet = env && env.weather ? env.weather.wet || 0 : 0, ga = ctx.globalAlpha, i;
     ctx.save(); ctx.scale(1, 0.2); ART.shadow(ctx, 0, 6, w, env); ctx.restore();
-    ctx.globalAlpha = ga * 0.26 * (1 - 0.6 * wet); ctx.fillStyle = INK;
-    for (i = 0; i < wheels.length; i++) { ctx.beginPath(); ctx.ellipse(wheels[i], 1, r * 0.95, 3.4, 0, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = ga * 0.3 * (1 - 0.6 * wet); ctx.fillStyle = VIOLET;
+    for (i = 0; i < wheels.length; i++) { ctx.beginPath(); ctx.ellipse(wheels[i] + 2, 1, r * 0.95, 3.4, 0, 0, TAU); ctx.fill(); }
     ctx.globalAlpha = ga;
   }
-  /** a head lamp after dark: a halo on the lens, a beam ahead and its pool on the road (x, y: the lens; k: lamp size) */
+  /** a head lamp after dark: the lens lit and the road ahead a little lit. Dabs, no beam (x, y: the lens; k: lamp size) */
   function headBeam(ctx, x, y, k, a) {
     if (a <= 0.02) return;
-    glow(ctx, LAMP, x + 3 * k, y, 30 * k, a);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(0.13); ctx.scale(3.4, 1); glow(ctx, LAMP, 24 * k, 0, 26 * k, a * 0.6); ctx.restore();
-    ctx.save(); ctx.translate(x + 120 * k, 4); ctx.scale(1, 0.2); glow(ctx, LAMP, 0, 0, 84 * k, a * 0.7); ctx.restore();
+    glow(ctx, LAMP, x + 3 * k, y, 24 * k, a * 0.9);
+    ctx.save(); ctx.translate(x + 112 * k, 4); ctx.scale(1, 0.2); glow(ctx, LAMP, 0, 0, 90 * k, a * 0.55); ctx.restore();
   }
   /** exhaust from a tailpipe at (x, y): soft puffs drifting back and up */
   function exhaust(ctx, x, y, t, amt) {
@@ -273,25 +307,25 @@
   function spray(ctx, x, r, t, amt) {
     if (amt <= 0.03) return;
     var ga = ctx.globalAlpha, i, u, px, py;
-    puff(ctx, '#ffffff', x - r * 1.5, -r * 0.42, r * 1.7, r * 0.7, amt * 0.45);
-    ctx.globalAlpha = ga * Math.min(1, amt); ctx.strokeStyle = 'rgba(226,241,255,.95)'; ctx.lineWidth = 2.2; ctx.beginPath();
+    puff(ctx, PAPER, x - r * 1.5, -r * 0.42, r * 1.7, r * 0.7, amt * 0.45);
+    ctx.globalAlpha = ga * Math.min(1, amt); ctx.strokeStyle = PIG.cerulean.c; ctx.lineWidth = 2.2; ctx.beginPath();
     for (i = 0; i < 6; i++) {
       u = (t * 2.4 + i * 0.37) % 1; px = x - r * 0.7 - u * r * 2.6; py = -2 - Math.sin(u * Math.PI) * r * (0.45 + 0.13 * i);
       ctx.moveTo(px, py); ctx.lineTo(px - 3.5, py - 2 + u * 6);
     }
     ctx.stroke(); ctx.globalAlpha = ga;
   }
-  /** sound you can see: three arcs spreading from (x, y); ph 0..1 is one beat */
+  /** sound you can see: three pencil arcs spreading from (x, y); ph 0..1 is one beat */
   function waves(ctx, x, y, ph) {
     var ga = ctx.globalAlpha, i, u;
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-    for (i = 0; i < 3; i++) { u = (ph + i / 3) % 1; ctx.globalAlpha = ga * (1 - u); ctx.beginPath(); ctx.arc(x, y, 12 + u * 30, -0.6, 0.6); ctx.stroke(); }
+    ctx.strokeStyle = PAL.pencil; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    for (i = 0; i < 3; i++) { u = (ph + i / 3) % 1; ctx.globalAlpha = ga * (1 - u); ctx.beginPath(); ctx.arc(x, y, 12 + u * 30, -0.6 + 0.08 * i, 0.6); ctx.stroke(); }
     ctx.globalAlpha = ga;
   }
   /** rain running off an edge at height y0 between x0 and x1 and dripping to the ground */
   function drips(ctx, t, x0, x1, y0, amt) {
     var ga = ctx.globalAlpha, i, u, x, y;
-    ctx.globalAlpha = ga * amt; ctx.strokeStyle = 'rgba(214,236,255,.9)'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.globalAlpha = ga * amt; ctx.strokeStyle = PIG.cerulean.c; ctx.lineWidth = 2; ctx.beginPath();
     for (i = 0; i < 7; i++) {
       u = (t * (0.8 + hash(i + 31) * 0.5) + hash(i + 30)) % 1; x = lerp(x0, x1, hash(i + 32)); y = y0 - u * u * (y0 + 4);
       ctx.moveTo(x, y); ctx.lineTo(x, y + 5 + 4 * u);
@@ -302,459 +336,491 @@
   function smears(ctx, col, x0, x1, t, a) {
     for (var i = 0; i < 6; i++) puff(ctx, col, lerp(x0, x1, (i + 0.5) / 6) + Math.sin(t * 1.3 + i * 2.1) * 2.5, 15, (x1 - x0) / 11 * (0.7 + hash(i + 40) * 0.6), 13 + hash(i + 41) * 9, a);
   }
+  /** the arch over a wheel, left to right, added to an outline (centre (x, cy), radius r, n steps) */
+  function arch(p, x, cy, r, base) {
+    for (var a = Math.asin((cy - base) / r), i = 0, th; i <= 9; i++) { th = Math.PI + a + (Math.PI - 2 * a) * i / 9; p.push(x + Math.cos(th) * r, cy + Math.sin(th) * r); }
+  }
+  /** the dark of a wheel well: a half disc standing on the axle's height */
+  function well(g, x, cy, r, col, sd) {
+    for (var p = [], i = 0, a; i <= 10; i++) { a = Math.PI + i / 10 * Math.PI; p.push(x + Math.cos(a) * r * (1 + (H(sd, i) - 0.5) * 0.04), cy + Math.sin(a) * r); }
+    cut(g, p, col, sd, 0.3);
+  }
+  /** a pane of glass: sky colour, its far half in shade, one streak of the sky (the cars of Maple Street) */
+  function pane(g, pts, sd) {
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, i, m, h;
+    for (i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); }
+    poly(g, pts, CE[0]); g.save(); poly(g, pts); g.clip();
+    m = lerp(x0, x1, 0.45 + (H(sd, 1) - 0.5) * 0.2); h = y1 - y0;
+    poly(g, [m + h * 0.45, y0 - 1, x1 + 2, y0 - 1, x1 + 2, y1 + 1, m - h * 0.25, y1 + 1], CE[1]);
+    poly(g, [m - h * 0.25 - 7, y1 + 1, m + h * 0.45 - 7, y0 - 1, m + h * 0.45 - 3.6, y0 - 1, m - h * 0.25 - 3.6, y1 + 1], PIG.cerulean.c);
+    g.restore();
+  }
 
   /* ------------------------------------------------------------------ the food truck */
   var WHEEL_R = 27, WHEELS = [-112, 116];
   // the window, its awning and the name panel, in truck units
   var WIN = { x0: -98, x1: 58, y0: -162, y1: -104 };
-  function bodyPath(ctx) {
-    var i, a = Math.asin(9 / 34);
-    ctx.beginPath(); ctx.moveTo(-168, -36);
-    for (i = 0; i < 2; i++) { ctx.lineTo(WHEELS[i] - 34 * Math.cos(a), -36); ctx.arc(WHEELS[i], -WHEEL_R, 34, Math.PI + a, -a, false); }
-    ctx.lineTo(172, -36); ctx.quadraticCurveTo(182, -36, 182, -48); ctx.lineTo(182, -98);
-    ctx.quadraticCurveTo(182, -116, 164, -120); ctx.lineTo(150, -124);
-    ctx.lineTo(122, -198); ctx.quadraticCurveTo(116, -212, 100, -212);
-    ctx.lineTo(-166, -212); ctx.quadraticCurveTo(-180, -212, -180, -198); ctx.lineTo(-180, -48); ctx.quadraticCurveTo(-180, -36, -168, -36);
-    ctx.closePath();
-  }
+  // the body, drawn by hand: the roof sags a hair to the back, the tail leans, the nose is a soft box under a raked screen
+  var BODY = (function () {
+    var p = [-170, -36];
+    arch(p, WHEELS[0], -WHEEL_R, 34, -36); arch(p, WHEELS[1], -WHEEL_R, 34, -36);
+    p.push(171, -35.5, 180, -39, 183, -50, 183.5, -97, 180, -110, 166, -119.5, 150, -123.5, 137, -156, 123, -196, 117, -207, 102, -212.5, 20, -214.5, -82, -213,
+      -165, -211.5, -177, -207.5, -181.5, -197, -182.5, -122, -180.5, -50, -177, -40);
+    return p;
+  })();
+  var CABGLASS = [92, -196, 111, -196.6, 117.5, -192, 138, -141, 92.6, -140];
   // lemon slices where the paint shows: along the roof strip, down the cab and across the skirt [x, y, r, turn]
   var SLICES = [[-150, -196, 15, 0.3], [-108, -206, 10, 1.2], [-62, -192, 12, 2.1], [-16, -204, 9, 0.7], [28, -193, 13, 1.7], [76, -180, 15, 2.6], [70, -128, 11, 0.4], [104, -128, 9, 1.1],
     [160, -76, 14, 2.2], [136, -52, 10, 0.9], [-178, -120, 13, 1.5], [-150, -50, 9, 0.2], [-58, -48, 10, 2.4], [-8, -52, 8, 1.3], [44, -47, 10, 0.6], [92, -58, 8, 2]];
-  function wrapArt(ctx, L, t, red) {
-    var x, y, i, k, ga = ctx.globalAlpha;
-    if (L.wrap === 'gold') flames(ctx, t, red);
+  /** BAKE. the wrap, cut to the body: every one is flat paint laid by hand (a row is never ruled, a dot never stamped) */
+  function wrapPaint(g, L, col) {
+    var x, y, i, k, n = 0, acc = L.accent, c;
+    if (L.wrap === 'gold') flames(g);
     else if (L.wrap === 'stripes') {
-      ctx.fillStyle = L.accent; ctx.fillRect(-190, -60, 380, 9); ctx.fillRect(-190, -47, 380, 4);
-      ctx.fillStyle = shade(L.accent, 0.3); ctx.fillRect(-190, -51, 380, 1.5);
-      ctx.save(); ctx.translate(-150, -60); ctx.transform(1, 0, -0.6, 1, 0, 0);       // a swoosh up the back
-      ctx.fillStyle = L.accent; ctx.fillRect(0, -130, 12, 130); ctx.fillRect(18, -110, 5, 110); ctx.restore();
+      P.paint(g, [-190, -60, -40, -61, 190, -59.6, 190, -51, 20, -51.8, -190, -51], acc, { seed: 61, ragPx: 0.7, amp: 0.6, tracks: 0.2 });
+      P.paint(g, [-190, -47, 30, -47.8, 190, -46.6, 190, -43, -20, -43.6, -190, -43], acc, { seed: 62, ragPx: 0.7, amp: 0.5, tracks: 0.2 });
+      P.paint(g, [-150, -60, -138, -60, -59, -191, -73, -190], acc, { seed: 63, ragPx: 0.7, amp: 0.7, tracks: 0.2, dir: -1 });   // a swoosh up the back
+      P.paint(g, [-132, -60, -127, -60, -61, -171, -67, -170], acc, { seed: 64, ragPx: 0.7, amp: 0.5, tracks: 0.2, dir: -1 });
     } else if (L.wrap === 'dots') {
-      ctx.fillStyle = lum(L.paint) > 0.6 ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.3)';
-      for (y = -204, k = 0; y < -30; y += 22, k++) for (x = -176 + (k % 2) * 15; x < 186; x += 30) { ctx.beginPath(); ctx.arc(x, y, 6.5, 0, TAU); ctx.fill(); }
-      ctx.fillStyle = L.accent; ctx.globalAlpha = ga * 0.55;
-      for (y = -193, k = 0; y < -30; y += 44, k++) for (x = -161 + (k % 2) * 30; x < 186; x += 60) { ctx.beginPath(); ctx.arc(x, y, 4, 0, TAU); ctx.fill(); }
-      ctx.globalAlpha = ga;
+      c = P.tinted(col, lum(col) > 0.6 ? 0.62 : 0.3);
+      for (y = -204, k = 0; y < -30; y += 22, k++) for (x = -176 + (k % 2) * 15; x < 186; x += 30, n++) {
+        if (H(n, 65) < 0.04) continue;                                                             // one or two the brush missed
+        i = 6.5 * (0.8 + H(n, 66) * 0.4); poly(g, P.blobPts(x + (H(n, 67) - 0.5) * 3, y + (H(n, 68) - 0.5) * 3, i, i, n + 70, 9, 0.08), c);
+      }
+      c = mix(acc, col, 0.4);
+      for (y = -193, k = 0; y < -30; y += 44, k++) for (x = -161 + (k % 2) * 30; x < 186; x += 60, n++) poly(g, P.blobPts(x + (H(n, 67) - 0.5) * 2, y + (H(n, 68) - 0.5) * 2, 4, 4, n + 70, 8, 0.1), c);
     } else if (L.wrap === 'slices') {
-      for (i = 0; i < SLICES.length; i++) lemonSlice(ctx, SLICES[i][0], SLICES[i][1], SLICES[i][2], SLICES[i][3]);
+      for (i = 0; i < SLICES.length; i++) lemonSlice(g, SLICES[i][0], SLICES[i][1], SLICES[i][2] * (0.92 + H(i, 69) * 0.16), SLICES[i][3]);
     } else if (L.wrap === 'checker') {
       for (i = 0; i < 2; i++) for (x = -184, k = 0; x < 186; x += 12, k++) {
-        ctx.fillStyle = (k + i) % 2 ? INK : '#ffffff'; ctx.fillRect(x, -60 + i * 12, 12, 12);
-        ctx.fillStyle = (k + i) % 2 ? '#ffffff' : INK; if (i === 0) ctx.fillRect(x, -212, 12, 9);
+        quad(g, x, -60 + i * 12, 12.3, 12.3, (k + i) % 2 ? PAL.ink : PAPER, k * 2 + i + 300, 1.2);
+        if (i === 0) quad(g, x, -214, 12.3, 10.5, (k + i) % 2 ? PAPER : PAL.ink, k + 500, 1.2);
       }
     }
   }
-  function awningArt(ctx, L, p) {
+  /** BAKE. the awning at p (0 a shutter over the hatch, 1 held open on its struts): a paper cloth, stripes laid over it
+      one by one, each with its own fold of shade and its scallop */
+  function paintAwning(g, cols, p) {
     var x0 = WIN.x0 - 6, x1 = WIN.x1 + 6, top = WIN.y0 - 10 - 20 * p, bot = lerp(WIN.y1, WIN.y0 + 2, p), fl = 13 * p;
-    var n = 8, cols = L.awning, i, ax, bx, sw = (x1 - x0 + 2 * fl) / n, r = sw / 2, f = lerp(0.84, 0.58, p), fy = lerp(top, bot, f);
+    var n = 8, i, j, a, sw = (x1 - x0 + 2 * fl) / n, f = lerp(0.84, 0.58, p), fy = lerp(top, bot, f), tx = [], bx = [], all, s, c, cx, rad;
+    for (i = 0; i <= n; i++) { j = i && i < n ? (H(i, 81) - 0.5) * 0.26 : 0; tx[i] = x0 + (x1 - x0) * (i + j) / n; bx[i] = x0 - fl + sw * (i + j); }
+    function stripe(i0, i1) {
+      var q = [tx[i0], top, tx[i1], top], m;
+      for (m = i1; m > i0; m--) {
+        q.push(bx[m], bot); cx = (bx[m] + bx[m - 1]) / 2; rad = (bx[m] - bx[m - 1]) / 2;
+        for (j = 1; j < 5; j++) { a = j / 5 * Math.PI; q.push(cx + Math.cos(a) * rad, bot + Math.sin(a) * rad * 0.92); }
+      }
+      q.push(bx[i0], bot);
+      return q;
+    }
     if (p > 0.05) {                                                       // the struts that hold it open
-      ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath();
-      ctx.moveTo(x0 + 6, WIN.y0 + 30); ctx.lineTo(x0 - fl + 4, bot); ctx.moveTo(x1 - 6, WIN.y0 + 30); ctx.lineTo(x1 + fl - 4, bot); ctx.stroke();
+      poly(g, [x0 + 5, WIN.y0 + 30, x0 + 7.4, WIN.y0 + 30, x0 - fl + 5.2, bot, x0 - fl + 3, bot], PAL.umber);
+      poly(g, [x1 - 7.4, WIN.y0 + 30, x1 - 5, WIN.y0 + 30, x1 + fl - 3, bot, x1 + fl - 5.2, bot], PAL.umber);
     }
+    all = stripe(0, n); cut(g, all, cols[1], 82, 0.4);
     for (i = 0; i < n; i++) {
-      ax = x0 + (x1 - x0) * i / n; bx = x0 - fl + sw * i;
-      ctx.beginPath(); ctx.moveTo(ax, top); ctx.lineTo(ax + (x1 - x0) / n, top); ctx.lineTo(bx + sw, bot); ctx.arc(bx + r, bot, r, 0, Math.PI); ctx.closePath();
-      ink(ctx, cols[i % cols.length], 2.5);
+      c = cols[i % cols.length]; s = stripe(i, i + 1);
+      if (i % cols.length === 0) s = P.paint(g, s, c, { seed: 83 + i, ragPx: 0.7, amp: 0.5, tracks: lum(c) > 0.7 ? 0 : 0.18, dir: 1.57 });
+      P.inside(g, s, function () { poly(g, [x0 - fl - 4, fy + (H(i, 84) - 0.5) * 2.4, x1 + fl + 4, fy + (H(i + 1, 84) - 0.5) * 2.4, x1 + fl + 4, bot + 0.5, x0 - fl - 4, bot + 0.5], c === PAPER ? PAPER_SH : P.shaded(c, 0.5)); });
     }
-    // fabric: light along the top, a fold of shade low on the canopy (the scalloped edge catches the light again)
-    ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(x0 + 2, top + 4, x1 - x0 - 4, 4);
-    ctx.fillStyle = 'rgba(27,31,59,.13)'; ctx.beginPath(); ctx.moveTo(x0 - fl * f, fy); ctx.lineTo(x1 + fl * f, fy); ctx.lineTo(x1 + fl, bot); ctx.lineTo(x0 - fl, bot); ctx.closePath(); ctx.fill();
-    box(ctx, x0 - 3, top - 5, x1 - x0 + 6, 8, 4, shade(cols[0], 0.3), 2.5);
-    ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x0 + 2, top - 2.6); ctx.lineTo(x1 - 30, top - 2.6); ctx.stroke();
+    quad(g, x0 - 3, top - 5, x1 - x0 + 6, 8, P.shaded(cols[0], 0.7), 85, 1);                     // the rail it hangs from
+    P.dry(g, [x0, top - 3, x0 + 60, top - 3.4, x1 - 30, top - 2.8], 1.6, P.tinted(cols[0], 0.45), { seed: 86, den: 'dry' });
   }
-  function menuBoard(ctx, x, y, w, h, price) {
-    box(ctx, x - 4, y - 4, w + 8, h + 8, 5, PAL.wood);
-    ctx.strokeStyle = tint(PAL.wood, 0.4); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, y - 2); ctx.lineTo(x + w * 0.7, y - 2); ctx.stroke();     // wood: a line of grain in the light
-    ctx.strokeStyle = PAL.woodDeep; ctx.beginPath(); ctx.moveTo(x + w * 0.3, y + h + 2); ctx.lineTo(x + w, y + h + 2); ctx.stroke();
-    box(ctx, x, y, w, h, 3, '#2c3e3a', 2);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff';
-    ctx.font = '13px ' + FONT; ctx.fillText('MENU', x + w / 2, y + 11);
-    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1.6; ctx.beginPath();
-    for (var i = 0; i < 2; i++) { circ(ctx, x + 10, y + 25 + i * 11, 3.2, i ? '#ff8fb3' : PAL.lemon, 0); ctx.moveTo(x + 17, y + 25 + i * 11); ctx.lineTo(x + w - 8, y + 25 + i * 11); }
-    ctx.stroke();
-    ctx.font = '900 15px ' + BODY_FONT; ctx.fillStyle = PAL.lemon;
-    ctx.fillText(SS.fmtMoney(price), x + w / 2, y + h - 11, w - 6);
+  function awningArt(ctx, L, p) {
+    p = Math.round(p * 10) / 10;
+    spr(ctx, 'aw' + L.awning.join('') + p, -124, -204, 208, 118, function (g) { paintAwning(g, L.awning, p); });
   }
-  var NEON = PAL.berry, NEON2 = '#4cf0ff', BULBS = ['#ffe27a', '#ff8fb3', '#9df0c8', '#8fd3ff'];
+  /** BAKE. the slate in its wood frame: MENU lettered in chalk, two lines of it under two blobs of flavour (the price is live) */
+  function paintBoard(g, x, y, w, h) {
+    quad(g, x - 4, y - 4, w + 8, h + 8, WO[0], 51, 1.2);
+    quad(g, x + w - 0.5, y - 3, 4.5, h + 7, WO[1], 53, 0.7); quad(g, x - 3, y + h - 0.5, w + 7, 4.5, WO[1], 54, 0.7);    // the frame's far sides are turned from the sun
+    P.dry(g, [x - 2, y - 2.2, x + w * 0.4, y - 2.6, x + w * 0.8, y - 2], 1.5, P.tinted(WO[0], 0.45), { seed: 52, den: 'dry' });
+    quad(g, x, y, w, h, SLATE, 55, 1);
+    P.text(g, 'MENU', x + w / 2, y + 15.5, { size: 11, fill: PAPER, block: 0, align: 'center', seed: 5 });
+    for (var i = 0; i < 2; i++) {
+      poly(g, P.blobPts(x + 10, y + 26 + i * 11, 3.2, 3, 56 + i, 8, 0.1), i ? PAL.berry : PAL.lemon);
+      P.dry(g, [x + 17, y + 26 + i * 11, x + w * 0.6, y + 25.4 + i * 11, x + w - 7 - i * 6, y + 26.3 + i * 11], 1.5, PAPER, { seed: 58 + i, den: 'dry', a: 0.75 });
+    }
+  }
+  /** FRAME. today's price in brush letters on the slate */
+  function boardPrice(ctx, x, y, w, h, price) {
+    var s = SS.fmtMoney(price), fs = Math.min(13, (w - 8) / P.textW(s, 1));
+    P.glyphs(ctx, s, x + w / 2, y + h - 6, fs, { fill: tl(PAL.lemon), align: 'center', z: SC || scaleOf(ctx) });
+  }
+  var NEON = PAL.berry, NEON2 = PAL.sky, BULBS = [PAL.warmLight, PAL.berry, PIG.sap.c, PAL.sky];
   function neonPath(ctx, top) {
     if (top) rr(ctx, WIN.x0 - 13, WIN.y0 - 20, WIN.x1 - WIN.x0 + 26, WIN.y1 - WIN.y0 + 30, 12);
     else { ctx.beginPath(); ctx.moveTo(-172, -42); ctx.lineTo(176, -42); }
   }
+  function bulbY(x) { return -206 + Math.sin((((x + 174) % 70) / 70) * Math.PI) * 9; }
+  /** FRAME. what the lights do: bulbs twinkling in turn after dark, or two glass tubes that glow and now and then flicker */
   function lightsArt(ctx, L, night, t, reduced) {
-    var i, x, y, lit = night > 0.05, k, ga = ctx.globalAlpha;
+    var i, x, y, lit = night > 0.05, ga = ctx.globalAlpha;
     if (L.lights === 'bulbs') {
-      ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.beginPath();
-      for (x = -174; x <= 104; x += 4) { k = ((x + 174) % 70) / 70; ctx.lineTo(x, -206 + Math.sin(k * Math.PI) * 9); }
-      ctx.stroke();
       for (i = 0, x = -167; x < 104; x += 17.5, i++) {
-        k = ((x + 174) % 70) / 70; y = -202 + Math.sin(k * Math.PI) * 9;
-        var on = lit && (reduced || Math.sin(t * 3 + i * 1.7) > -0.85);                       // they twinkle in turn after dark
-        circ(ctx, x, y, 3.8, on ? tint(BULBS[i % 4], 0.5) : tint(BULBS[i % 4], 0.15), 1.8);
-        ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(x - 2, y - 2.2, 1.6, 1.6);       // glass: a glint
-        if (on) glow(ctx, BULBS[i % 4], x, y, 16, night * 0.9);
+        y = bulbY(x) + 4;
+        if (!lit || !(reduced || Math.sin(t * 3 + i * 1.7) > -0.85)) continue;                // they twinkle in turn after dark
+        disc(ctx, x, y, 3.6, tint(BULBS[i % 4], 0.45)); glow(ctx, BULBS[i % 4], x, y, 15, night * 0.8);
       }
     } else if (L.lights === 'neon') {
       var buzz = lit && !reduced && Math.sin(t * 1.7) > 0.93 && Math.sin(t * 37) > 0 ? 0.55 : 1;   // a tube that flickers now and then
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       for (i = 0; i < 2; i++) {
-        neonPath(ctx, i === 0);
-        ctx.strokeStyle = INK; ctx.lineWidth = 6.5; ctx.stroke(); ctx.strokeStyle = tint(i ? NEON2 : NEON, lit ? 0.3 * buzz : 0.12); ctx.lineWidth = 3.4; ctx.stroke();
-        if (lit) { ctx.globalAlpha = ga * night * buzz; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.3; ctx.stroke(); ctx.globalAlpha = ga; }
+        ctx.save(); ctx.translate(0.9, 1.1); neonPath(ctx, i === 0); ctx.strokeStyle = tl(ART.rim(i ? NEON2 : NEON)); ctx.lineWidth = 3.6; ctx.stroke(); ctx.restore();   // the tube's far side, never a casing
+        neonPath(ctx, i === 0); ctx.strokeStyle = lit ? tint(i ? NEON2 : NEON, 0.3 * buzz) : tl(tint(i ? NEON2 : NEON, 0.4)); ctx.lineWidth = 3.4; ctx.stroke();
+        if (lit) { ctx.globalAlpha = ga * night * buzz; ctx.strokeStyle = PAPER; ctx.lineWidth = 1.3; ctx.stroke(); ctx.globalAlpha = ga; }
       }
       if (lit) {
-        var op = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = ga * (0.35 + 0.65 * night) * 0.35 * buzz; ctx.lineWidth = 14;
-        ctx.strokeStyle = NEON; neonPath(ctx, true); ctx.stroke(); ctx.strokeStyle = NEON2; neonPath(ctx, false); ctx.stroke();
-        ctx.globalAlpha = ga; ctx.globalCompositeOperation = op;
-        for (x = -150; x < 170; x += 60) glow(ctx, NEON2, x, -40, 34, night * 0.5 * buzz);
-        glow(ctx, NEON, WIN.x0, WIN.y0, 40, night * 0.5 * buzz); glow(ctx, NEON, WIN.x1, WIN.y1, 40, night * 0.5 * buzz);
+        for (x = -150; x < 170; x += 60) glow(ctx, NEON2, x, -40, 34, night * 0.42 * buzz);
+        glow(ctx, NEON, WIN.x0, WIN.y0, 40, night * 0.42 * buzz); glow(ctx, NEON, WIN.x1, WIN.y1, 40, night * 0.42 * buzz);
+        glow(ctx, NEON, (WIN.x0 + WIN.x1) / 2, WIN.y0 - 20, 46, night * 0.3 * buzz);
       }
     }
   }
-  function lemonPath(ctx) { ctx.beginPath(); ctx.moveTo(-56, 0); ctx.bezierCurveTo(-50, -38, 50, -38, 56, 0); ctx.bezierCurveTo(50, 38, -50, 38, -56, 0); ctx.closePath(); }
-  function cupPath(ctx) { ctx.beginPath(); ctx.moveTo(-30, -72); ctx.lineTo(30, -72); ctx.lineTo(22, 0); ctx.lineTo(-22, 0); ctx.closePath(); }
-  var CROWN = [[-44, 0], [-50, -50], [-26, -26], [0, -62], [26, -26], [50, -50], [44, 0]], GEMS = [[PAL.berry, -30], [PAL.sky, 0], [PAL.leaf, 30]];
-  function crownPath(ctx) { ctx.beginPath(); for (var c = 0; c < CROWN.length; c++) ctx.lineTo(CROWN[c][0], CROWN[c][1]); ctx.closePath(); }
+  var CROWN = [-44, 0, -50, -50, -26, -26, 0, -62, 26, -26, 50, -50, 44, 0], GEMS = [[PAL.berry, -30], [PAL.sky, 0], [PAL.leaf, 30]];
+  function diamond(g, x, y, r, col) { poly(g, [x, y - r, x + r * 0.94, y, x, y + r, x - r, y - 0.4], col); }
+  /* BAKE. the things that ride on the roof, each about its own pivot */
+  function paintLemonTop(g) {
+    var p = [], i, a, r;
+    for (i = 0; i < 18; i++) { a = i / 18 * TAU; r = 1 + (H(i, 91) - 0.5) * 0.06; p.push(Math.cos(a) * 54 * r * (1 + 0.05 * Math.cos(a) * Math.cos(a)), Math.sin(a) * 28.5 * r); }
+    cut(g, P.blobPts(-56, 1, 7, 6, 92, 8, 0.1), PAL.lemon, 92, 0.3); cut(g, P.blobPts(57, -1, 7, 6, 93, 8, 0.1), PAL.lemonDeep, 93, 0.3);   // the nubs make it a lemon
+    P.paint(g, p, PAL.lemon, { seed: 94, ragPx: 0.6, amp: 0.5, tracks: 0, turn: 0.36, soft: true });
+    for (i = 0; i < 7; i++) P.mark(g, -30 + i * 10, (i % 2 ? 6 : 12) + 2, 3.6, 1.2, 0.4 + i, PAL.lemonDeep);       // pores, in the shade
+    P.dry(g, [-36, -13, -16, -22, 6, -23], 4.6, PAL.lemonPale, { seed: 95, den: 'dry' });
+    cut(g, [30, -22, 40, -37, 54, -43, 66, -34, 53, -23, 40, -19], PAL.leaf, 96, 0.5);
+    poly(g, [36, -22, 52, -32, 62, -34, 52, -23.4, 40, -19.6], PAL.leafDeep);
+  }
+  function paintCupTop(g) {
+    var w = cut(g, [-30, -72, 30, -72.6, 22, 0, -22, 0], PAPER, 101, 0.5);
+    function bands(a, b, c) { rect(g, -34, -76, 68, 78, a); rect(g, -34, -60, 68, 62, b); rect(g, -34, -40, 68, 12, c); }
+    P.inside(g, w, function () {
+      bands(PAPER, PAL.lemon, PAL.coral);
+      rect(g, -34, -61.4, 68, 2.4, PAL.lemonPale);                                                  // liquid: a meniscus
+      g.save(); poly(g, [12, -76, 36, -76, 36, 2, 15.5, 2]); g.clip(); bands(PAPER_SH, P.shaded(PAL.lemon, 0.5), P.shaded(PAL.coral, 0.5)); g.restore();   // the far side, each paint in its own shade
+      poly(g, [-23, -70, -17, -70, -13.6, -4, -18.4, -4], PAL.lemonPale);
+    });
+    quad(g, -34, -80, 68, 10, PAPER, 102, 1); quad(g, 13, -80, 21, 10, PAPER_SH, 103, 0.7);
+    lemonSlice(g, -28, -78, 13, 0.4);
+  }
+  function paintStraw(g) {
+    var w = cut(g, [-8, -2, 8, -40, 16, -38, 1, 0], PAPER, 104, 0.3);
+    P.inside(g, w, function () { poly(g, [2, -29, 12, -27, 11, -22, 0, -24], PAL.coral); poly(g, [-3, -17, 7, -15, 6, -10, -5, -12], PAL.coral); });
+  }
+  function paintHorn(g, acc) {
+    var w = cut(g, [-14, -9, 26, -26, 30, -13, 31, 0, 30, 13, 26, 26, -14, 9], PAPER, 111, 0.5);
+    P.inside(g, w, function () {
+      poly(g, [4, -18, 10, -20.6, 10, 20.6, 4, 18], acc);
+      g.globalAlpha = 0.3; poly(g, [-14, 2, 26, 8, 32, 10, 26, 27, -14, 10], VIOLET); g.globalAlpha = 1;
+    });
+    poly(g, P.blobPts(26, 0, 6, 26, 112, 14, 0.03), ST[1]); poly(g, P.blobPts(25.4, -3, 3, 19, 113, 12, 0.04), ST[0]);
+    quad(g, -24, -10, 12, 20, PAL.inkSoft, 114, 1);
+  }
+  function paintCrown(g) {
+    var p = [], i, u, w;
+    for (i = 0; i <= 10; i++) p.push(Math.cos(Math.PI + i / 10 * Math.PI) * 36, -22 + Math.sin(Math.PI + i / 10 * Math.PI) * 20);
+    cut(g, p, PAL.royal, 121, 0.5);                                                               // the velvet cap inside
+    w = cut(g, CROWN, PAL.gold, 122, 0.5);
+    P.inside(g, w, function () {
+      poly(g, [26, -26, 50, -50, 46, 2, 30, 2], GOLD_SH); poly(g, [0, -62, 26, -26, 20, 2, 10, 2], mix(PAL.gold, GOLD_SH, 0.5));   // facets turned from the sun
+      poly(g, [-50, -50, -26, -26, -34, 2, -46, 2], PAL.goldPale);
+    });
+    quad(g, -48, -14, 96, 16, GOLD_SH, 123, 1); quad(g, -47, -13.4, 93, 4, PAL.gold, 124, 0.6);     // the band, set with gems
+    for (i = 0; i < 3; i++) {
+      diamond(g, GEMS[i][1], -5.6, 6, GEMS[i][0]); rect(g, GEMS[i][1] - 2.5, -9.5, 2.2, 2.2, PAPER);
+      u = (i - 1) * 50; poly(g, P.blobPts(u, (i === 1 ? -62 : -50) - 5, 6, 6, 125 + i, 9, 0.05), PAL.goldPale);
+    }
+    diamond(g, 0, -32, 9.4, PAL.coral); rect(g, -4, -38, 3, 3, PAPER);
+  }
   /** what rides on the roof. Each one idles on its own loop and leans with the suspension (sway, radians), a little more than the body does. */
   function topperArt(ctx, L, t, reduced, open, sway) {
     var bob = reduced ? 0 : Math.sin(t * 2.2) * 2, x = -42, i, u;
     if (L.topper === 'none') return;
-    box(ctx, x - 26, -220, 52, 10, 4, METAL, 2.5);                                              // roof mount
-    line(ctx, x - 20, -216.5, x + 8, -216.5, 'rgba(255,255,255,.8)', 1.8);
+    fr(ctx, x - 26, -220, 52, 10, 3, tl(METAL)); fr(ctx, x - 24, -219, 46, 3, 1.5, tl(ST[0]));     // roof mount
     if (L.topper === 'lemon') {
       ctx.save(); ctx.translate(x, -214); ctx.rotate(sway + (reduced ? 0 : Math.sin(t * 1.1) * 0.025)); ctx.translate(0, -38 + bob); ctx.rotate(-0.12);
-      circ(ctx, -56, 0, 7, PAL.lemon, 3); circ(ctx, 56, 0, 7, PAL.lemon, 3);                     // the nubs make it a lemon
-      lemonPath(ctx); ink(ctx, PAL.lemon, 3);
-      ctx.save(); ctx.clip(); ctx.fillStyle = PAL.lemonDeep; ctx.beginPath(); ctx.ellipse(6, 24, 58, 16, 0, 0, TAU); ctx.fill(); ctx.restore();
-      lemonPath(ctx); ink(ctx, null, 3);
-      ctx.fillStyle = 'rgba(242,174,0,.6)'; for (i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(-30 + i * 10, (i % 2 ? 6 : 12) + 2, 1.8, 0, TAU); ctx.fill(); }
-      ctx.strokeStyle = PAL.lemonPale; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-34, -14); ctx.quadraticCurveTo(-16, -24, 4, -24); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(30, -22); ctx.quadraticCurveTo(52, -46, 66, -34); ctx.quadraticCurveTo(50, -18, 30, -22); ink(ctx, PAL.leaf, 2.5);
-      line(ctx, 36, -24, 56, -34, PAL.leafDeep, 2);
+      spr(ctx, 'top-lemon', -68, -48, 140, 82, paintLemonTop);
       ctx.restore();
     } else if (L.topper === 'cup') {
       var slosh = reduced ? 0 : Math.sin(t * 1.7) * 2 - sway * 60;
       ctx.save(); ctx.translate(x, -216 + bob * 0.4); ctx.rotate(sway * 0.6);
       ctx.save(); ctx.translate(26, -72); ctx.rotate(reduced ? 0 : Math.sin(t * 1.7 + 1) * 0.04);                  // the straw rocks in the drink
-      ctx.beginPath(); ctx.moveTo(-8, -2); ctx.lineTo(8, -40); ctx.lineTo(16, -38); ctx.lineTo(1, 0); ctx.closePath(); ink(ctx, '#ffffff', 2.5);
-      ctx.fillStyle = PAL.coral; ctx.fillRect(3, -28, 7, 5); ctx.fillRect(-1, -17, 7, 5); ctx.restore();
-      cupPath(ctx); ink(ctx, '#ffffff', 3);
-      ctx.save(); ctx.clip();
-      ctx.fillStyle = '#ffe14d'; ctx.beginPath(); ctx.moveTo(-32, -60 + slosh); ctx.lineTo(32, -60 - slosh); ctx.lineTo(32, 0); ctx.lineTo(-32, 0); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = PAL.lemonPale; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-32, -60 + slosh); ctx.lineTo(32, -60 - slosh); ctx.stroke();   // liquid: a meniscus
-      ctx.fillStyle = PAL.coral; ctx.fillRect(-32, -40, 64, 12);
-      ctx.fillStyle = 'rgba(255,255,255,.75)';                                                                         // and bubbles on their way up
-      for (i = 0; i < 3 && !reduced; i++) { u = (t * 0.45 + i / 3) % 1; ctx.beginPath(); ctx.arc(-14 + i * 12 + Math.sin(u * 9 + i) * 2, -4 - u * 50, 2.4 - u, 0, TAU); ctx.fill(); }
-      ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.moveTo(-23, -68); ctx.lineTo(-14, -68); ctx.lineTo(-10, -6); ctx.lineTo(-17, -6); ctx.closePath(); ctx.fill();   // glass: a glint
-      ctx.fillStyle = SHADE; ctx.fillRect(14, -72, 20, 72);
-      ctx.restore();
-      cupPath(ctx); ink(ctx, null, 3);
-      box(ctx, -34, -80, 68, 10, 5, '#ffffff', 3);
-      lemonSlice(ctx, -28, -78, 13, 0.4);
+      spr(ctx, 'top-straw', -10, -42, 28, 44, paintStraw); ctx.restore();
+      spr(ctx, 'top-cup', -44, -94, 88, 96, paintCupTop);
+      poly(ctx, [-24.6, -61.6 + slosh * 0.8, 24.6, -61.6 - slosh * 0.8, 24.4, -57.4 - slosh * 0.8, -24.4, -57.4 + slosh * 0.8], tl(PAL.lemonPale));   // the drink rocks
+      ctx.fillStyle = tl(PAL.lemonPale);                                                                               // and bubbles are on their way up
+      for (i = 0; i < 3 && !reduced; i++) { u = (t * 0.45 + i / 3) % 1; ctx.beginPath(); ctx.arc(-12 + i * 10 + Math.sin(u * 9 + i) * 2, -4 - u * 50, 2.4 - u, 0, TAU); ctx.fill(); }
       ctx.restore();
     } else if (L.topper === 'squeezy') {
-      box(ctx, x - 5, -238, 10, 22, 3, METAL, 2.5);
+      fr(ctx, x - 5, -238, 10, 22, 3, tl(METAL));
       ctx.save(); ctx.translate(x, -232); ctx.rotate(sway * 1.6 + (reduced ? 0 : Math.sin(t * 1.6) * 0.06));         // a bobble head on its post
       if (SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, 0, -40 + bob, 104);
-      else circ(ctx, 0, -38, 40, PAL.lemon);
+      else disc(ctx, 0, -38, 40, tl(PAL.lemon));
       ctx.restore();
     } else if (L.topper === 'crown') {
       ctx.save(); ctx.translate(x, -218 + bob * 0.6); ctx.rotate(sway * 0.5);
-      ctx.fillStyle = PAL.royal; ctx.beginPath(); ctx.ellipse(0, -22, 36, 20, 0, Math.PI, TAU); ctx.fill();            // the velvet cap inside
-      crownPath(ctx); ctx.fillStyle = goldFill(ctx, -62, 0); ctx.fill();
-      ctx.save(); ctx.clip(); sweep(ctx, t, reduced, 2.6, -50, 50, -62, 0, 0.6);
-      ctx.fillStyle = 'rgba(122,74,6,.28)'; ctx.beginPath(); ctx.moveTo(26, -26); ctx.lineTo(50, -50); ctx.lineTo(44, 0); ctx.lineTo(30, 0); ctx.closePath(); ctx.fill();
-      ctx.restore();
-      crownPath(ctx); ink(ctx, null, 3);
-      box(ctx, -48, -14, 96, 16, 6, goldFill(ctx, -14, 2, true), 3);                                                  // the band, set with gems
-      for (i = 0; i < 3; i++) {
-        ctx.save(); ctx.translate(GEMS[i][1], -6); ctx.rotate(Math.PI / 4); box(ctx, -4.5, -4.5, 9, 9, 2, GEMS[i][0], 2); ctx.restore();
-        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(GEMS[i][1] - 2.5, -9.5, 2.2, 2.2);
-        u = (i - 1) * 50; circ(ctx, u, (i === 1 ? -62 : -50) - 5, 6, '#ffe27a', 2.6);
-        ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(u - 2, (i === 1 ? -62 : -50) - 7, 1.8, 0, TAU); ctx.fill();
-      }
-      ctx.save(); ctx.translate(0, -32); ctx.rotate(Math.PI / 4); box(ctx, -7, -7, 14, 14, 3, PAL.coral, 2.5); ctx.restore();
-      ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(-4, -38, 3, 3);
+      spr(ctx, 'top-crown', -58, -76, 116, 80, paintCrown);
+      ctx.save(); poly(ctx, CROWN); ctx.clip(); sweep(ctx, t, reduced, 2.6, -50, 50, -62, 0, 0.6); ctx.restore();
       glints(ctx, t, reduced, [-34, -40, 20, -56, 40, -10], 7, 1.7);
       ctx.restore();
     } else if (L.topper === 'horn') {
-      var call = open > 0.5 && !reduced, pulse = call ? 1 + 0.05 * Math.sin(t * 15) : 1;
-      box(ctx, x - 4, -250, 8, 34, 3, METAL_LO, 2.5);
+      var call = open > 0.5 && !reduced, pulse = call ? 1 + 0.05 * Math.sin(t * 15) : 1, acc = L.accent === PAPER ? PAL.coral : L.accent;
+      fr(ctx, x - 4, -250, 8, 34, 3, tl(METAL_LO));
       ctx.save(); ctx.translate(x, -256); ctx.rotate(-0.1 + sway); ctx.scale(pulse, pulse);
-      ctx.beginPath(); ctx.moveTo(-14, -9); ctx.lineTo(26, -26); ctx.quadraticCurveTo(32, 0, 26, 26); ctx.lineTo(-14, 9); ctx.closePath(); ink(ctx, '#ffffff', 3);
-      ctx.fillStyle = L.accent === '#ffffff' ? PAL.coral : L.accent; ctx.fillRect(4, -17, 6, 34);
-      ctx.fillStyle = SHADE; ctx.beginPath(); ctx.moveTo(-14, 2); ctx.lineTo(26, 8); ctx.lineTo(26, 26); ctx.lineTo(-14, 9); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(26, 0, 6, 26, 0, 0, TAU); ink(ctx, METAL, 3);
-      box(ctx, -24, -10, 12, 20, 4, PAL.asphalt, 2.5);
+      spr(ctx, 'top-horn' + acc, -28, -30, 64, 60, function (g) { paintHorn(g, acc); });
       if (call) waves(ctx, 30, 0, (t * 1.2) % 1);                                                // it calls out while trading
       ctx.restore();
     }
   }
-  /** the paint: body colour, the wrap, then one highlight (roof, hood) and one shade (skirt, nose) over everything */
-  function bodyArt(ctx, L, t, red, wet, hi) {
-    var i;
-    box(ctx, -160, -224, 32, 14, 4, METAL, 2.5);                                                  // roof vent
-    ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-154, -219); ctx.lineTo(-134, -219); ctx.moveTo(-154, -215.5); ctx.lineTo(-134, -215.5); ctx.stroke();
-    for (i = 0; i < 2; i++) { ctx.beginPath(); ctx.arc(WHEELS[i], -WHEEL_R, 34, Math.PI, 0); ctx.closePath(); ctx.fillStyle = WELL; ctx.fill(); }
-    bodyPath(ctx); ctx.fillStyle = L.gold ? goldBody(ctx) : L.paint; ctx.fill();
-    ctx.save(); ctx.clip();
-    if (L.gold) {                                                                                // solid gold: chrome-like reflection lines
-      ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(-190, -186, 380, 5); ctx.fillRect(-190, -176, 380, 2);
-      ctx.fillStyle = 'rgba(122,74,6,.22)'; ctx.fillRect(-190, -120, 380, 3);
-    }
-    wrapArt(ctx, L, t, red);
-    if (L.gold) sweep(ctx, t, red, 3.6, -180, 182, -212, -36);
-    ctx.fillStyle = hi; rr(ctx, -174, -208, 282, 7, 3.5); ctx.fill();                             // light from the top left
-    ctx.strokeStyle = hi; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(154, -118.5); ctx.lineTo(166, -115); ctx.stroke();
-    ctx.fillStyle = SHADE; ctx.fillRect(-190, -64, 380, 40); ctx.fillRect(146, -124, 46, 60);     // the skirt and the nose sit in shade
-    ctx.strokeStyle = 'rgba(27,31,59,.14)'; ctx.lineWidth = 5; ctx.beginPath();                   // fender lips
-    for (i = 0; i < 2; i++) { ctx.moveTo(WHEELS[i] - 37, -WHEEL_R); ctx.arc(WHEELS[i], -WHEEL_R, 37, Math.PI, 0); }
-    ctx.stroke();
-    ctx.fillStyle = L.accent; ctx.fillRect(-190, -66, 380, 4);
-    if (wet > 0.05) {                                                                            // wet paint shines
-      ctx.fillStyle = 'rgba(255,255,255,' + (0.22 * wet).toFixed(3) + ')';
-      for (i = 0; i < 2; i++) { ctx.beginPath(); ctx.moveTo(-128 + i * 196, -212); ctx.lineTo(-108 + i * 186, -212); ctx.lineTo(-156 + i * 186, -36); ctx.lineTo(-176 + i * 196, -36); ctx.closePath(); ctx.fill(); }
-      ctx.fillRect(-176, -209, 286, 3);
-    }
-    if (L.wrap === 'squeezy' && SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, -136, -136, 108, { rot: -0.08 });
-    ctx.restore();
-    bodyPath(ctx); ink(ctx, null, 4);
+  /** BAKE. inside the serving hatch: the dark of the kitchen (lit: lamp-warm, for after dark) and a shelf of stock on the back wall */
+  function hatchInside(g, lit) {
+    var x0 = WIN.x0, y0 = WIN.y0;
+    function c(col) { return lit ? col : mix(col, DARK, 0.42); }
+    quad(g, x0, y0, 156, 58, lit ? mix(PAL.lemonPale, LAMP, 0.6) : DARK, 60, 1);
+    quad(g, x0, y0 + 25, 156, 4, lit ? WO[0] : mix(WO[2], DARK, 0.3), 61, 0.6);
+    quad(g, x0 + 10, y0 + 9, 11, 16, c(PAPER), 62, 0.8); quad(g, x0 + 24, y0 + 13, 11, 12, c(PAPER), 63, 0.8);       // spare cups
+    rect(g, x0 + 11, y0 + 14, 9, 3, c(PAL.coral)); rect(g, x0 + 25, y0 + 17, 9, 3, c(PAL.coral));
+    quad(g, x0 + 104, y0 + 10, 10, 15, c(PAL.berry), 64, 0.8); quad(g, x0 + 117, y0 + 7, 8, 18, c(PAL.leaf), 65, 0.8);
+    poly(g, P.blobPts(x0 + 134, y0 + 19, 6, 5.8, 66, 9, 0.05), c(PAL.lemon)); poly(g, P.blobPts(x0 + 145, y0 + 20, 5.5, 5.3, 67, 9, 0.05), c(PAL.lemonDeep));
   }
-  function cabGlass(ctx) { ctx.beginPath(); ctx.moveTo(92, -196); ctx.lineTo(112, -196); ctx.quadraticCurveTo(116, -196, 118, -191); ctx.lineTo(138, -140); ctx.lineTo(92, -140); ctx.closePath(); }
-  /** the cab: side window with the driver, door with the Squeezy badge, mirror, lamps and bumpers */
-  function cabArt(ctx, L, night, t, driver, lamps) {
-    var i;
-    cabGlass(ctx); ink(ctx, night > 0.4 ? GLASS_NIGHT : GLASS, 3);
-    ctx.save(); ctx.clip();
-    if (driver) {
-      ctx.save(); ctx.translate(110, -87); crew(ctx, L, t * 2, 0.35); ctx.restore();
-      ctx.beginPath(); ctx.ellipse(133, -147, 4, 10, -0.35, 0, TAU); ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.stroke();   // the wheel
+  function cleanName(s) { for (var o = '', i = 0, ch; i < s.length; i++) { ch = s.charAt(i); if (ch === ' ' || P.GLYPHS.indexOf(ch) >= 0) o += ch; } return o.trim(); }
+  /** BAKE. everything on the truck that never moves: the body and its wrap, the cab, the hatch, the slate, the name */
+  function paintTruck(g, L, boardOut) {
+    var col = L.gold ? PAL.gold : L.paint, dk = L.gold ? GOLD_SH : P.shaded(col, 1.15), lt = L.gold ? PAL.goldPale : P.tinted(col, 0.36), acc = L.accent, i, x, w, nm, fs, tw;
+    quad(g, -160, -224, 32, 13, ST[1], 11, 1.2); quad(g, -160, -224, 31, 3.6, ST[0], 12, 0.6);       // roof vent
+    rect(g, -154, -218.4, 20, 1.3, METAL_LO); rect(g, -154, -215, 19, 1.3, METAL_LO);
+    for (i = 0; i < 2; i++) well(g, WHEELS[i], -WHEEL_R, 35, mix(dk, VIOLET, 0.55), 20 + i);
+    w = P.paint(g, BODY, col, { seed: 3, rag: 1, tracks: 0.42, amp: 0.9, turn: 0.13, shade: dk, under: UNDER });
+    P.inside(g, w, function () {
+      P.paint(g, [-190, -62, -60, -63.6, 60, -62, 190, -63.2, 190, -28, -190, -28], L.gold ? mix(GOLD_SH, PAL.goldDeep, 0.4) : mix(dk, VIOLET, 0.3), { seed: 23, rag: 1, tracks: 0.3, amp: 0.8 });   // the skirt turns under, away from the sky
+      if (!L.gold) P.hatch(g, [-176, -58, 352, 20], { seed: 25, dir: -0.95, gap: 6, a: 0.2, shade: lum(col) < 0.75 });
+      if (L.gold) {                                                                              // solid gold: flat facets of light, never a gradient
+        P.dry(g, [-176, -186, -20, -187.4, 120, -185], 5, PAL.goldPale, { seed: 26, den: 'full', a: 0.8 });
+        P.dry(g, [-176, -176, 10, -177, 124, -175.6], 2, PAL.goldPale, { seed: 27, den: 'dry' });
+        P.dry(g, [-178, -120, -110, -121, -104, -120], 3, GOLD_SH, { seed: 28, den: 'dry' }); P.dry(g, [64, -120, 110, -121, 150, -119], 3, GOLD_SH, { seed: 29, den: 'dry' });
+      }
+      if (!L.gold) { P.scum(g, [-176, -200, -110, -204, -104, -176, -170, -172], lt, { seed: 18, den: 'thin', a: 0.5 }); P.scum(g, [66, -134, 140, -130, 176, -100, 150, -74, 70, -80], mix(col, UNDER, 0.5), { seed: 19, den: 'thin', a: 0.45 }); }
+      wrapPaint(g, L, col);
+      P.dry(g, [-172, -206.6, -40, -208, 106, -206.2], 4, lt, { seed: 21, den: 'dry' });               // the sun along the roof's shoulder: one dry stroke that skips
+      P.dry(g, [153, -119.4, 160, -117.6, 168, -115], 3, lt, { seed: 22, den: 'dry' });                // and on the hood
+      for (i = 0; i < 2; i++) { x = []; arch(x, WHEELS[i], -WHEEL_R, 38, -30); P.dry(g, x, 3.4, dk, { seed: 30 + i, den: 'thin', a: 0.8, amp: 0.3 }); }   // fender lips
+      cut(g, [-190, -66.6, 0, -67.5, 190, -66.2, 190, -62, 0, -62.9, -190, -62.2], acc, 24, 0.5);
+    });
+    pane(g, CABGLASS, 31);
+    rect(g, 87.4, -201, 1.4, 160, dk); rect(g, 145.4, -124, 1.4, 83, dk);                              // the door's seams
+    quad(g, 138, -160, 9, 17, ST[1], 32, 1); rect(g, 139.6, -157.6, 2, 7, ST[0]);                      // wing mirror
+    quad(g, 94, -124, 14, 5, acc === col ? dk : acc, 33, 0.8);
+    poly(g, P.blobPts(118, -94, 18, 18, 34, 16, 0.03), PAPER);                                         // the badge's disc (Squeezy is laid on it live)
+    for (i = 0; i < 3; i++) poly(g, P.blobPts(62 + i * 12, -213, 3.2, 3.2, 35 + i, 8, 0.08), PAL.lemonDeep);   // clearance lamps
+    poly(g, P.blobPts(172, -100, 10, 10, 38, 12, 0.04), ST[1]); poly(g, P.blobPts(171.4, -100.6, 6.2, 6.2, 39, 10, 0.05), PAL.lemonPale);   // head lamp
+    quad(g, 167, -85, 11, 6, PAL.lemonDeep, 40, 0.8);                                                  // indicator
+    quad(g, -186, -100, 9, 20, PAL.coral, 41, 0.8); rect(g, -184, -97, 2.4, 6, P.tinted(PAL.coral, 0.5));   // tail lamp
+    quad(g, 170, -60, 20, 15, ST[1], 42, 1.2); quad(g, 171, -59, 17, 4, ST[0], 43, 0.6);                // bumpers: stone metal, the top face lit
+    quad(g, -190, -58, 16, 14, ST[1], 44, 1.2); quad(g, -189, -57, 13, 4, ST[0], 45, 0.6);
+    quad(g, -187, -44, 14, 7, METAL_LO, 46, 0.8);                                                      // tailpipe
+    // the serving hatch: a frame in the accent on its block of shade, the kitchen, the counter shelf
+    quad(g, WIN.x0 - 4.4, WIN.y0 - 4, 168, 71, dk, 47, 1); quad(g, WIN.x0 - 6, WIN.y0 - 6, 168, 70, acc, 48, 1.2);
+    hatchInside(g, false);
+    quad(g, WIN.x0 - 7, WIN.y1 + 10, 172, 5.4, dk, 49, 0.8);
+    quad(g, WIN.x0 - 10, WIN.y1 + 2, 176, 9, ST[0], 50, 1); quad(g, WIN.x0 - 9.4, WIN.y1 + 8, 175, 3, ST[1], 59, 0.5);
+    if (!boardOut) paintBoard(g, -170, -166, 58, 62);
+    nm = cleanName(L.name || '');
+    if (nm) {                                                                                    // the name, lettered by brush over a loose swash and fitted to the panel
+      tw = P.textW(nm, 1); fs = clamp(246 / tw, 12, 23); tw = Math.min(250, tw * fs);
+      P.dry(g, [-46 - tw / 2 - 6, -79, -46, -82.5, -46 + tw / 2 + 7, -78.4], fs * 1.12, PAL.lemonPale, { seed: 71, den: 'full', a: lum(col) > 0.7 ? 0.8 : 1 });
+      P.text(g, nm, -46, -81 + fs * 0.46, { size: fs, fill: PAL.ink, block: lum(acc) > 0.85 || lum(acc) < 0.3 ? PAL.lemonDeep : acc, seed: 7, align: 'center' });
     }
-    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(98, -150); ctx.lineTo(108, -188); ctx.stroke();   // glass: a diagonal glint
-    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(106, -150); ctx.lineTo(113, -177); ctx.stroke();
-    ctx.restore();
-    cabGlass(ctx); ink(ctx, null, 3);
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(88, -200); ctx.lineTo(88, -42); ctx.moveTo(146, -126); ctx.lineTo(146, -42); ctx.stroke();
-    box(ctx, 138, -160, 9, 17, 4, METAL, 2.5); line(ctx, 141, -156, 141, -150, 'rgba(255,255,255,.85)', 1.8);                // wing mirror
-    box(ctx, 94, -124, 14, 5, 2.5, L.accent, 2);
-    circ(ctx, 118, -94, 18, '#ffffff', 2.5);
-    if (SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, 118, -95, 32);
-    for (i = 0; i < 3; i++) circ(ctx, 62 + i * 12, -213, 3.2, night > 0.05 ? tint(PAL.lemonDeep, 0.5) : PAL.lemonDeep, 2);   // clearance lamps: on all night, parked or not
-    circ(ctx, 172, -100, 10, METAL, 2.5); circ(ctx, 172, -100, 6.2, lamps && night > 0.05 ? '#ffffff' : PAL.lemonPale, 0);     // head lamp
-    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(172, -100, 8, Math.PI * 1.1, Math.PI * 1.5); ctx.stroke();
-    box(ctx, 167, -85, 11, 6, 3, PAL.lemonDeep, 2);                                                                          // indicator
-    box(ctx, -186, -100, 9, 20, 3, PAL.coral, 2.5); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(-184, -97, 2.4, 6);  // tail lamp
-    box(ctx, 170, -60, 20, 15, 5, METAL, 2.5); box(ctx, -190, -58, 16, 14, 4, METAL, 2.5);                                   // bumpers: metal, a bright rim
-    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(174, -56); ctx.lineTo(186, -56); ctx.moveTo(-186, -54); ctx.lineTo(-178, -54); ctx.stroke();
-    box(ctx, -187, -44, 14, 7, 3, METAL_LO, 2.5);                                                                            // tailpipe
-  }
-  /** the serving hatch: the kitchen inside, the vendor, the counter with cups, a pitcher and the tip jar */
-  function hatchArt(ctx, L, night, open, t, red, vendor) {
-    var x0 = WIN.x0, y0 = WIN.y0, w = WIN.x1 - WIN.x0, h = WIN.y1 - WIN.y0, y1 = WIN.y1, lit = night > 0.05, i;
-    var inside = lit ? mix(CABIN, mix(PAL.lemonPale, PAL.warmLight, 0.6), clamp(night * 2.5, 0, 1)) : CABIN;
-    rr(ctx, x0, y0, w, h, 6); ctx.fillStyle = inside; ctx.fill();
-    ctx.save(); ctx.clip();
-    ctx.fillStyle = lit ? shade(PAL.wood, 0.1) : PAL.woodDeep; ctx.fillRect(x0, y0 + 25, w, 4);                    // a shelf of stock on the back wall
-    box(ctx, x0 + 10, y0 + 9, 11, 16, 2, '#ffffff', 2); box(ctx, x0 + 24, y0 + 13, 11, 12, 2, '#ffffff', 2);                 // spare cups
-    ctx.fillStyle = PAL.coral; ctx.fillRect(x0 + 11.5, y0 + 14, 8, 3); ctx.fillRect(x0 + 25.5, y0 + 17, 8, 3);
-    box(ctx, x0 + 104, y0 + 10, 10, 15, 3, PAL.berry, 2); box(ctx, x0 + 117, y0 + 7, 8, 18, 3, PAL.leaf, 2);
-    circ(ctx, x0 + 134, y0 + 19, 6, PAL.lemon, 2); circ(ctx, x0 + 145, y0 + 20, 5.5, PAL.lemonDeep, 2);
-    if (vendor && open > 0.55) {
-      ctx.save(); ctx.translate(-16, -54); ctx.scale(-1, 1);
-      crew(ctx, L, t * 2, red ? 0.5 : 0.5 + 0.5 * SS.ease.inOutSine(0.5 + 0.5 * Math.sin(t * 2.4)));
-      ctx.restore();
-    }
-    if (open > 0.3) { ctx.fillStyle = lit ? 'rgba(120,60,10,.16)' : 'rgba(19,26,58,.3)'; ctx.fillRect(x0, y0, w, 9 * open); }   // the awning's shade falls inside
-    ctx.restore();
-    rr(ctx, x0, y0, w, h, 6); ctx.strokeStyle = L.accent; ctx.lineWidth = 9; ctx.stroke(); ink(ctx, null, 3);
-    rr(ctx, x0 - 4.5, y0 - 4.5, w + 9, h + 9, 9); ink(ctx, null, 2.5);
-    if (lit) glow(ctx, '#ffd98f', (x0 + WIN.x1) / 2, y1 + 10, 120, night * 0.45 * (0.4 + 0.6 * open));
-    ctx.fillStyle = SHADE; ctx.fillRect(x0 - 6, y1 + 10, w + 12, 5);
-    box(ctx, x0 - 10, y1 + 2, w + 20, 9, 3, METAL, 2.5);                                                             // counter shelf
-    line(ctx, x0 - 5, y1 + 5, WIN.x1 - 20, y1 + 5, 'rgba(255,255,255,.85)', 1.8);
-    if (open > 0.55) {
-      var fl = SS.state && DATA.byId(DATA.flavors, SS.state.flavor || 'classic'), drink = (fl && fl.color) || '#ffe14d';
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2; ctx.beginPath();
-      for (i = 0; i < 3; i++) { ctx.moveTo(-78 + i * 15, y1 - 10); ctx.lineTo(-74 + i * 15, y1 - 22); }
-      ctx.stroke();
-      for (i = 0; i < 3; i++) { box(ctx, -86 + i * 15, y1 - 14, 11, 16, 2, '#ffffff', 2); ctx.fillStyle = drink; ctx.fillRect(-84.5 + i * 15, y1 - 9, 8, 7); }
-      box(ctx, 8, y1 - 25, 19, 27, 4, 'rgba(214,240,255,.92)', 2);                                                   // a pitcher of today's flavour
-      ctx.fillStyle = drink; ctx.fillRect(9.5, y1 - 15, 16, 15.5); ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(9.5, y1 - 15, 16, 1.8); ctx.fillRect(11.5, y1 - 22, 2.4, 18);
-      lemonSlice(ctx, 25, y1 - 25, 6.5, 0.5);
-      box(ctx, 35, y1 - 18, 15, 20, 5, 'rgba(214,240,255,.92)', 2); ctx.fillStyle = PAL.lemonDeep; ctx.fillRect(38, y1 - 7, 9, 6);   // tip jar
-      ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(37.5, y1 - 14, 2, 9);
+    if (L.lights === 'bulbs') {                                                                  // a string of glass bulbs along the roof, dark by day
+      for (w = [], x = -174; x <= 104; x += 8) w.push(x, bulbY(x));
+      P.line(g, w, PAL.pencil, 1.2, 0.85, 72);
+      for (i = 0, x = -167; x < 104; x += 17.5, i++) poly(g, P.blobPts(x, bulbY(x) + 4, 3.8, 4.2, 73 + i, 8, 0.06), P.tinted(BULBS[i % 4], 0.2));
     }
   }
-  var fits = {}, fitN = 0, fontOK = !(document.fonts && document.fonts.load);
-  if (!fontOK) document.fonts.load('30px "Bagel Fat One"').then(function () { fontOK = true; fits = {}; fitN = 0; }, function () { fontOK = true; });
-  /** the size (30 px down to 12) at which a name fits its panel: measured once per name, not every frame */
-  function nameSize(ctx, name) {
-    var fs = fits[name], tw;
-    if (fs) return fs;
-    ctx.font = '30px ' + FONT; tw = ctx.measureText(name).width;
-    fs = tw > 246 ? Math.max(12, Math.floor(30 * 246 / tw)) : 30;
-    if (fontOK) { if (++fitN > 60) { fits = {}; fitN = 0; } fits[name] = fs; }
-    return fs;
-  }
-  var DAYLIGHT = { dayT: 0.5 }, NIGHTLIGHT = { dayT: 1.3 };
+  var DAYLIGHT = { dayT: 0.5 }, NIGHTLIGHT = { dayT: 1.3 }, WINR = [WIN.x0, WIN.y0, WIN.x1, WIN.y0, WIN.x1, WIN.y1, WIN.x0, WIN.y1];
 
   function drawTruck(ctx, look, opts) {
     opts = opts || {};
     var L = resolve(look), t = opts.t || 0, night = clamp(opts.night || 0, 0, 1), red = !!opts.reduced, wet = clamp(opts.wet || 0, 0, 1);
     var open = opts.open == null ? 1 : clamp(opts.open, 0, 1), drive = clamp(+opts.driving || 0, 0, 1), rot = opts.wheel || 0;
     var price = opts.price != null ? opts.price : (SS.state && SS.state.truck && SS.state.truck.price) || (DATA.truck && DATA.truck.priceStart) || 2;
-    var pEase = SS.ease.inOutCubic(open), boardOut = L.wrap === 'squeezy', lamps = !!opts.driver || drive > 0, lit = night > 0.05, i;
+    var pEase = SS.ease.inOutCubic(open), boardOut = L.wrap === 'squeezy', lamps = !!opts.driver || drive > 0, lit = night > 0.05, i, ga = ctx.globalAlpha;
     var pitch = red ? 0 : clamp(opts.pitch || 0, -0.05, 0.05), buzz = drive > 0 && !red ? Math.sin(t * 19) * 0.8 * drive : 0;   // the engine shakes it a little
-    var hi = (opts.warm || 0) > 0.4 ? HI_WARM : HI, env = opts.env || (night > 0.5 ? NIGHTLIGHT : DAYLIGHT);
+    var env = opts.env || (night > 0.5 ? NIGHTLIGHT : DAYLIGHT), y1 = WIN.y1, key = [L.paint, L.gold, L.accent, L.wrap, L.name, L.lights, boardOut].join('|');
     ctx.save();
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    SC = scaleOf(ctx); LP = P.light(env).p;
     carShadow(ctx, 392, WHEELS, WHEEL_R, env);
     if (wet > 0.05) {                                                                             // wet ground mirrors the paint and the lights
       smears(ctx, L.gold ? PAL.gold : L.paint, -172, 176, red ? 0 : t, wet * 0.3);
-      if (lit && open > 0.5) puff(ctx, PAL.warmLight, -20, 16, 84, 16, wet * night * 0.5);
+      if (lit && open > 0.5) puff(ctx, LAMP, -20, 16, 84, 16, wet * night * 0.5);
     }
-    if (lit && open > 0.5) { ctx.save(); ctx.translate(-20, 10); ctx.scale(1, 0.16); glow(ctx, '#ffd98f', 0, 0, 150, night * 0.5); ctx.restore(); }   // the lit hatch pools on the ground
+    if (lit && open > 0.5) { ctx.save(); ctx.translate(-20, 10); ctx.scale(1, 0.16); glow(ctx, LAMP, 0, 0, 150, night * 0.45); ctx.restore(); }   // the lit hatch pools on the ground
     if (boardOut && open > 0.4) {                                                                 // the menu goes out on the pavement
       ctx.save(); ctx.translate(-212, 0); ctx.rotate(-0.04);
-      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-24, 0); ctx.lineTo(-18, -70); ctx.moveTo(24, 0); ctx.lineTo(18, -70); ctx.stroke();
-      menuBoard(ctx, -25, -80, 50, 58, price); ctx.restore();
+      spr(ctx, 'board', -34, -88, 68, 90, function (g) {
+        poly(g, [-25.4, 0, -22.6, 0, -16.6, -70, -19.4, -70], WO[1]); poly(g, [22.6, 0, 25.4, 0, 19.4, -70, 16.6, -70], WO[2]);
+        paintBoard(g, -25, -80, 50, 58);
+      });
+      boardPrice(ctx, -25, -80, 50, 58, price); ctx.restore();
     }
     ctx.save();
     ctx.translate(0, buzz + Math.abs(pitch) * 60); ctx.rotate(pitch);                             // the body rides on its springs; the wheels stay on the road
-    bodyArt(ctx, L, t, red, wet, hi);
-    if (L.gold || L.wrap === 'gold') glints(ctx, t, red, L.gold ? [-150, -196, 60, -190, 160, -64, -20, -50] : [40, -70, -60, -58], 7, 0.5);
-    cabArt(ctx, L, night, t, !!opts.driver, lamps);
-    hatchArt(ctx, L, night, open, t, red, opts.vendor !== false);
-    awningArt(ctx, L, pEase);
-    if (!boardOut) menuBoard(ctx, -170, -166, 58, 62, price);
-    // the name, painted big below the window and fitted to the panel
-    var name = L.name || '', fs;
-    if (name) {
-      fs = nameSize(ctx, name); ctx.font = fs + 'px ' + FONT;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-      ctx.strokeStyle = L.accent === INK || lum(L.accent) < 0.25 ? '#ffffff' : INK; ctx.lineWidth = Math.max(4, fs * 0.22); ctx.strokeText(name, -46, -78);
-      ctx.fillStyle = L.accent; ctx.fillText(name, -46, -78);
+    spr(ctx, 'truck' + key, -198, -234, 396, 232, function (g) { paintTruck(g, L, boardOut); });
+    if (L.wrap === 'squeezy' && SS.Mascot && SS.Mascot.draw) { ctx.save(); ctx.beginPath(); ctx.rect(-182, -206, 114, 140); ctx.rect(WIN.x0 - 6, WIN.y0 - 6, 170, 73); ctx.clip('evenodd'); SS.Mascot.draw(ctx, -136, -136, 108, { rot: -0.08 }); ctx.restore(); }
+    if (L.gold || L.wrap === 'gold') {
+      if (!red) { ctx.save(); poly(ctx, BODY); ctx.clip(); sweep(ctx, t, red, L.gold ? 3.6 : 2.8, -180, 182, -212, -36, L.gold ? 0 : 1.1); ctx.restore(); }
+      glints(ctx, t, red, L.gold ? [-150, -196, 60, -190, 160, -64, -20, -50] : [40, -70, -60, -58], 7, 0.5);
     }
+    if (wet > 0.05) {                                                                            // wet paint shines
+      ctx.globalAlpha = ga * 0.6 * wet; rect(ctx, -176, -209, 286, 3, SHEEN);
+      poly(ctx, [-128, -210, -110, -210, -122, -168, -140, -168], SHEEN); poly(ctx, [68, -210, 80, -210, 70, -170, 58, -170], SHEEN); ctx.globalAlpha = ga;
+    }
+    // the cab: the driver behind the glass, a streak of sky across it, Squeezy on the door
+    if (opts.driver) {
+      ctx.save(); poly(ctx, CABGLASS); ctx.clip();
+      ctx.save(); ctx.translate(110, -87); crew(ctx, L, t * 2, 0.35); ctx.restore();
+      ctx.beginPath(); ctx.ellipse(133, -147, 4, 10, -0.35, 0, TAU); ctx.strokeStyle = tl(PAL.umber); ctx.lineWidth = 3.2; ctx.stroke();   // the wheel
+      poly(ctx, [96, -146, 104, -190, 108, -190, 100, -146], GLINT);
+      ctx.restore();
+    }
+    if (SS.Mascot && SS.Mascot.draw) SS.Mascot.draw(ctx, 118, -95, 32);
+    // the serving hatch: lamp-lit after dark, the vendor, and on the counter cups, a pitcher and the tip jar
+    if (lit) { ctx.globalAlpha = ga * clamp(night * 2.5, 0, 1); LP = null; spr(ctx, 'hatchlit', WIN.x0 - 2, WIN.y0 - 2, 160, 62, function (g) { hatchInside(g, true); }); LP = P.light(env).p; ctx.globalAlpha = ga; }
+    ctx.save(); poly(ctx, WINR); ctx.clip();
+    if (opts.vendor !== false && open > 0.55) {
+      ctx.save(); ctx.translate(-16, -54); ctx.scale(-1, 1);
+      crew(ctx, L, t * 2, red ? 0.5 : 0.5 + 0.5 * SS.ease.inOutSine(0.5 + 0.5 * Math.sin(t * 2.4)));
+      ctx.restore();
+    }
+    if (open > 0.3) { ctx.globalAlpha = ga * (lit ? 0.16 : 0.3); rect(ctx, WIN.x0, WIN.y0, 156, 9 * open, lit ? PAL.umber : VIOLET); ctx.globalAlpha = ga; }   // the awning's shade falls inside
+    ctx.restore();
+    if (lit) glow(ctx, LAMP, (WIN.x0 + WIN.x1) / 2, y1 + 10, 110, night * 0.3 * (0.4 + 0.6 * open));
+    if (open > 0.55) {
+      var fl = SS.state && DATA.byId(DATA.flavors, SS.state.flavor || 'classic'), drink = tl(gou((fl && fl.color) || PAL.lemon)), cup = tl(PAPER);
+      for (i = 0; i < 3; i++) {
+        poly(ctx, [-78 + i * 15, y1 - 10, -76.4 + i * 15, y1 - 10, -72.6 + i * 15, y1 - 22, -74.2 + i * 15, y1 - 22], tl(PAL.coral));
+        poly(ctx, [-86 + i * 15, y1 - 14, -75 + i * 15, y1 - 14.4, -76 + i * 15, y1 + 2, -85 + i * 15, y1 + 2], cup); rect(ctx, -84.4 + i * 15, y1 - 9, 8, 7, drink);
+      }
+      fr(ctx, 8, y1 - 25, 19, 27, 3.5, tl(PIG.cerulean.c));                                                           // a pitcher of today's flavour
+      rect(ctx, 9.5, y1 - 15, 16, 15.5, drink); rect(ctx, 9.5, y1 - 15, 16, 1.8, tl(PAL.lemonPale)); rect(ctx, 11.5, y1 - 22, 2.4, 18, GLINT);
+      lemonSlice(ctx, 25, y1 - 25, 6.5, 0.5);
+      fr(ctx, 35, y1 - 18, 15, 20, 4.5, tl(PIG.cerulean.c)); rect(ctx, 38, y1 - 7, 9, 6, tl(PAL.lemonDeep)); rect(ctx, 37.5, y1 - 14, 2, 9, GLINT);   // tip jar
+    }
+    awningArt(ctx, L, pEase);
+    if (!boardOut) boardPrice(ctx, -170, -166, 58, 62, price);
     lightsArt(ctx, L, night, t, red);
     topperArt(ctx, L, t, red, open, pitch * 5);
     if (lit) {
-      glow(ctx, '#ff5a4a', -186, -90, 18, night * (lamps ? 0.8 : 0.3));
+      glow(ctx, PAL.coral, -186, -90, 18, night * (lamps ? 0.8 : 0.3));
       for (i = 0; i < 3; i++) glow(ctx, PAL.lemonDeep, 62 + i * 12, -215, 9, night * (lamps ? 0.8 : 0.55));
+      if (lamps) disc(ctx, 171.4, -100.6, 6, PAL.lemonPale);
     }
     ctx.restore();
     if (lit) headBeam(ctx, 176, -100, 1, night * (lamps ? 1 : 0));
     if (opts.honk > 0 && opts.honk < 1 && !red) waves(ctx, 192, -92, opts.honk);                   // the horn, as it pulls out
-    for (i = 0; i < 2; i++) wheel(ctx, WHEELS[i], WHEEL_R, rot, L.gold ? PAL.gold : L.accent === INK ? METAL : mix(L.accent, '#e6e9f5', 0.4));
+    for (i = 0; i < 2; i++) wheel(ctx, WHEELS[i], WHEEL_R, rot, L.gold ? PAL.gold : L.accent === PAL.ink ? METAL : mix(L.accent, ST[0], 0.4));
     if (wet > 0.05 && !red) {
       drips(ctx, t, pEase > 0.5 ? WIN.x0 - 16 : -176, pEase > 0.5 ? WIN.x1 + 16 : 176, pEase > 0.5 ? WIN.y0 + 6 : -36, wet);
       for (i = 0; i < 2; i++) spray(ctx, WHEELS[i], WHEEL_R, t + i * 0.4, wet * drive);
     }
     if (!red) exhaust(ctx, -190, -40, t, drive * (1 - 0.4 * night));
+    SC = 0; LP = null;
     ctx.restore();
   }
 
   /* ------------------------------------------------------------------ Mom's car */
-  // a family wagon with wood sides, about 2.25x a person long and 0.85x tall (see backdrops.js)
-  var CAR_R = 19, CAR_WHEELS = [-78, 81], CAR_COL = '#7fd3c8', SEAT = tint(PAL.wood, 0.25);
-  function carBody(ctx) {
-    var a = Math.asin(6 / 25), i;
-    ctx.beginPath(); ctx.moveTo(-112, -25);
-    for (i = 0; i < 2; i++) { ctx.lineTo(CAR_WHEELS[i] - 25 * Math.cos(a), -25); ctx.arc(CAR_WHEELS[i], -CAR_R, 25, Math.PI + a, -a, false); }
-    ctx.lineTo(118, -25); ctx.quadraticCurveTo(131, -25, 131, -37); ctx.lineTo(131, -52); ctx.quadraticCurveTo(131, -65, 114, -67);
-    ctx.lineTo(80, -70); ctx.quadraticCurveTo(64, -102, 36, -104); ctx.lineTo(-98, -104); ctx.quadraticCurveTo(-116, -104, -119, -90);
-    ctx.lineTo(-126, -42); ctx.quadraticCurveTo(-128, -25, -112, -25); ctx.closePath();
+  // a family wagon with wood sides, about 2.25x a person long and 0.85x tall (see backdrops.js): the cars of Maple Street
+  // are its pattern (a cabin and a body, two shapes of paint; glass with its far half in shade; wheels under shaded arches)
+  var CAR_R = 19, CAR_WHEELS = [-78, 81], CAR_COL = gou('#7fd3c8'), CAR_DK = P.shaded(CAR_COL, 1.15), SEAT = mix(PAL.kraft, WO[0], 0.4);
+  var CARBODY = (function () {
+    var p = [-112, -25];
+    arch(p, CAR_WHEELS[0], -CAR_R, 25, -25); arch(p, CAR_WHEELS[1], -CAR_R, 25, -25);
+    p.push(118, -25, 128, -27.5, 131.5, -37, 131.5, -52, 127, -61, 114, -66.5, 80, -70, 0, -71.6, -80, -70.6, -121, -70, -125, -56, -127.5, -40, -122, -29);
+    return p;
+  })();
+  var DOOR = [0, -99, 36, -99, 47, -95.5, 53, -84, 57, -70, 58, -30, 0, -30], DOORGLASS = [6, -94, 33, -94, 43, -90.5, 50, -69, 6, -69];
+  /** BAKE. the wood panel along the side (cut to the body or the door first): planks with grain, the same wood as the stand's */
+  function woodBand(g) {
+    var x, i = 0;
+    P.paint(g, [-134, -60, 0, -61, 134, -59.6, 134, -42, 0, -42.8, -134, -42], WO[0], { seed: 171, ragPx: 0, amp: 0.5, tracks: 0.5 });
+    P.dry(g, [-130, -58.4, -10, -59.2, 130, -58], 2.4, P.tinted(WO[0], 0.36), { seed: 172, den: 'dry' });
+    for (x = -126; x < 124; x += 36, i++) {
+      P.dry(g, [x, -52.5, x + 9, -54, x + 20 + H(i, 173) * 8, -52], 1.2, WO[1], { seed: 174 + i, den: 'full', a: 0.8 });
+      if (i % 3 !== 1) P.dry(g, [x + 12, -46.5, x + 20, -47.2, x + 28, -46.8], 1.1, WO[1], { seed: 184 + i, den: 'dry' });
+      rect(g, x + 30 + H(i, 175) * 5, -60.5, 1, 18.5, WO[1]);
+    }
+    rect(g, -134, -43.4, 268, 1.6, WO[1]);
   }
-  function doorPath(ctx) { ctx.beginPath(); ctx.moveTo(0, -99); ctx.lineTo(36, -99); ctx.quadraticCurveTo(50, -97, 57, -70); ctx.lineTo(58, -30); ctx.lineTo(0, -30); ctx.closePath(); }
-  function doorGlass(ctx) { ctx.beginPath(); ctx.moveTo(6, -94); ctx.lineTo(33, -94); ctx.quadraticCurveTo(43, -92, 50, -69); ctx.lineTo(6, -69); ctx.closePath(); }
-  /** the wood panel along the side (clip to the body or the door first): planks with grain, the same wood as the stand's */
-  function woodBand(ctx) {
-    ctx.fillStyle = PAL.wood; ctx.fillRect(-134, -60, 268, 18);
-    ctx.fillStyle = tint(PAL.wood, 0.32); ctx.fillRect(-134, -60, 268, 4);
-    ctx.strokeStyle = PAL.woodDeep; ctx.lineWidth = 1.6; ctx.beginPath();
-    for (var x = -126; x < 124; x += 36) { ctx.moveTo(x, -52.5); ctx.quadraticCurveTo(x + 9, -54.5, x + 20, -52); ctx.moveTo(x + 12, -46.5); ctx.lineTo(x + 28, -47); }
-    ctx.stroke();
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-134, -60); ctx.lineTo(134, -60); ctx.moveTo(-134, -42); ctx.lineTo(134, -42); ctx.stroke();
+  function carSill(g) { P.paint(g, [-134, -40.5, 0, -41.6, 134, -40.2, 134, -20, -134, -20], mix(CAR_DK, VIOLET, 0.34), { seed: 176, rag: 1, tracks: 0.3, amp: 0.7 }); }
+  function paintCarBody(g) {
+    var lt = P.tinted(CAR_COL, 0.36), i, w;
+    quad(g, -92, -115, 118, 6, ST[1], 177, 1); quad(g, -91, -115, 112, 2.2, ST[0], 178, 0.5);          // roof rack
+    rect(g, -79.4, -109.4, 3, 6, METAL_LO); rect(g, 10.6, -109.4, 3, 6, METAL_LO);
+    for (i = 0; i < 2; i++) well(g, CAR_WHEELS[i], -CAR_R, 26, mix(CAR_DK, VIOLET, 0.55), 179 + i);
+    P.paint(g, [-123, -66, -119, -90, -114, -99.5, -99, -104.5, -30, -106, 36, -104, 52, -99, 66, -88, 83, -66], CAR_COL, { seed: 3, rag: 1, tracks: 0.3, amp: 0.8, turn: 0.1, shade: CAR_DK, under: UNDER });
+    P.dry(g, [-108, -102, -30, -103.4, 34, -101.6], 2.4, lt, { seed: 181, den: 'dry' });               // the sun along the roof
+    w = P.paint(g, CARBODY, CAR_COL, { seed: 5, rag: 1, tracks: 0.45, amp: 0.8, turn: 0.26, shade: CAR_DK, under: UNDER });
+    P.inside(g, w, function () {
+      P.dry(g, [-116, -68.2, 0, -69.6, 112, -65.6], 2.6, lt, { seed: 182, den: 'dry' });               // and along the shoulder
+      woodBand(g); carSill(g);
+      for (i = 0; i < 2; i++) { w = []; arch(w, CAR_WHEELS[i], -CAR_R, 28, -21); P.dry(g, w, 3, CAR_DK, { seed: 183 + i, den: 'thin', a: 0.8, amp: 0.3 }); }
+    });
+    pane(g, [-110, -72, -106.4, -94, -74, -94.4, -74, -72], 185); pane(g, [-66, -94, -8.6, -94.4, -8, -72, -66, -72.4], 186);
+    rect(g, -70.6, -72, 1.3, 30, CAR_DK); quad(g, -64, -66.5, 13, 4.5, ST[1], 187, 0.6);               // the back door: seam and handle
+    poly(g, P.blobPts(123, -55, 7.5, 7.5, 188, 11, 0.04), ST[1]); poly(g, P.blobPts(122.6, -55.4, 4.6, 4.6, 189, 9, 0.05), PAL.lemonPale);   // head lamp
+    quad(g, -131, -66, 8, 15, PAL.coral, 190, 0.8); rect(g, -129.4, -63.5, 2, 5, P.tinted(PAL.coral, 0.5));
+    quad(g, 114, -40, 22, 12, ST[1], 191, 1.2); quad(g, 115, -39.4, 19, 3.4, ST[0], 192, 0.5);          // bumpers: stone metal, the top face lit
+    quad(g, -136, -40, 19, 12, ST[1], 193, 1.2); quad(g, -135, -39.4, 16, 3.4, ST[0], 194, 0.5);
   }
-  /** Mom in the driver's seat. The whole drawing is scaled (not the look's size), so her outline and face thin down with her
+  /** BAKE. the driver's door, a panel of its own (it swings): the body's paint, its strip of wood, its glass */
+  function paintDoor(g) {
+    var w = P.paint(g, DOOR, CAR_COL, { seed: 195, ragPx: 0, amp: 0, tracks: 0.4 });
+    P.inside(g, w, function () { woodBand(g); carSill(g); rect(g, 0, -99, 1.3, 70, CAR_DK); rect(g, 56.6, -72, 1.4, 44, CAR_DK); });
+    pane(g, DOORGLASS, 196);
+  }
+  /** Mom in the driver's seat. The whole drawing is scaled (not the look's size), so her face thins down with her
       and she still reads through the glass. */
   function momSeated(ctx, t) { ctx.save(); ctx.translate(27, -19); ctx.scale(0.62, 0.62); momFigure(ctx, 1, null, t * 2, false, 0, true); ctx.restore(); }
-  /** a door shape foreshortened about its hinge (x = 58). The path is built squashed and inked unsquashed, so the line keeps its weight. */
-  function swung(ctx, swing, path) { ctx.save(); ctx.translate(58, 0); ctx.scale(swing, 1); ctx.translate(-58, 0); path(ctx); ctx.restore(); }
   function drawCar(ctx, opts) {
     opts = opts || {};
     var rot = opts.wheel || 0, door = clamp(opts.door || 0, 0, 1), night = clamp(opts.night || 0, 0, 1), wet = clamp(opts.wet || 0, 0, 1), red = !!opts.reduced;
-    var t = opts.t || 0, drive = clamp(+opts.driving || 0, 0, 1), lamps = !!opts.driver, lit = night > 0.05, glass = night > 0.4 ? GLASS_NIGHT : GLASS, i;
-    var pitch = red ? 0 : clamp(opts.pitch || 0, -0.06, 0.06), swing = Math.cos(door * 1.25);
+    var t = opts.t || 0, drive = clamp(+opts.driving || 0, 0, 1), lamps = !!opts.driver, lit = night > 0.05, i, ga = ctx.globalAlpha;
+    var pitch = red ? 0 : clamp(opts.pitch || 0, -0.06, 0.06), swing = Math.cos(door * 1.25), env = opts.env || (night > 0.5 ? NIGHTLIGHT : DAYLIGHT);
     ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    carShadow(ctx, 270, CAR_WHEELS, CAR_R, opts.env || (night > 0.5 ? NIGHTLIGHT : DAYLIGHT));
+    SC = scaleOf(ctx); LP = P.light(env).p;
+    carShadow(ctx, 270, CAR_WHEELS, CAR_R, env);
     if (wet > 0.05) smears(ctx, CAR_COL, -122, 126, red ? 0 : t, wet * 0.3);
     ctx.save();
     ctx.translate(0, Math.abs(pitch) * 40 + (drive && !red ? Math.sin(t * 21) * 0.5 * drive : 0)); ctx.rotate(pitch);
-    box(ctx, -92, -115, 118, 6.5, 3.2, METAL, 2.5);                                              // roof rack
-    line(ctx, -86, -112.6, -6, -112.6, 'rgba(255,255,255,.85)', 1.6);
-    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-78, -108); ctx.lineTo(-78, -103); ctx.moveTo(12, -108); ctx.lineTo(12, -103); ctx.stroke();
-    for (i = 0; i < 2; i++) { ctx.beginPath(); ctx.arc(CAR_WHEELS[i], -CAR_R, 25, Math.PI, 0); ctx.closePath(); ctx.fillStyle = WELL; ctx.fill(); }
-    carBody(ctx); ctx.fillStyle = CAR_COL; ctx.fill();
-    ctx.save(); ctx.clip();
-    ctx.fillStyle = HI; rr(ctx, -112, -100.5, 144, 5.5, 2.75); ctx.fill();                        // light from the top left
-    ctx.strokeStyle = HI; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(86, -66.2); ctx.lineTo(110, -64); ctx.stroke();
-    woodBand(ctx);                                                                              // a proper family wagon
-    ctx.fillStyle = SHADE; ctx.fillRect(-134, -40.5, 268, 18); ctx.fillRect(112, -70, 24, 10);    // the sill and the nose sit in shade
-    ctx.strokeStyle = 'rgba(27,31,59,.2)'; ctx.lineWidth = 5; ctx.beginPath();
-    for (i = 0; i < 2; i++) { ctx.moveTo(CAR_WHEELS[i] - 27.5, -CAR_R); ctx.arc(CAR_WHEELS[i], -CAR_R, 27.5, Math.PI, 0); }
-    ctx.stroke();
-    if (wet > 0.05) {
-      ctx.fillStyle = 'rgba(255,255,255,' + (0.3 * wet).toFixed(3) + ')'; ctx.fillRect(-112, -101, 146, 2.5);
-      ctx.beginPath(); ctx.moveTo(-96, -104); ctx.lineTo(-82, -104); ctx.lineTo(-104, -25); ctx.lineTo(-118, -25); ctx.closePath(); ctx.fill();
-    }
-    ctx.restore();
-    carBody(ctx); ink(ctx, null, 3.5);
-    ctx.beginPath(); ctx.moveTo(-110, -72); ctx.lineTo(-106, -94); ctx.lineTo(-74, -94); ctx.lineTo(-74, -72); ctx.closePath(); ink(ctx, glass, 2.5);
-    box(ctx, -66, -94, 58, 22, 4, glass, 2.5);
-    ctx.strokeStyle = 'rgba(255,255,255,.72)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-58, -77); ctx.lineTo(-51, -89); ctx.moveTo(-103, -77); ctx.lineTo(-99, -89); ctx.stroke();   // glass: diagonal glints
-    line(ctx, -70, -72, -70, -44, INK, 2.5); box(ctx, -64, -66.5, 13, 4.5, 2.2, METAL, 2);       // the back door: seam and handle
+    spr(ctx, 'car', -140, -120, 280, 118, paintCarBody);
+    if (wet > 0.05) { ctx.globalAlpha = ga * wet; rect(ctx, -112, -102, 146, 2.5, SHEEN); poly(ctx, [-96, -103, -84, -103, -90, -74, -102, -74], SHEEN); ctx.globalAlpha = ga; }
     if (door > 0.02) {                                                                          // the cabin shows while the door is open
-      doorPath(ctx); ctx.fillStyle = CABIN; ctx.fill();
+      poly(ctx, DOOR, tl(CABIN));
       ctx.save(); ctx.clip();
-      box(ctx, 6, -90, 24, 58, 9, SEAT, 2.5);
+      fr(ctx, 6, -90, 24, 58, 9, tl(SEAT));
       if (opts.driver) momSeated(ctx, t);
-      box(ctx, 4, -46, 40, 14, 6, SEAT, 2.5);
-      ctx.beginPath(); ctx.ellipse(47, -66, 4, 10, -0.3, 0, TAU); ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.stroke();
+      fr(ctx, 4, -46, 40, 14, 6, tl(P.shaded(SEAT, 0.5)));
+      ctx.beginPath(); ctx.ellipse(47, -66, 4, 10, -0.3, 0, TAU); ctx.strokeStyle = tl(PAL.umber); ctx.lineWidth = 3.2; ctx.stroke();
       ctx.restore();
-      doorPath(ctx); ink(ctx, null, 2.5);
     }
     // the driver's door, hinged at its front edge: it swings toward us
-    swung(ctx, swing, doorPath);
-    if (door > 0.02) {
-      ctx.fillStyle = tint(CAR_COL, 0.16); ctx.fill();
-      ctx.save(); ctx.clip(); woodBand(ctx); ctx.fillStyle = SHADE; ctx.fillRect(0, -40.5, 62, 12); ctx.restore();
-      swung(ctx, swing, doorPath);
-    }
-    ink(ctx, null, 2.5);
-    swung(ctx, swing, doorGlass); ink(ctx, glass, 2.5);
-    if (opts.driver) {                                                                          // Mom at the wheel, sunhat and all, still seen through the glass as the door opens
-      ctx.save(); ctx.clip(); momSeated(ctx, t); ctx.restore();
-      swung(ctx, swing, doorGlass); ink(ctx, null, 2.5);
-    }
     ctx.save(); ctx.translate(58, 0); ctx.scale(swing, 1); ctx.translate(-58, 0);
-    line(ctx, 11, -73, 17, -89, 'rgba(255,255,255,.72)', 3.2);
+    spr(ctx, 'cardoor', -2, -101, 62, 73, paintDoor);
+    if (opts.driver) { ctx.save(); poly(ctx, DOORGLASS); ctx.clip(); momSeated(ctx, t); ctx.restore(); }   // Mom at the wheel, sunhat and all, still seen through the glass as the door opens
+    poly(ctx, [9.4, -72, 15.6, -90, 19, -90, 12.8, -72], GLINT);                                            // glass: a streak of the sky over her
     if (swing > 0.55) {                                                                         // edge-on they would smear into blobs
-      box(ctx, 8, -66.5, 13, 4.5, 2.2, METAL, 2);
-      box(ctx, 49, -80, 9, 10, 3.5, METAL, 2.5);                                                  // wing mirror
+      fr(ctx, 8, -66.5, 13, 4.5, 2, tl(METAL));
+      fr(ctx, 49, -80, 9, 10, 3.5, tl(METAL)); rect(ctx, 50.6, -78.4, 2, 5, tl(ST[0]));          // wing mirror
     }
     ctx.restore();
-    circ(ctx, 123, -55, 7.5, METAL, 2.5); circ(ctx, 123, -55, 4.6, lamps && lit ? '#ffffff' : PAL.lemonPale, 0);   // head lamp
-    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(123, -55, 6, Math.PI * 1.1, Math.PI * 1.5); ctx.stroke();
-    box(ctx, -131, -66, 8, 15, 3, PAL.coral, 2.5); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(-129.4, -63.5, 2, 5);
-    box(ctx, 114, -40, 22, 12, 5, METAL, 2.5); box(ctx, -136, -40, 19, 12, 5, METAL, 2.5);         // bumpers: metal, a bright rim
-    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(118, -36.6); ctx.lineTo(131, -36.6); ctx.moveTo(-132, -36.6); ctx.lineTo(-122, -36.6); ctx.stroke();
-    if (lit) glow(ctx, '#ff5a4a', -130, -58, 14, night * (lamps ? 0.8 : 0.3));
+    if (lit) { if (lamps) disc(ctx, 122.6, -55.4, 4.4, PAL.lemonPale); glow(ctx, PAL.coral, -130, -58, 14, night * (lamps ? 0.8 : 0.3)); }
     ctx.restore();
     if (lit) headBeam(ctx, 127, -55, 0.72, night * (lamps ? 1 : 0));
-    for (i = 0; i < 2; i++) wheel(ctx, CAR_WHEELS[i], CAR_R, rot, '#e6e9f5');
+    for (i = 0; i < 2; i++) wheel(ctx, CAR_WHEELS[i], CAR_R, rot, ST[0]);
     if (!red) {
       if (wet > 0.05) for (i = 0; i < 2; i++) spray(ctx, CAR_WHEELS[i], CAR_R, t + i * 0.4, wet * drive);
       exhaust(ctx, -134, -30, t, drive * 0.8 * (1 - 0.4 * night));
     }
+    SC = 0; LP = null;
     ctx.restore();
   }
 
@@ -901,6 +967,7 @@
     // nearer than the front lane she would tower over the car: cap the perspective there
     var lane = Math.min(1, (P.y - 8) / (W.SIDEWALK_H - 8)), s = view.laneScale(lane), x = view.toX(P.x), y = view.groundY + P.y * view.scale, top, k, f = mom.face;
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    SC = scaleOf(ctx); LP = SS.Paint.light(env).p;
     ART.shadow(ctx, 0, 1, 46, env);
     ctx.save(); ctx.scale(f < 0 ? Math.min(f, -0.25) : Math.max(f, 0.25), 1);                       // she turns round, she does not flip
     top = momFigure(ctx, 1, P.walk ? P.walk : null, env.t * 2, P.carry, P.wave && !env.reduced ? P.wave : 0);
@@ -915,6 +982,7 @@
       heart(ctx, 6, -top - 22 - (env.reduced ? 0 : P.heart * 30), 9 * (0.6 + 0.4 * SS.ease.outBack(Math.min(1, P.heart * 4))), PAL.berry);
       ctx.globalAlpha = k;
     }
+    SC = 0; LP = null;
     ctx.restore();
   }
   function drawMomRun(ctx, view, env, L) {
