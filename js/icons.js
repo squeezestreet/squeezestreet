@@ -48,7 +48,6 @@
   }
   function c(x, y, r, fill) { function s(k) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '"' + a('fill', k) + '/>'; } return cast(s, fill) + s(fill); }
   function cf(x, y, r, fill, op) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + fill + '"' + a('opacity', op) + '/>'; }
-  function co(x, y, r, col, w, op) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '"' + a('stroke', col) + a('stroke-width', w) + a('opacity', op) + '/>'; }
   function r(x, y, w, h, rx, fill) { function s(k) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + a('rx', rx) + a('fill', k) + '/>'; } return cast(s, fill) + s(fill); }
   function rf(x, y, w, h, rx, fill, op) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + a('rx', rx) + ' fill="' + fill + '"' + a('opacity', op) + '/>'; }
   function g(tf, body) { return '<g transform="' + tf + '">' + body + '</g>'; }
