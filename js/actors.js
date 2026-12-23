@@ -12,7 +12,7 @@
  *
  * This file is the API, the draw order and the hit test. The art is in the other actors files, loaded before this one (in this order):
  *   actors-kit.js (shared state and helpers), actors-people.js, actors-stand.js, actors-decor.js, actors-dex.js, actors-show.js,
- *   actors-npc.js (Sour Sam, snatchers, the dog and the tip pot: empty for now).
+ *   actors-npc.js (Sour Sam, the Snatchers and the little guard dog).
  * Each file is its own closure. They share one object, SS.ActorKit (AK in every file):
  *   - a file ends by lending what others use:  AK.name = name;
  *   - a file loaded LATER borrows it at its top:  var name = AK.name;  and then uses the bare name
@@ -35,6 +35,8 @@
   var place = AK.place, drawDealer = AK.drawDealer;
   // borrowed from actors-show.js
   var MT = AK.MT, drawMeter = AK.drawMeter, BAND = AK.BAND, drawBand = AK.drawBand, drawGold = AK.drawGold;
+  // borrowed from actors-npc.js
+  var drawNpcs = AK.drawNpcs, hitNpc = AK.hitNpc;
   SS.Actors = {
     drawPerson: person,                                    // (ctx, look, opts) -> head-top height; look and opts are documented above person()
     update: function (dt, view, env) {
@@ -53,28 +55,34 @@
       AK.Z = zOf(view); AK.ghostWas = AK.ghostNow; AK.ghostNow = AK.ghostN = 0;
       if (on) { place(view); dl = (spot.x - 26 * spot.s - view.toX(W.STAND_X)) / view.laneScale(W.STAND_LANE); }
       drawBand(ctx, view, env);                               // the parade marches along the back of the street
+      for (; i < n && list[i].lane < W.SAM_LANE; i++) drawCustomer(ctx, view, env, list[i], fl.color);
+      drawNpcs(ctx, view, env, 0);                            // Sour Sam and his crate: his line stands in front of him
       for (; i < n && list[i].lane < W.STAND_LANE; i++) drawCustomer(ctx, view, env, list[i], fl.color);
       drawStand(ctx, view, env, st, dl);
       drawGold(ctx, view, env);
       for (; i < n && list[i].lane < W.DEALER_LANE; i++) drawCustomer(ctx, view, env, list[i], fl.color);
       if (on) drawDealer(ctx, view, env, st);
+      drawNpcs(ctx, view, env, 1);                            // the dog on its mat, in front of the stand
       for (; i < n; i++) drawFront(ctx, view, env, list[i], fl.color);
       if (today && today.tips && today.tips.length) drawTips(ctx, view, env, today.tips);
       lineMarks(view, list, today, st);
       for (i = 0; i < n; i++) drawOverhead(ctx, view, env, list[i], st, today);
+      drawNpcs(ctx, view, env, 2);                            // the Snatcher (over everyone, so it can be tapped), its !, the dog's name
       if (on) { ctx.save(); ctx.translate(cur.tx, cur.y); ctx.scale(spot.s, spot.s); trunkTop(ctx, env, spot); ctx.restore(); }   // his sign reads over the walkers and their bubbles
       drawMeter(ctx, view, env, st);
     },
-    /** screen-space hit test: tips first (generous), then Dex and his trunk (once he is set up), then the stand */
+    /** screen-space hit test: a Snatcher first, then tips (generous), the dog, Dex and his trunk (once he is set up), then the stand */
     hit: function (sx, sy) {
       var st = SS.state, today = st && st.today, view = SS.view, i, p, s;
       if (!st || !view) return null;
+      if ((p = hitNpc(sx, sy, 0))) return p;
       var tips = (today && today.tips) || [];
       for (i = 0; i < tips.length; i++) {
         var t = tips[i], r = Math.max(28, 20 * view.laneScale(t.lane));
         var dx = sx - view.toX(t.x), dy = sy - (view.laneY(t.lane) - 12 * view.laneScale(t.lane));
         if (dx * dx + dy * dy <= r * r) return { type: 'tip', id: t.id };
       }
+      if ((p = hitNpc(sx, sy, 1))) return p;
       if (dexOn(st) && show.mode === SET) {
         p = dexLayout(view); s = p.s;
         if (sx >= Math.min(p.x - 34 * s, p.tx + (p.dx - 46) * s) && sx <= Math.max(p.x + 30 * s, p.tx + 46 * s) &&
