@@ -25,7 +25,7 @@
   // borrowed from actors-kit.js
   var W = AK.W, DATA = AK.DATA;
   // borrowed from actors-people.js
-  var looks = AK.looks, freeLook = AK.freeLook, zOf = AK.zOf, person = AK.person, drawCustomer = AK.drawCustomer, drawFront = AK.drawFront;
+  var looks = AK.looks, freeLook = AK.freeLook, zOf = AK.zOf, person = AK.person, lookOf = AK.lookOf, drawCustomer = AK.drawCustomer, drawFront = AK.drawFront;
   var drawOverhead = AK.drawOverhead, lineMarks = AK.lineMarks;
   // borrowed from actors-stand.js
   var LAY = AK.LAY, drawStand = AK.drawStand, drawStandPreview = AK.drawStandPreview, drawTips = AK.drawTips;
@@ -37,6 +37,28 @@
   var MT = AK.MT, drawMeter = AK.drawMeter, BAND = AK.BAND, drawBand = AK.drawBand, drawGold = AK.drawGold;
   // borrowed from actors-npc.js
   var drawNpcs = AK.drawNpcs, hitNpc = AK.hitNpc;
+  /* People who are only passing walk BEHIND the stalls, like anyone on the pavement behind a market stand: from a little way
+     before the first stall (Sour Sam's, the stand, Dex's trunk) to a little way past the last, a passer's lane slides to the back
+     of the pavement, so the stand, its sign and its price are drawn over him. The line, people stepping up to it and a customer
+     walking off with a drink stay in front. Only the picture moves: the sim's customer is untouched (a shifted one is drawn
+     through a copy that inherits from it), and the shift lives on the look (vl = the lane drawn, pas = is passing). */
+  function passers(src, view, env, d) {
+    var s = view.laneScale(W.STAND_LANE), cx = view.toX(W.STAND_X), R = 90 * s, sp = [[cx - 116 * s, cx + 116 * s]], L, Rt, x, e = Math.min(1, (env.dt || 0) * 8);
+    var I = SS.Sim && SS.Sim.samInfo ? SS.Sim.samInfo() : null;
+    if (I && I.present) { x = Math.max(view.toX(W.SAM_X) + 11 * s, 52 * s + 4); sp.push([x - 64 * s, x + 64 * s]); }
+    if (d) sp.push([Math.min(d.x - 34 * d.s, d.tx - 46 * d.s), Math.max(d.x + 30 * d.s, d.tx + 46 * d.s)]);
+    L = Math.min.apply(null, sp.map(function (q) { return q[0]; })); Rt = Math.max.apply(null, sp.map(function (q) { return q[1]; }));
+    return src.map(function (c) {
+      var l = lookOf(c), px = view.toX(c.x), k = SS.smooth((px - L + R) / R) * SS.smooth((Rt + R - px) / R), t, v;
+      l.pas = c.state === 'walk' ? !c._hover : c.state === 'leave' && (l.vl == null || l.pas || k <= 0);
+      t = l.pas ? SS.lerp(c.lane, Math.min(c.lane, 0.06 + 0.14 * SS.hash((c.seed | 0) + 5)), k) : c.lane;
+      // made up his mind while behind a stall: he comes round its end, never through it
+      if (!l.pas && l.vl < W.SAM_LANE && c.lane > W.STAND_LANE && sp.some(function (q) { return px >= q[0] && px <= q[1]; })) t = l.vl;
+      l.vl = l.vl == null ? t : l.vl + (t - l.vl) * e;
+      if (Math.abs(l.vl - c.lane) < 0.002) return c;
+      v = Object.create(c); v.lane = l.vl; return v;
+    });
+  }
   SS.Actors = {
     drawPerson: person,                                    // (ctx, look, opts) -> head-top height; look and opts are documented above person()
     update: function (dt, view, env) {
@@ -49,11 +71,12 @@
       AK.goldT += ((AK.goldOn ? 1 : 0) - AK.goldT) * Math.min(1, dt * 4); AK.friendT = Math.max(0, AK.friendT - dt);
     },
     draw: function (ctx, view, env) {
-      var st = SS.state, today = st && st.today, list = today && today.customers ? today.customers.slice() : [];
-      var fl = DATA.byId(DATA.flavors, (st && st.flavor) || 'classic') || DATA.flavors[0], on = show.mode !== AWAY, dl = 1e9, n = list.length, i = 0;
+      var st = SS.state, today = st && st.today, list = today && today.customers ? today.customers : [];
+      var fl = DATA.byId(DATA.flavors, (st && st.flavor) || 'classic') || DATA.flavors[0], on = show.mode !== AWAY, dl = 1e9, n, i = 0, dp = null;
+      AK.Z = zOf(view);
+      if (on) { dp = place(view); dl = (spot.x - 26 * spot.s - view.toX(W.STAND_X)) / view.laneScale(W.STAND_LANE); }
+      list = passers(list, view, env, dp); n = list.length;
       list.sort(function (a, b) { return a.lane - b.lane; });
-      AK.Z = zOf(view); AK.ghostWas = AK.ghostNow; AK.ghostNow = AK.ghostN = 0;
-      if (on) { place(view); dl = (spot.x - 26 * spot.s - view.toX(W.STAND_X)) / view.laneScale(W.STAND_LANE); }
       drawBand(ctx, view, env);                               // the parade marches along the back of the street
       for (; i < n && list[i].lane < W.SAM_LANE; i++) drawCustomer(ctx, view, env, list[i], fl.color);
       drawNpcs(ctx, view, env, 0);                            // Sour Sam and his crate: his line stands in front of him

@@ -1226,10 +1226,9 @@
     figure(ctx, env, c, l, flavorCol, x, y, s);
   }
 
-  /* A passer-by in front of the stand is as solid as anyone: he walks in front of its sign for a moment (the sign laid back
-     over him made him look as if he stood behind it, head above and legs below). A Snatcher on the ground takes its place in
+  /* Whoever is still in front of the stand (the line, people stepping up to it, a customer leaving with a drink) is as solid as
+     anyone. People who are only passing walk behind the stalls: actors.js passers(). A Snatcher on the ground takes its place in
      the depth order here, just before the first walker nearer than it. */
-  AK.ghostN = 0; AK.ghostWas = 0; AK.ghostNow = 0;           // actors.js still resets these every frame
   function drawFront(ctx, view, env, c, col) {
     if (AK.snDue && c.lane > AK.SN_LANE) AK.snDraw(ctx, view, env);
     drawCustomer(ctx, view, env, c, col);
