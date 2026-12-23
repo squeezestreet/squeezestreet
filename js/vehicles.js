@@ -828,6 +828,7 @@
   // ground depth (world units from the back edge of the pavement, like laneY) of the truck's and the car's wheels:
   // just off the curb, so they stand in front of everyone on the pavement
   var TRUCK_Y = 126, CAR_Y = 138, TRUCK_K = 1.03;   // truck: about 1.8x a person to the roof (see backdrops.js)
+  var BACK_Y = 5, BACK_K = 0.86, TUCK = 14;          // parked behind the stand (tk.left): wheels at the back of the pavement, a little smaller, the nose just behind the stand's end
   var NONE = 0, PARKED = 1, LEAVE = 2, ARRIVE = 3;
   var tk = { mode: NONE, left: false, x: null, x0: 0, t: 0, wheel: 0, horn: false, vel: 0, acc: 0, sus: { p: 0, v: 0 } }, dex = { at: -1e9, on: false };
   /** is the truck standing at home right now? (a trip planned this morning has not left yet) */
@@ -853,10 +854,11 @@
     tk.left = false;
     if (!view || !isFinite(view.x1)) return x;
     // all of it stays in the picture, name and all: it closes up to the counter (or to Dex). Where even that is too tight
-    // (a portrait phone) it parks at the kerb LEFT of the stand instead, at its full size: the nose noses up to the counter
-    // (over its end where it must) and the tail may leave the picture, but never the name, which starts 172 from the middle
+    // (a portrait phone) it parks up the pavement BEHIND the stand instead, drawn before it (drawBack) so it covers neither the
+    // stand, its sign, the customers nor Sour Sam: the cab peeks out at the stand's left end and the tail, with the start of
+    // the name where it must, may leave the picture
     right = view.x1 - 6 / view.scale; tk.left = right - min < 2 * half;
-    if (tk.left) return Math.max(view.x0 + 8 / view.scale + 176 * TRUCK_K, W.STAND_X - W.STAND_W / 2 - 4 - half);
+    if (tk.left) return W.STAND_X - 116 + TUCK - half * BACK_K;
     return Math.max(min + half, Math.min(x, right - half));
   }
   /** suspension: the body pitches against the way the speed changes (squat pulling away, nose down braking), then
@@ -889,9 +891,9 @@
     if (tk.mode === NONE || was == null || env.reduced) { tk.vel = tk.acc = tk.sus.p = tk.sus.v = 0; }
     else ride(tk, was, tk.x, dt, 6e-5);
   }
-  function drawSceneTruck(ctx, view, env, L) {
-    if (tk.mode === NONE || tk.x == null) return;
-    var s = view.scale * TRUCK_K, x = view.toX(tk.x), y = view.groundY + TRUCK_Y * view.scale;
+  function drawSceneTruck(ctx, view, env, L, back) {
+    if (tk.mode === NONE || tk.x == null || !tk.left !== !back) return;
+    var s = view.scale * TRUCK_K * (back ? BACK_K : 1), x = view.toX(tk.x), y = view.groundY + (back ? BACK_Y : TRUCK_Y) * view.scale;
     if (x + 400 * s < 0 || x - 330 * s > view.w) return;                                          // the head beam reaches 380 ahead
     var going = tk.mode === LEAVE ? (tk.t < 0.8 ? 0.6 : 1) : tk.mode === ARRIVE ? 1 - SS.smooth((tk.t - 2) / 0.8) : 0;
     var st = SS.state, look = st && st.custom && st.custom.truck;
@@ -1033,5 +1035,6 @@
   }
 
   /* the nine campaign postcards are in js/vehicles-postcards.js, which adds SS.Vehicles.drawPostcard; kit is what it borrows */
-  SS.Vehicles = { drawTruck: drawTruck, drawCar: drawCar, update: update, draw: draw, kit: { rr: rr, glow: glow, person: person, wheel: wheel, WHEEL_R: WHEEL_R } };
+  function drawBack(ctx, view, env) { drawSceneTruck(ctx, view, env, SS.light(env.dayT || 0), true); }
+  SS.Vehicles = { drawTruck: drawTruck, drawCar: drawCar, update: update, draw: draw, drawBack: drawBack, kit: { rr: rr, glow: glow, person: person, wheel: wheel, WHEEL_R: WHEEL_R } };
 })();
